@@ -547,9 +547,10 @@ def settled_insurer(
     replaces the carried one, unless the carried name is that name and
     more, the text gives it, and the catalog does not hold the two as
     different companies (``other_company``). With none read, the carried
-    one is kept when the text names it and dropped when it never does.
-    When no model answered, one the text names waits: a mention alone is
-    not the plan's insurer."""
+    one is kept when the text gives it as the insurer
+    (plan_sponsor_reader.names_as_insurer) and dropped when it never names
+    it. One the text only mentions waits, as does any when no model
+    answered: a mention alone is not the plan's insurer."""
     read = reading.facts.insurer_name
     named = _names_it(cleaned_text, carried)
     if read:
@@ -558,7 +559,9 @@ def settled_insurer(
         return read, SOURCE_MODEL, REPLACED
     if not named:
         return "", "", DROPPED
-    if reading.answered:
+    from fighthealthinsurance.plan_sponsor_reader import names_as_insurer
+
+    if reading.answered and names_as_insurer(cleaned_text, carried):
         return carried, PolicyDocument.INSURER_APPEAL_CHECKED, KEPT
     return None
 

@@ -392,6 +392,26 @@ class TestANameItsLineShortens:
         text = self.page("Crumpler Health Mutual is the insurer.")
         assert self.named(text) == "Crumpler Health Mutual"
 
+    def test_a_fuller_name_the_text_gives_as_another_company_is_not_taken(self):
+        # Found elsewhere is not found as the insurer.
+        text = self.page("Crumpler Health Mutual is a separate affiliate.")
+        assert self.named(text) == ""
+
+    def test_the_lines_name_is_taken_when_the_fuller_one_is_another_company(self):
+        text = self.page("Crumpler Health Mutual is a separate affiliate.")
+        catalog = frozenset({"crumpler health", "crumpler health mutual"})
+        assert self.named(text, catalog) == "Crumpler Health"
+
+    def test_a_fuller_name_the_text_says_is_not_the_insurer_is_not_taken(self):
+        text = self.page("Crumpler Health Mutual is not the insurer of this plan.")
+        assert self.named(text) == ""
+
+    def test_a_fuller_name_in_the_next_sentence_borrows_no_role_from_the_line(self):
+        text = f"{SHORT_LINE} Crumpler Health Mutual owns the building.\n" + (
+            "What the plan pays. " * 20
+        )
+        assert self.named(text) == ""
+
     def test_the_part_the_line_gives_is_taken_when_the_catalog_has_it(self):
         assert self.named(self.page(), frozenset({"crumpler health"})) == (
             "Crumpler Health"

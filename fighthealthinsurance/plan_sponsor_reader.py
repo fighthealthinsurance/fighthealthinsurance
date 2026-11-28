@@ -576,7 +576,8 @@ def _name_its_line_shortens(
 ) -> str:
     """For a ``name`` its quoted ``line`` gives only part of (a model may
     write out "Crumpler Health Mutual" where the line says "Crumpler
-    Health"): the name, when the stored text gives it whole elsewhere; or
+    Health"): the name, when the stored text gives it whole elsewhere as
+    the insurer (names_as_insurer); or
     the part the line gives, in the line's words, when that is an insurer
     in the catalog; else "". With no catalog to vouch for it, a shorter
     name is never taken: an empty insurer is better than a wrong one."""
@@ -601,11 +602,47 @@ def _name_its_line_shortens(
                 known = _is_insurer(normalize_name(written), insurers)
                 if _only_common_words(written) and not known:
                     continue
-                if _words(name) in _words(squashed_text):
+                if names_as_insurer(squashed_text, name):
                     return name
                 if known:
                     return organization_name(written) or ""
     return ""
+
+
+#: Words that give a company as the plan's insurer, in its own sentence.
+_INSURER_ROLE = re.compile(
+    r"\binsurers?\b|\binsurance\s+(?:company|carrier)\b|\bcarrier\b|\bunderwrit"
+    r"|\b(?:insured|issued|offered|provided|administered|paid|processed)\s+by\b"
+    r"|\bclaims\s+administrator\b|\bcoverage\s+period\b",
+    re.IGNORECASE,
+)
+#: Words that give it as some other party, or deny the role.
+_NOT_THE_INSURER = re.compile(
+    r"\bnot\b|n['\u2019]t\b|\bseparate|\baffiliate|\bsubsidiar|\bparent\b"
+    r"|\bother\b|\bafter\b|\bprimary\b|\bsecondary\b|\bformer|\bsuch\s+as\b",
+    re.IGNORECASE,
+)
+#: Where a sentence or a line ends; never after a company's "Inc." or "Co.".
+_SENTENCE_END = re.compile(
+    r"(?:(?<!\binc)(?<!\bco)(?<!\bcorp)(?<!\bltd)[.;!?](?=\s|$))|\n", re.IGNORECASE
+)
+
+
+def names_as_insurer(text: str, name: str) -> bool:
+    """Whether ``text`` gives ``name`` as the plan's insurer: in one
+    sentence or line with words for that role (_INSURER_ROLE) and none that
+    make it another party (_NOT_THE_INSURER). A mention alone ("pays after
+    Medicare") is not the plan's insurer."""
+    letters = _spaceless(name)
+    if not letters:
+        return False
+    spelled = _spelled(letters)
+    return any(
+        spelled.search(sentence)
+        and _INSURER_ROLE.search(sentence)
+        and not _NOT_THE_INSURER.search(sentence)
+        for sentence in _SENTENCE_END.split(text)
+    )
 
 
 def _only_common_words(name: str) -> bool:

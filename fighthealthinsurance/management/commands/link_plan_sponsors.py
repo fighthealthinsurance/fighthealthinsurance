@@ -14,8 +14,9 @@ unless ``--apply``::
 
 An insurer copied from the appeal describes the denial, so the file's
 reading settles it (plan_documents_processing.settled_insurer): kept when
-the text names it, replaced by the one our model reads in the file, dropped
-when the text never names it. On a row that is not a plan (personal papers,
+the text gives it as the insurer, replaced by the one our model reads in the
+file, dropped when the text never names it; one the text only mentions stays
+unchecked and is looked at again on the next run. On a row that is not a plan (personal papers,
 no plan words) it is dropped unread.
 
 Only rows read and ready for review with no company yet, with one of

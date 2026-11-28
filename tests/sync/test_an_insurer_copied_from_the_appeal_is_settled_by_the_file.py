@@ -6,7 +6,8 @@ A copy shared from an appeal took the denial's insurer as the plan's. That
 value describes the denial letter: it was once a different insurer than the
 file named, and once ended in a stray possessive. Now it is marked as from
 the appeal and unchecked, and the file's reading settles it: kept when the
-text names it (as whole words), replaced by the insurer our model reads in
+text gives it as the insurer, left unchecked when the text only mentions
+it, replaced by the insurer our model reads in
 the file, dropped with the appeal's catalog company when the text never
 names it. A row that is not a plan loses it unread. link_plan_sponsors does
 the same for rows already read, counting unless told to apply.
@@ -178,6 +179,23 @@ class WhatTheFileDecidesTest(TestCase):
             self.settle("CrumplerHealth Mutual")[2],
             KEPT,
         )
+
+    def test_one_the_text_only_mentions_waits_unchecked(self):
+        # "This plan pays after Medicare" does not make Medicare its insurer.
+        self.assertIsNone(self.settle("Medicare"))
+
+    def test_one_the_text_names_as_the_insurer_is_kept(self):
+        text = "Benefit summary\nThis plan is insured by Mahoney Mutual.\n" + (
+            "What the plan pays. " * 20
+        )
+        self.assertEqual(
+            self.settle("Mahoney Mutual", text=text),
+            ("Mahoney Mutual", CHECKED, KEPT),
+        )
+
+    def test_one_the_text_says_is_not_the_insurer_waits(self):
+        text = "Benefit summary\nMahoney Mutual is not the insurer of this plan.\n"
+        self.assertIsNone(self.settle("Mahoney Mutual", text=text))
 
     def test_one_the_text_names_waits_when_no_model_answered(self):
         self.assertIsNone(self.settle("Medicare", answered=False))
@@ -401,7 +419,8 @@ class RowsAlreadyReadAreSettledByTheCommandTest(TestCase):
         kept.refresh_from_db()
         self.assertEqual(
             (
-                "insurers copied from the appeal would be: kept 2, "
+                # "Medicare" is only mentioned, so it waits uncounted.
+                "insurers copied from the appeal would be: kept 1, "
                 "replaced by the file's 0, dropped 1" in out,
                 insurer(kept),
             ),
