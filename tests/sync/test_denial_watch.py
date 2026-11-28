@@ -1573,7 +1573,7 @@ class TestDenialWatchGreyStateInsurersPage(TestCase):
     def test_every_state_note_says_why_california_isnt_a_clean_comparison(self):
         note = _text(_between(self.page, 'id="method-every-state"', "</li>"))
         self.assertIn("Health Net (22.5% of 4.2 million claims in 2024) has no readable 2025 report", note)
-        self.assertIn("Pennsylvania's 2025 claims weren't posted when we checked.", note)
+        self.assertIn('an "aggregated claim denial rate of 17.35 percent"', note)
 
     def test_the_2025_drop_note_gives_the_same_insurer_figures(self):
         note = _text(_between(self.page, 'id="method-2025-drop"', "</li>"))
@@ -1697,7 +1697,7 @@ class TestDenialWatchEnrollmentCard(TestCase):
         note = _between(group, "<b>Picking a 2027 plan:</b>", "</li>")
         self.assertIn('href="https://www.healthcare.gov/marketplace-in-your-state/"', note)
         self.assertIn('href="https://www.kff.org/affordable-care-act/tracking-insurer-participation-changes-in-the-aca-marketplaces-in-2027/"', note)
-        self.assertIn("checked October 19, 2026.", _text(note))
+        self.assertIn("with sources as of October 28, 2026, checked November 28, 2026.", _text(note))
 
     def test_the_questions_chart_and_tiles_moved_off_the_page(self):
         for day in (date(2026, 10, 18), date(2027, 1, 16)):
@@ -2030,7 +2030,7 @@ class TestDenialWatchMedicareDrugs(TestCase):
     def test_page_says_the_negotiated_price_is_not_your_copay(self):
         note = _between(self.costs, 'id="dgprice"', "</p>")
         self.assertIn("not your copay", note)
-        self.assertIn("or picked for a price that starts in 2028", note)
+        self.assertIn("one from 2028 hasn't started yet", note)
         self.assertIn("plus a pharmacy fee", note)
         self.assertIn(
             'href="https://www.medicare.gov/health-drug-plans/part-d/what-drug-plans-cover/how-drug-plans-work"', note

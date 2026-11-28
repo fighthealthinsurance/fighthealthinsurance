@@ -16,10 +16,10 @@ from django.urls import reverse
 
 MONTH = r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
 DATE = rf"{MONTH} (?:\d{{1,2}}, )?\d{{4}}"
-SOURCES = ("KFF", "Families USA", "IRS", "CMS", "OPM", "Medicare Trustees", "Marsh")
+SOURCES = ("KFF", "Families USA", "IRS", "CMS", "OPM", "Marsh")
 # A label: its kind, who published the figure and when, as "Final, KFF, August 3, 2026".
 LABEL = re.compile(
-    rf"^\(?(Official|Final|Proposed|Projected|Survey), ({'|'.join(SOURCES)}), {DATE}(?: and {DATE})?\)?$"
+    rf"^\(?(Official|Final|Proposed|Mixed|Projected|Survey), ({'|'.join(SOURCES)}), {DATE}(?: and {DATE})?\)?$"
 )
 # A dollar amount or a percentage.
 FIGURE = re.compile(r"\$\d|\d%")
@@ -183,7 +183,7 @@ class CoverageCostsFiguresTest(TestCase):
                 ("Marketplace", "13%", "rise in benchmark plan prices", "Average for 2027, before premium help.", "Final, KFF, October 30, 2026"),
                 ("Job-based", "8.2%", "rise in employer health costs", "Expected per employee for 2027.", "Projected, Marsh, September 2, 2026"),
                 ("Federal employees", "10.9%", "more paid by FEHB enrollees", "On average, for 2027.", "Official, OPM, September 2026"),
-                ("Medicare", "$209.50", "a month for Part B", "The standard premium expected for 2027.", "Projected, Medicare Trustees, June 2026"),
+                ("Medicare", "$209.40", "a month for Part B", "The standard premium for 2027.", "Official, CMS, November 17, 2026"),
             ],
         )
 
@@ -214,8 +214,8 @@ class CoverageCostsFiguresTest(TestCase):
                 ("Median price change", "20% Final, KFF, August 3, 2026", "15% Proposed, KFF, August 3, 2026"),
                 (
                     "Average price change, weighted by enrollment",
-                    "25.5% Final, Families USA, October 26, 2026",
-                    "15.6% Proposed, Families USA, October 26, 2026",
+                    "25.5% Final, Families USA, November 5, 2026",
+                    "14.6% Mixed, Families USA, November 5, 2026",
                 ),
                 (
                     "Most you pay for the benchmark plan with premium help, as a share of income",
@@ -246,8 +246,8 @@ class CoverageCostsFiguresTest(TestCase):
         self.assertEqual(
             _rows(self._section("medicare-table")),
             [
-                ("Part B premium, per month", "$202.90 Official, CMS, November 14, 2025", "$209.50 Projected, Medicare Trustees, June 2026"),
-                ("Part B deductible, per year", "$283 Official, CMS, November 14, 2025", "$292 Projected, Medicare Trustees, June 2026"),
+                ("Part B premium, per month", "$202.90 Official, CMS, November 14, 2025", "$209.40 Official, CMS, November 17, 2026"),
+                ("Part B deductible, per year", "$283 Official, CMS, November 14, 2025", "$292 Official, CMS, November 17, 2026"),
                 ("Medicare Advantage premium, average per month", "$14.37 Official, CMS, September 28, 2026", "$12.00 Projected, CMS, September 28, 2026"),
                 ("Drug plan on its own (Part D), average per month", "$35.09 Official, CMS, September 28, 2026", "$36 Projected, CMS, September 28, 2026"),
                 ("Most you pay for covered Part D drugs in a year", "$2,100 Official, CMS, April 6, 2026", "$2,400 Official, CMS, April 6, 2026"),
@@ -262,6 +262,7 @@ class CoverageCostsFiguresTest(TestCase):
             {
                 "job-premiums": "Average yearly premium, 2026: $9,804 for one person and $28,303 for a family. Each rose 5% from 2025. (Survey, KFF, October 22, 2026)",
                 "job-worker-share": "What workers paid, 2026: $1,672 for one person and $7,471 for a family. The family share rose 9% from 2025. (Survey, KFF, October 22, 2026)",
+                "job-deductible": "Average deductible, 2026: $1,955 for one person, among workers whose plan has one. 88% of workers with single coverage have a deductible. 38% of all covered workers have one of $2,000 or more. (Survey, KFF, October 22, 2026)",
                 "job-2027": "Expected for 2027: employers expect their health benefit cost per employee to rise 8.2% on average, even after changes such as higher deductibles. (Projected, Marsh, September 2, 2026)",
             },
         )
@@ -305,7 +306,7 @@ class CoverageCostsFiguresTest(TestCase):
     def test_the_labels_are_explained_in_a_key_before_the_numbers(self):
         key = self._section("cc-labels")
         self.assertEqual(key.get("class"), ["dw-key"])
-        self.assertEqual([_text(span.find("b")) for span in key.find_all("span")], ["Official:", "Final:", "Proposed:", "Projected:", "Survey:"])
+        self.assertEqual([_text(span.find("b")) for span in key.find_all("span")], ["Official:", "Final:", "Proposed:", "Mixed:", "Projected:", "Survey:"])
         page = str(self.soup)
         self.assertLess(page.index('id="cc-labels"'), page.index('id="marketplace"'))
 
@@ -346,7 +347,7 @@ class CoverageCostsSourcesTest(TestCase):
             "https://www.mercer.com/en-us/about/newsroom/employers-expect-health-benefit-costs-to-jump-in-2027/",
             "https://www.opm.gov/healthcare-insurance/open-season/agency-benefits-officers/housing-for-os-materials/2026-federal-benefits-open-season-highlights-for-plan-year-2027.pdf",
             "https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles",
-            "https://www.cms.gov/oact/tr/2026",
+            "https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles",
             "https://www.cms.gov/newsroom/press-releases/medicare-advantage-medicare-prescription-drug-programs-expected-remain-stable-2027",
             "https://www.cms.gov/files/document/2027-announcement.pdf",
             "https://www.ecfr.gov/current/title-45/subtitle-A/subchapter-B/part-154/subpart-C/section-154.301",
@@ -370,7 +371,7 @@ class CoverageCostsSourcesTest(TestCase):
 
     def test_says_when_the_numbers_were_checked(self):
         top = _text(self.soup.find(id="costs-top"))
-        self.assertTrue(top.endswith("Numbers and links checked November 1, 2026."), top[-80:])
+        self.assertTrue(top.endswith("Numbers and links checked November 28, 2026."), top[-80:])
 
     def test_says_the_one_figure_that_is_our_math(self):
         self.assertIn("except the 87%, which is our math from CMS's counts", self.sources)
@@ -398,8 +399,7 @@ class CoverageCostsActPendingAndMoreDataTest(TestCase):
         self.assertEqual(
             cards,
             {
-                "pending-final-rates": "The final median and weighted price changes When KFF and Families USA publish them.",
-                "pending-part-b": "The official Part B premium Mid November. Last year's came out November 14.",
+                "pending-final-rates": "The final median price change When KFF publishes it. Families USA's weighted average still includes some proposed rates.",
                 "pending-paid": "What enrollees pay after help Around March 2027, from CMS's open enrollment files.",
             },
         )
