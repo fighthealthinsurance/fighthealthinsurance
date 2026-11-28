@@ -5587,6 +5587,17 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
     plan_category = models.CharField(
         max_length=50, choices=PLAN_CATEGORY_CHOICES, default="unknown", blank=True
     )
+    # Who said what document_type a shared file is: our rules, reading its
+    # first page ("rules"), or staff ("staff"); blank when the person chose
+    # it or nobody has. The rules label only a blank "other", never staff's.
+    document_type_source = models.CharField(
+        max_length=10,
+        blank=True,
+        default="",
+        db_default="",
+        choices=(("rules", "Its first page (plan_coverage_kind)"), ("staff", "Staff")),
+        verbose_name="document type found by",
+    )
     filename = models.CharField(max_length=255, blank=True)
     hashed_email = models.CharField(max_length=200, null=True, blank=True)
     session_key = models.CharField(max_length=100, null=True, blank=True)

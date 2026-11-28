@@ -889,7 +889,7 @@ _PLAN_SOURCE_CATEGORIES = {
     "veterans affairs": "va",
     "state marketplace / affordable care act": "aca_marketplace",
     "employer -- state government": "employer_non_erisa",
-    "employer -- federal government": "employer_non_erisa",
+    "employer -- federal government": "federal_employee",
     "employer -- other government": "employer_non_erisa",
 }
 
@@ -967,6 +967,7 @@ PLAN_FACT_FIELDS = (
 SHARE_RECORD_FIELDS = (
     "id",
     "document_type",
+    "document_type_source",
     "source",
     "shared_consent_version",
     "shared_at",

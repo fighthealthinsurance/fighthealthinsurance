@@ -136,6 +136,81 @@ class TestAnIndividualPolicy:
         assert coverage_kind(text) == CoverageKind()
 
 
+class TestAnEmployersDocumentThatMentionsAnotherKind:
+    """Each of these once relabelled a plan through work."""
+
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            (
+                "Summary Plan Description",
+                "Plan Sponsor: Crumpler Cooperative",
+                "Coordination of benefits with FEHB coverage.",
+            ),
+            (
+                "Summary of Benefits and Coverage",
+                "Crumpler Cooperative",
+                "If you enroll in Medicare Advantage, this coverage pays second.",
+            ),
+            (
+                "2026 Guide to Your Benefits",
+                "Plan Sponsor: Crumpler Cooperative",
+                "Formulary information is available at the pharmacy benefits website.",
+            ),
+            (
+                "Certificate of Coverage",
+                "Crumpler Cooperative",
+                "You can buy individual coverage through the Health Insurance Marketplace.",
+            ),
+            (
+                "Benefits Guide",
+                "Crumpler Cooperative",
+                "Formulary information is available online",
+            ),
+            (
+                "Employee Benefits Guide",
+                "This plan also covers people with FEHB coverage",
+            ),
+        ],
+    )
+    def test_it_stays_unlabelled(self, lines):
+        assert coverage_kind(page(*lines)) == CoverageKind()
+
+
+class TestCommonTitleForms:
+    @pytest.mark.parametrize(
+        "lines, kind",
+        [
+            (
+                ("Your 2026 Prescription Drug List", "Essential 4-Tier"),
+                CoverageKind(document_type="formulary"),
+            ),
+            (
+                ("Summary of Benefits and Coverage", "Crumpler High Option", "FEHBP"),
+                CoverageKind(plan_category="federal_employee"),
+            ),
+            (
+                ("Evidence of Coverage", "Crumpler Health Medicare (Part C) HMO"),
+                CoverageKind(plan_category="medicare_advantage"),
+            ),
+            (
+                (
+                    "Individual & Family",
+                    "Health Insurance Policy",
+                    "Sold off-exchange.",
+                ),
+                CoverageKind(plan_category="individual_off_exchange"),
+            ),
+            (
+                ("Individual and Family Evidence of Coverage", "Off-Exchange"),
+                CoverageKind(plan_category="individual_off_exchange"),
+            ),
+        ],
+    )
+    def test_each_is_read(self, lines, kind):
+        assert coverage_kind(page(*lines)) == kind
+
+
 def test_a_plain_plan_document_has_no_kind():
     assert coverage_kind(page("Summary of Benefits and Coverage")) == CoverageKind()
 

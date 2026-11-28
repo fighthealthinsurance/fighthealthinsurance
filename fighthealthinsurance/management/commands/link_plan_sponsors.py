@@ -112,12 +112,20 @@ class Command(BaseCommand):
                     "plan_sponsor_source",
                     "document_type",
                     "plan_category",
+                    "plan_category_source",
                 )
                 .first()
             )
             if row is None:
                 continue
-            text, company_id, company_source, document_type, category = row
+            (
+                text,
+                company_id,
+                company_source,
+                document_type,
+                category,
+                category_source,
+            ) = row
             looked += 1
             filled: list[str] = []
             settled = ""
@@ -129,7 +137,7 @@ class Command(BaseCommand):
                 # A drug list, or coverage that is not through work, has none.
                 # By the plan type as it will stand: the row's, or the one
                 # this reading fills where the row has none.
-                unknown = category in ("", "unknown")
+                unknown = category in ("", "unknown") and category_source != "staff"
                 through_work = PolicyDocument.through_work(
                     document_type,
                     (reading.facts.plan_category or category) if unknown else category,

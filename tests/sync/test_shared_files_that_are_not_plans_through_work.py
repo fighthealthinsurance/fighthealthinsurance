@@ -73,6 +73,10 @@ def kind(doc):
     return (doc.document_type, doc.plan_category, doc.plan_category_source)
 
 
+def type_source(doc):
+    return (doc.document_type, doc.document_type_source)
+
+
 def company(name="Crumpler Cooperative"):
     return PlanSponsor.objects.create(name=name, normalized_name=name.lower())
 
@@ -89,6 +93,13 @@ class AReadingLabelsTheKindTest(TestCase):
         ):
             with self.subTest(category):
                 self.assertEqual(kind(labelled(text)), ("other", category, "rules"))
+
+    def test_a_drug_list_is_marked_as_read_by_our_rules(self):
+        self.assertEqual(type_source(labelled(DRUG_LIST)), ("formulary", "rules"))
+
+    def test_a_document_type_staff_set_back_is_not_labelled_again(self):
+        doc = labelled(DRUG_LIST, document_type="other", document_type_source="staff")
+        self.assertEqual(type_source(doc), ("other", "staff"))
 
     def test_a_plan_through_work_is_left_as_it_is(self):
         self.assertEqual(kind(labelled(EMPLOYER)), ("other", "unknown", ""))
@@ -141,6 +152,14 @@ class OnlyAPlanThroughWorkGetsACompanyTest(TestCase):
             with self.subTest(text[:20]):
                 doc = self.link(labelled(self.with_sponsor_line(text)))
                 self.assertIsNone(doc.plan_sponsor)
+
+    def test_the_link_itself_refuses_a_row_that_is_not_through_work(self):
+        from fighthealthinsurance.plan_sponsors import Sponsor, link_sponsor
+
+        doc = shared_row(FEDERAL, plan_category="federal_employee")
+        link_sponsor(doc.pk, Sponsor("Crumpler Cooperative", "", source="model"))
+        doc.refresh_from_db()
+        self.assertIsNone(doc.plan_sponsor)
 
     def test_their_lookup_still_counts_as_finished(self):
         doc = self.link(labelled(self.with_sponsor_line(FEDERAL)))
@@ -290,6 +309,15 @@ class LabellingRowsAlreadyReadTest(TestCase):
         )
         self.assertIsNotNone(self.federal.plan_sponsor)
 
+    def test_a_drug_list_staff_set_back_stays_as_staff_left_it(self):
+        self.run_command("--apply")
+        PolicyDocument.objects.filter(pk=self.drug_list.pk).update(
+            document_type="other", document_type_source="staff"
+        )
+        self.run_command("--apply")
+        self.drug_list.refresh_from_db()
+        self.assertEqual(self.drug_list.document_type, "other")
+
     def test_a_second_run_finds_nothing_left(self):
         self.run_command("--apply")
         self.assertIn("0 would be labelled", self.run_command())
@@ -301,6 +329,39 @@ class LabellingRowsAlreadyReadTest(TestCase):
         self.run_command("--apply")
         self.federal.refresh_from_db()
         self.assertEqual(self.federal.plan_category, "employer_non_erisa")
+
+
+class AFederalEmployersAppealCopyTest(TestCase):
+    def test_a_federal_government_employer_is_a_federal_employee_plan(self):
+        from fighthealthinsurance.models import Denial, PlanSource
+        from fighthealthinsurance.shared_plan_documents import details_from_denial
+
+        denial = Denial.objects.create(hashed_email="hashed")
+        denial.plan_source.add(
+            PlanSource.objects.get_or_create(name="Employer -- Federal Government")[0]
+        )
+        self.assertEqual(
+            details_from_denial(denial)["plan_category"], "federal_employee"
+        )
+
+
+class EveryPlanTypeHasWhatItNeedsTest(TestCase):
+    def test_every_plan_type_but_not_sure_has_its_regulator_context(self):
+        from fighthealthinsurance.ml.ml_policy_doc_helper import MLPolicyDocHelper
+
+        missing = [
+            category
+            for category, _ in PolicyDocument.PLAN_CATEGORY_CHOICES
+            if category != "unknown"
+            and category not in MLPolicyDocHelper.PLAN_REGULATOR_CONTEXT
+        ]
+        self.assertEqual(missing, [])
+
+    def test_the_form_and_the_model_offer_the_same_plan_types(self):
+        self.assertEqual(
+            [category for category, _ in UnderstandPolicyForm.PLAN_CATEGORY_CHOICES],
+            [category for category, _ in PolicyDocument.PLAN_CATEGORY_CHOICES],
+        )
 
 
 class TheFormsOfferTheNewChoicesTest(TestCase):

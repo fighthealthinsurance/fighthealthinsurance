@@ -7,6 +7,21 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AddField(
+            model_name="policydocument",
+            name="document_type_source",
+            field=models.CharField(
+                blank=True,
+                choices=[
+                    ("rules", "Its first page (plan_coverage_kind)"),
+                    ("staff", "Staff"),
+                ],
+                db_default="",
+                default="",
+                max_length=10,
+                verbose_name="document type found by",
+            ),
+        ),
         migrations.AlterField(
             model_name="policydocument",
             name="document_type",

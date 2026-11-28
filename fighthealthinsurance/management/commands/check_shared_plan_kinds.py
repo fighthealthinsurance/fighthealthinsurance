@@ -42,6 +42,7 @@ class Command(BaseCommand):
             "pk",
             "cleaned_text",
             "document_type",
+            "document_type_source",
             "plan_category",
             "plan_category_source",
             "plan_sponsor_id",

@@ -477,11 +477,16 @@ async def afind_company(text: str, cleaned_text: str) -> "PlanReading":
 
 def kind_changes(doc: PolicyDocument, kind: "CoverageKind") -> dict[str, Any]:
     """What ``kind``, read from a shared file's first page, changes on its
-    row: only a document type nobody chose ("other") and a plan category
-    nobody gave and staff has not set or cleared."""
+    row: only a document type nobody chose ("other", with no mark of who
+    said so) and a plan category nobody gave, neither one staff set or
+    cleared."""
     changes: dict[str, Any] = {}
-    if kind.document_type and doc.document_type == "other":
-        changes["document_type"] = kind.document_type
+    if (
+        kind.document_type
+        and doc.document_type == "other"
+        and not doc.document_type_source
+    ):
+        changes.update(document_type=kind.document_type, document_type_source="rules")
     if (
         kind.plan_category
         and doc.plan_category in ("", "unknown")
@@ -497,18 +502,29 @@ def label_kind(document_id: Any, kind: "CoverageKind") -> dict[str, Any]:
     Returns what changed."""
     doc = (
         ready_row(document_id)
-        .only("document_type", "plan_category", "plan_category_source")
+        .only(
+            "document_type",
+            "document_type_source",
+            "plan_category",
+            "plan_category_source",
+        )
         .first()
     )
     changes = kind_changes(doc, kind) if doc is not None else {}
-    if changes:
-        # Only a row still as it was judged.
-        ready_row(document_id).filter(
+    if not changes:
+        return {}
+    # Only a row still as it was judged.
+    updated = (
+        ready_row(document_id)
+        .filter(
             document_type=doc.document_type,
+            document_type_source=doc.document_type_source,
             plan_category=doc.plan_category,
             plan_category_source=doc.plan_category_source,
-        ).update(**changes)
-    return changes
+        )
+        .update(**changes)
+    )
+    return changes if updated else {}
 
 
 #: The plan facts a reading may fill, each only while it is empty: never
