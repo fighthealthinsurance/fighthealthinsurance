@@ -5876,6 +5876,24 @@ class SharedPlanDocumentsDay(models.Model):
         FILE_CHECK_UNKNOWN,
         FILE_CHECK_NOT_CHECKED,
     )
+    # An appeal's plan file (PlanDocuments) saved while the object store did
+    # not hold it, or could not say. The upload is kept. Counts only.
+    NO_BUCKET_APPEAL_PLAN = "no_bucket_appeal_plan"
+    BUCKET_UNKNOWN_APPEAL_PLAN = "bucket_unknown_appeal_plan"
+    # The nightly file check's counts for recent appeal plan files. They
+    # record no upload size, so none is counted as the wrong size.
+    FILE_CHECK_APPEAL_WHOLE = "file_check_appeal_whole"
+    FILE_CHECK_APPEAL_CUT_SHORT = "file_check_appeal_cut_short"
+    FILE_CHECK_APPEAL_MISSING = "file_check_appeal_missing"
+    FILE_CHECK_APPEAL_UNKNOWN = "file_check_appeal_unknown"
+    FILE_CHECK_APPEAL_NOT_CHECKED = "file_check_appeal_not_checked"
+    FILE_CHECK_APPEAL_COUNTS = (
+        FILE_CHECK_APPEAL_WHOLE,
+        FILE_CHECK_APPEAL_CUT_SHORT,
+        FILE_CHECK_APPEAL_MISSING,
+        FILE_CHECK_APPEAL_UNKNOWN,
+        FILE_CHECK_APPEAL_NOT_CHECKED,
+    )
 
     day = models.DateField()
     name = models.CharField(max_length=64)

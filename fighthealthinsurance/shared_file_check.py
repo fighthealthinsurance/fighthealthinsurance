@@ -1,4 +1,5 @@
-"""The nightly check that every shared plan document still has its file.
+"""The nightly check that every shared plan document still has its file,
+and that recent appeal plan files have theirs.
 
 Each shared file that should have a stored copy (shared from a file, not
 removed) is looked for in the object store, the backend that outlasts the
@@ -17,8 +18,14 @@ text is looked at, and no row is changed. Each file is counted as one of:
 - unknown: no object store is in the write path, or one could not answer;
 - not checked: past the check's bound of MAX_FILES files or MAX_SECONDS.
 
+After the shared files, the plan files of appeals from the last
+APPEAL_FILE_DAYS days (PlanDocuments, by the appeal's date, newest first)
+are looked for the same way, inside the same bounds, and counted apart:
+whole, cut short, missing, unknown or not checked. They record no upload
+size, so none is counted as the wrong size.
+
 The counts are kept for the day in SharedPlanDocumentsDay, for staff, and
-said in one log line. The hourly plan documents sweep runs the check once a
+said in one log line each. The hourly plan documents sweep runs the check once a
 UTC day (run_file_check_if_due); check_shared_files runs it by hand.
 """
 
@@ -30,7 +37,11 @@ from typing import Optional
 from django.utils import timezone
 from loguru import logger
 
-from fighthealthinsurance.models import PolicyDocument, SharedPlanDocumentsDay
+from fighthealthinsurance.models import (
+    PlanDocuments,
+    PolicyDocument,
+    SharedPlanDocumentsDay,
+)
 
 #: The most files one check reads, and how long it may take: past either,
 #: the rest are counted as not checked. The time ends inside the plan
@@ -41,7 +52,19 @@ MAX_SECONDS = 180
 #: is counted unknown and the check goes on.
 SECONDS_PER_FILE = 20.0
 
+#: Appeal plan files are checked for appeals this recent.
+APPEAL_FILE_DAYS = 30
+
 Day = SharedPlanDocumentsDay
+
+#: A shared file's verdict, as counted for an appeal plan file.
+_APPEAL_COUNT = {
+    Day.FILE_CHECK_WHOLE: Day.FILE_CHECK_APPEAL_WHOLE,
+    Day.FILE_CHECK_NO_SIZE: Day.FILE_CHECK_APPEAL_WHOLE,
+    Day.FILE_CHECK_CUT_SHORT: Day.FILE_CHECK_APPEAL_CUT_SHORT,
+    Day.FILE_CHECK_MISSING: Day.FILE_CHECK_APPEAL_MISSING,
+    Day.FILE_CHECK_UNKNOWN: Day.FILE_CHECK_APPEAL_UNKNOWN,
+}
 
 
 def _files_to_check():
@@ -54,6 +77,18 @@ def _files_to_check():
         .exclude(processing_status=PolicyDocument.PROCESSING_REMOVED)
         .order_by("shared_at", "id")
         .values_list("pk", "document_enc", "stored_size")
+    )
+
+
+def _appeal_files_to_check():
+    since = timezone.now().date() - datetime.timedelta(days=APPEAL_FILE_DAYS)
+    return (
+        PlanDocuments.objects.filter(
+            plan_document_enc__isnull=False, denial__date__gte=since
+        )
+        .exclude(plan_document_enc="")
+        .order_by("-denial__date", "-pk")
+        .values_list("pk", "plan_document_enc")
     )
 
 
@@ -96,7 +131,9 @@ def check_shared_files() -> dict[str, int]:
     verdict (module docstring). Reads only; changes no row."""
     from fighthealthinsurance.storage_health import bucket_backends
 
-    counts = {name: 0 for name in Day.FILE_CHECK_COUNTS}
+    counts = {
+        name: 0 for name in (*Day.FILE_CHECK_COUNTS, *Day.FILE_CHECK_APPEAL_COUNTS)
+    }
     backends = bucket_backends()
     started = time.monotonic()
     checked: list = []
@@ -115,12 +152,31 @@ def check_shared_files() -> dict[str, int]:
             continue
         seconds = min(SECONDS_PER_FILE, left)
         counts[_verdict(backends, name, stored_size, seconds)] += 1
+    # Appeal plan files share what is left of both bounds.
+    appeal_checked: list = []
+    for pk, name in _appeal_files_to_check().iterator(chunk_size=200):
+        left = MAX_SECONDS - (time.monotonic() - started)
+        if len(checked) + len(appeal_checked) >= MAX_FILES or left <= 0:
+            counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED] = (
+                _appeal_files_to_check().exclude(pk__in=appeal_checked).count()
+            )
+            break
+        appeal_checked.append(pk)
+        if not backends:
+            counts[Day.FILE_CHECK_APPEAL_UNKNOWN] += 1
+            continue
+        seconds = min(SECONDS_PER_FILE, left)
+        counts[_APPEAL_COUNT[_verdict(backends, name, None, seconds)]] += 1
     if not backends:
         logger.error("File check: no object store is in the write path")
-    logger.info(
-        "Shared plan document file check: "
-        + ", ".join(f"{name[len('file_check_'):]} {n}" for name, n in counts.items())
-    )
+    for said, names, prefix in (
+        ("Shared plan document", Day.FILE_CHECK_COUNTS, "file_check_"),
+        ("Appeal plan", Day.FILE_CHECK_APPEAL_COUNTS, "file_check_appeal_"),
+    ):
+        logger.info(
+            f"{said} file check: "
+            + ", ".join(f"{name[len(prefix):]} {counts[name]}" for name in names)
+        )
     return counts
 
 

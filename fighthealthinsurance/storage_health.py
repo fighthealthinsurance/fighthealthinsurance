@@ -306,6 +306,46 @@ def has_bucket_copy(name: str, storage: Optional[CombinedStorage] = None) -> boo
     return False
 
 
+#: What bucket_copy_state says of a file.
+COPY_HELD = "held"
+COPY_MISSING = "missing"
+COPY_UNKNOWN = "unknown"  # a store could not answer in time
+NO_OBJECT_STORE = "no object store"  # none is in the write path
+
+
+def bucket_copy_state(name: str, storage: Optional[CombinedStorage] = None) -> str:
+    """Whether an object store holds ``name``, telling "no" (COPY_MISSING)
+    from "could not tell" (COPY_UNKNOWN). All the stores together get
+    EXISTS_TIMEOUT_S. Never raises."""
+    try:
+        backends = bucket_backends(storage)
+    except Exception as e:
+        logger.warning(f"Could not list the object stores: {error_text(e)}")
+        return COPY_UNKNOWN
+    if not backends:
+        return NO_OBJECT_STORE
+    deadline = time.monotonic() + EXISTS_TIMEOUT_S
+    unsure = False
+    for backend in backends:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            unsure = True
+            break
+        try:
+            found, _ = _probe(
+                backend, left, functools.partial(_has_copy, backend, name)
+            )
+        except Exception as e:
+            logger.warning(
+                f"Could not check {file_tag(name)} on {backend}: {error_text(e)}"
+            )
+            unsure = True
+            continue
+        if found:
+            return COPY_HELD
+    return COPY_UNKNOWN if unsure else COPY_MISSING
+
+
 def stored_length_and_tail(
     backend: Storage, name: str, tail_bytes: int = 4
 ) -> Optional[Tuple[int, bytes]]:

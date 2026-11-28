@@ -221,6 +221,9 @@ _BUDGET_NAMES = (
     *SharedPlanDocumentsDay.FILE_CHECK_COUNTS,
     SharedPlanDocumentsDay.NO_BUCKET_SHARE_PAGE,
     SharedPlanDocumentsDay.NO_BUCKET_OPT_IN,
+    SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN,
+    SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN,
+    *SharedPlanDocumentsDay.FILE_CHECK_APPEAL_COUNTS,
 )
 
 
@@ -371,6 +374,39 @@ def _require_bucket_copy(doc: PolicyDocument) -> None:
         logger.error(f"Shared file {doc.pk} has no bucket copy; not saved")
         _remove_bucket_copies(name)
         raise NoBucketCopy()
+
+
+def note_appeal_plan_file_copy(plan_document_id: Any, name: str) -> None:
+    """Say so when an appeal's plan file was saved and the object store does
+    not hold it: the other backends' copies are on pod disks. The upload is
+    kept either way. A store that could not answer is counted apart, never
+    as missing. Ids and counts only. Never raises."""
+    try:
+        from fighthealthinsurance import storage_health
+        from fighthealthinsurance.reliability_events import capture_reliability_event
+
+        state = storage_health.bucket_copy_state(name)
+        if state == storage_health.COPY_HELD:
+            return
+        if state == storage_health.COPY_UNKNOWN:
+            logger.warning(
+                f"Could not tell whether appeal plan file {plan_document_id} "
+                "has a bucket copy"
+            )
+            note_count(SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN, 1)
+            return
+        if state == storage_health.NO_OBJECT_STORE and not _object_store_configured():
+            # A setup with no object store at all: nothing to hold it.
+            return
+        logger.error(f"Appeal plan file {plan_document_id} has no bucket copy")
+        note_count(SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN, 1)
+        capture_reliability_event(
+            "appeal_plan_file_no_bucket_copy", plan_document_id=plan_document_id
+        )
+    except Exception as e:
+        logger.warning(
+            f"Could not check an appeal plan file's bucket copy: {type(e).__name__}"
+        )
 
 
 def _object_store_configured() -> bool:

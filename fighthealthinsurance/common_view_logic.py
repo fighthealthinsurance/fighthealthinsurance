@@ -5561,7 +5561,10 @@ class DenialCreatorHelper:
         the same upload, is skipped. Two saves of the same file at once meet
         PlanDocuments' constraint: the second is skipped and its stored file
         deleted, since the row it was written for never was."""
-        from fighthealthinsurance.shared_plan_documents import file_fingerprint
+        from fighthealthinsurance.shared_plan_documents import (
+            file_fingerprint,
+            note_appeal_plan_file_copy,
+        )
 
         held = cls._held_plan_document_fingerprints(denial)
         added = skipped = 0
@@ -5591,6 +5594,8 @@ class DenialCreatorHelper:
                     )
                 continue
             added += 1
+            # Kept either way; staff hear of a file the bucket lacks.
+            note_appeal_plan_file_copy(row.pk, row.plan_document_enc.name)
         if skipped:
             logger.info(
                 f"Denial {denial.denial_id}: kept {added} plan document(s), "
