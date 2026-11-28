@@ -108,11 +108,18 @@ def _verdict(
     from fighthealthinsurance.storage_health import _probe, stored_length_and_tail
 
     unsure = False
+    deadline = time.monotonic() + seconds
     for backend in backends:
+        # An appeal file's stores share its ``seconds``; a shared file's
+        # each get them, as before.
+        left = seconds if stalled is None else deadline - time.monotonic()
+        if left <= 0:
+            unsure = True
+            break
         try:
             found, _ = _probe(
                 backend,
-                seconds,
+                left,
                 functools.partial(stored_length_and_tail, backend, name),
             )
         except Exception as e:

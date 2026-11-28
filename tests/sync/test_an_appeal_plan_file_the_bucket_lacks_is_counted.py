@@ -121,11 +121,20 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
         for cannot_say in (False, True):
             with self.subTest(cannot_say=cannot_say):
                 PlanDocuments.objects.all().delete()
-                lines, events = [], []
-                sink = logger.add(lambda message: lines.append(str(message)), level=0)
+                lines, levels, events = [], [], []
+
+                def keep(message):
+                    lines.append(str(message))
+                    levels.append(message.record["level"].no)
+
+                sink = logger.add(keep, level=0)
                 self.addCleanup(lambda: logger.remove(sink) if sink else None)
+                # No integrations: setting them up changes the loggers for
+                # every test after this one.
                 client = sentry_sdk.Client(
                     dsn="https://key@sentry.invalid/1",
+                    default_integrations=False,
+                    auto_enabling_integrations=False,
                     before_send=lambda event, hint: events.append(event),
                 )
                 checks = [
@@ -150,7 +159,9 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
                 sink = None
                 (row,) = PlanDocuments.objects.all()
                 # Error lines may reach the client as events of their own.
-                # One loss, one alert: no line of the call is an event too.
+                # One loss, one alert: the event, and no line at error level,
+                # which would be an event of its own.
+                self.assertLess(max(levels), logger.level("ERROR").no)
                 (event,) = events
                 self.assertEqual(
                     event["contexts"]["reliability"],
@@ -252,17 +263,18 @@ class ABucketThatCannotSayTest(_AppealTest):
         has_copy = storage_health._has_copy
 
         def slow(backend, name):
-            time.sleep(0.15)
+            time.sleep(0.3)
             return has_copy(backend, name)
 
-        with patch.object(storage_health, "EXISTS_TIMEOUT_S", 0.2), patch.object(
+        # Unbounded, ten looks at 0.3 s are 3 s.
+        with patch.object(storage_health, "EXISTS_TIMEOUT_S", 0.4), patch.object(
             storage_health, "_has_copy", slow
         ), patch(EVENT):
             self.upload()
             started = time.monotonic()
             self.assertEqual(self.upload(*(b"%d " % n * 50 for n in range(10))), 10)
             took = time.monotonic() - started
-        self.assertLess(took, 1.0)
+        self.assertLess(took, 2.0)
         self.assertGreater(_count(Day.BUCKET_UNKNOWN_APPEAL_PLAN), 7)
 
     def test_a_bucket_that_stalls_holds_the_upload_no_longer_than_its_bound(self):
@@ -288,7 +300,8 @@ class ABucketThatCannotSayTest(_AppealTest):
                 storage_health.COPY_UNKNOWN,
             )
             took = time.monotonic() - started
-        self.assertLess(took, 1.0)
+        # A stalled look at a disk would be 3 s or more.
+        self.assertLess(took, 2.0)
         self.assertEqual(_count(Day.BUCKET_UNKNOWN_APPEAL_PLAN), 1)
         self.assertEqual(
             event.call_args.args, ("appeal_plan_file_bucket_copy_unknown",)
@@ -318,13 +331,16 @@ class ABucketThatCannotSayTest(_AppealTest):
                     storage_health.bucket_copy_state("stuck"),
                     storage_health.COPY_UNKNOWN,
                 )
-            # Every slot of its own is held: the next says so with no wait.
+            # Every slot of its own is held: the next says so with no wait,
+            # though it has 10 s to wait in.
             started = time.monotonic()
             self.assertEqual(
-                storage_health.bucket_copy_state("stuck"), storage_health.COPY_UNKNOWN
+                storage_health.bucket_copy_state("stuck", seconds=10.0),
+                storage_health.COPY_UNKNOWN,
             )
-            self.assertLess(time.monotonic() - started, 0.1)
+            waited = time.monotonic() - started
             self.assertTrue(storage_health.has_bucket_copy(shared.document_enc.name))
+        self.assertLess(waited, 2.0)
 
     def test_a_thread_that_cannot_start_gives_its_slot_back(self):
         with patch.object(threading.Thread, "start", side_effect=RuntimeError):
@@ -511,6 +527,27 @@ class TheNightlyCheckCountsAppealPlanFilesTest(_AppealTest):
             ),
             (1, 1, 2),
         )
+
+    def test_a_files_stores_share_its_time(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        looked = []
+
+        def stall(backend, name):
+            looked.append(backend)
+            release.wait(30)
+
+        stores = [InMemoryStorage(), InMemoryStorage()]
+        with patch.object(storage_health, "stored_length_and_tail", stall):
+            started = time.monotonic()
+            verdict = shared_file_check._verdict(
+                stores, "any-name", None, 1.0, stalled=[]
+            )
+            took = time.monotonic() - started
+        self.assertEqual(verdict, Day.FILE_CHECK_UNKNOWN)
+        self.assertEqual(looked, stores[:1])
+        # Two stores at a second each would be two.
+        self.assertLess(took, 1.8)
 
     def test_an_older_appeals_files_are_left_out(self):
         self.upload()
