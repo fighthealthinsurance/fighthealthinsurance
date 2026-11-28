@@ -440,6 +440,71 @@ class StaffSettingTheCatalogCompanySettlesTheInsurerTest(TestCase):
         )
 
 
+class StaffMarkingARowPersonalDropsTheUncheckedInsurerTest(TestCase):
+    def test_the_admin_action_drops_it(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        doc = appeal_copy("Mahoney Mutual")
+        self.client.force_login(
+            get_user_model().objects.create_superuser(
+                username="rebecca_cole", password="pw-for-tests", email=""
+            )
+        )
+        self.client.post(
+            reverse("admin:fighthealthinsurance_policydocument_changelist"),
+            {"action": "mark_personal", "_selected_action": [str(doc.pk)]},
+        )
+        doc.refresh_from_db()
+        self.assertEqual(
+            (doc.processing_status, insurer(doc)),
+            (PolicyDocument.PROCESSING_PERSONAL, ("", "")),
+        )
+
+
+class TheMigrationMarksOnlyRowsStaffNeverTouchedTest(TestCase):
+    def test_a_row_whose_insurer_fields_staff_changed_is_left_unmarked(self):
+        import importlib
+
+        from django.apps import apps
+        from django.contrib.admin.models import CHANGE, LogEntry
+        from django.contrib.auth import get_user_model
+        from django.contrib.contenttypes.models import ContentType
+
+        touched = appeal_copy("Mahoney Mutual", insurer_name_source="")
+        untouched = appeal_copy("Mahoney Mutual", insurer_name_source="")
+        typed = appeal_copy(
+            "Mahoney Mutual",
+            insurer_name_source="",
+            source=PolicyDocument.SOURCE_SHARED,
+        )
+        LogEntry.objects.create(
+            user=get_user_model().objects.create_superuser(
+                username="rebecca_cole", password="pw-for-tests", email=""
+            ),
+            content_type=ContentType.objects.get_for_model(PolicyDocument),
+            object_id=str(touched.pk),
+            object_repr="a shared file",
+            action_flag=CHANGE,
+            change_message='[{"changed": {"fields": ["Insurance company obj"]}}]',
+        )
+        migration = importlib.import_module(
+            "fighthealthinsurance.migrations."
+            "0281_policydocument_insurer_from_the_appeal"
+        )
+        migration.mark_appeal_insurers(apps, None)
+        for doc in (touched, untouched, typed):
+            doc.refresh_from_db()
+        self.assertEqual(
+            (
+                touched.insurer_name_source,
+                untouched.insurer_name_source,
+                typed.insurer_name_source,
+            ),
+            ("", APPEAL, ""),
+        )
+
+
 class AnAnswerWhoseCompanyFailsStillGivesThePlanFactsTest(TestCase):
     def setUp(self):
         InsuranceCompany.objects.create(name="Crumpler Health Mutual")

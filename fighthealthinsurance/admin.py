@@ -2589,6 +2589,16 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
             plan_sponsor_evidence="",
             staff_says_plan=False,
         )
+        # A person's own papers have no plan insurer: one copied from the
+        # appeal, never checked, is the denial's.
+        from fighthealthinsurance.plan_documents_processing import (
+            NO_INSURER,
+            not_plans_with_appeal_insurer,
+        )
+
+        not_plans_with_appeal_insurer().filter(
+            pk__in=queryset.values_list("pk", flat=True)
+        ).update(**NO_INSURER)
         logger.info(
             f"Staff user {request.user.pk} marked {updated} policy document(s) "
             "as personal papers"

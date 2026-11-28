@@ -335,6 +335,14 @@ class TestAYearInAHeading:
     def test_a_month_or_another_number_makes_it_a_date(self, line):
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
 
+    @pytest.mark.parametrize(
+        "second_line", ["Date of Birth: 2001", "DOB 2001", "Born 2001", "Group: 2001"]
+    )
+    def test_a_persons_or_a_forms_field_is_not_a_heading(self, second_line):
+        text = f"Health Plan\n{second_line}\n" + "What the plan pays. " * 50
+        line = f"Health Plan {second_line}"
+        assert self.year(line, text=text, given=2001) is None
+
     def test_a_heading_with_two_years_is_not_taken(self):
         line = "Medical Plan 2025 and 2026"
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
@@ -399,6 +407,31 @@ class TestANameItsLineShortens:
         line = "Member Name: Will Young; This plan will cover medical care."
         text = f"{line}\nSigned, Will Young\n" + "What the plan pays. " * 20
         data = {"sponsor": None, "insurer": "Will Young", "insurer_evidence": line}
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_part_of_a_name_the_cleaning_took_out_is_never_restored_either(self):
+        line = "Member Name: Will; This plan will cover medical care."
+        text = f"{line}\nSigned, Will Young\n" + "What the plan pays. " * 20
+        data = {"sponsor": None, "insurer": "Will Young", "insurer_evidence": line}
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_a_word_of_the_sentence_is_never_part_of_a_name(self):
+        line = "This plan will cover medical care."
+        text = f"{line}\nSigned, Will Young\n" + "What the plan pays. " * 20
+        data = {"sponsor": None, "insurer": "Will Young", "insurer_evidence": line}
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    @pytest.mark.parametrize(
+        "given, line",
+        [
+            ("Benefit Insurance Company", "This benefit covers inpatient care."),
+            ("Network Insurance Company", "Network providers cost you less."),
+            ("Benefit Insurance Company", "Benefit levels are set each year."),
+        ],
+    )
+    def test_a_common_word_less_an_ending_is_never_an_insurer(self, given, line):
+        data = {"sponsor": None, "insurer": given, "insurer_evidence": line}
+        text = f"{line}\n" + "What the plan pays. " * 20
         assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
 
     @pytest.mark.parametrize("given", ["Health", "Medical Insurance Company"])

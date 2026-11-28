@@ -191,6 +191,9 @@ _TITLE_WORDS = re.compile(
 _NOT_THE_PLAN_YEAR = re.compile(
     r"revis|\brev\b|updat|print|copyright|\u00a9|\(c\)|version|\bform\b|as\s+of"
     r"|publish|issued|dated|formular|drug\s+list|prescription|\bedition\b"
+    # A label and its value ("Date of Birth: 2001") is a person's or a
+    # form's field, never a title.
+    r"|:\s*[0-9]|birth|\bdob\b|\bborn\b|nacimiento"
     r"|actualiz|impres|formulario|medicamentos"
     # A month makes it a date, with or without a day.
     r"|\b(?:january|february|march|april|may|june|july|august|september"
@@ -534,8 +537,11 @@ def _checked_insurer(data: dict, squashed_text: str, insurers: frozenset[str]) -
     line = _quoted_line(data, "insurer_evidence", squashed_text)
     if _words(name) not in _words(line):
         quoted = data.get("insurer_evidence")
-        if isinstance(quoted, str) and _words(name) in _words(quoted):
-            # A name the cleaning takes out of its line was a person's detail.
+        if not isinstance(quoted, str) or _squash(_scrubbed(quoted)) != _squash(
+            re.sub(r"\s+", " ", quoted)
+        ):
+            # A name the cleaning takes out of its line was a person's
+            # detail: a line the cleaning changed is never read for more.
             return ""
         name = _name_its_line_shortens(name, line, squashed_text, insurers)
         if not name:
@@ -562,26 +568,33 @@ def _name_its_line_shortens(
     in the catalog, or is the name less only words any insurer's name may
     end in (_ENDS_A_NAME); else ""."""
     words = _letters(name).split()
-    in_line = _words(line)
     for size in range(len(words) - 1, 0, -1):
         for at in range(len(words) - size + 1):
-            part = " ".join(words[at : at + size])
-            if f" {part} " not in in_line:
-                continue
-            if _words(name) in _words(squashed_text):
-                return name
-            if _only_common_words(part) and not _is_insurer(
-                normalize_name(part), insurers
-            ):
-                continue
-            only_an_ending_left_off = at == 0 and all(
-                word in _ENDS_A_NAME for word in words[size:]
+            part = words[at : at + size]
+            spelled = re.compile(
+                r"(?<![^\W_])" + r"[\W_]+".join(map(re.escape, part)) + r"(?![^\W_])",
+                re.IGNORECASE,
             )
-            if _is_insurer(normalize_name(part), insurers) or only_an_ending_left_off:
-                found = re.search(
-                    r"[\W_]+".join(map(re.escape, part.split())), line, re.IGNORECASE
+            for found in spelled.finditer(line):
+                written = found.group()
+                # As a name is written, each word with a capital or a digit
+                # first: never a word of the sentence ("this plan will").
+                if not all(
+                    word[0].isupper() or word[0].isdigit()
+                    for word in re.split(r"[\W_]+", written)
+                    if word
+                ):
+                    continue
+                known = _is_insurer(normalize_name(written), insurers)
+                if _only_common_words(written) and not known:
+                    continue
+                if _words(name) in _words(squashed_text):
+                    return name
+                only_an_ending_left_off = at == 0 and all(
+                    word in _ENDS_A_NAME for word in words[size:]
                 )
-                return (organization_name(found.group()) or "") if found else ""
+                if known or only_an_ending_left_off:
+                    return organization_name(written) or ""
     return ""
 
 
@@ -599,7 +612,8 @@ _ENDS_A_NAME = frozenset(
 )
 _COMMON_WORDS = _ENDS_A_NAME | frozenset(
     "the a an of and for your our my this medical dental vision care coverage "
-    "insurer insurers administrator claims member members".split()
+    "insurer insurers administrator claims member members benefit network "
+    "networks provider providers policy program option options".split()
 )
 
 
