@@ -6,8 +6,13 @@ negotiated drug prices, Farxiga's last year at its Medicare price, and
 Pennsylvania's report on 2025 claims.
 """
 
+import json
+import pathlib
+
 from django.test import TestCase
 from django.urls import reverse
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _page(name: str) -> str:
@@ -98,20 +103,28 @@ class NewFiguresTest(TestCase):
         items = html[start : html.index("</ul>", start)]
         self.assertIn("71% of workers with job-based coverage are in a self-funded plan in 2026", items)
         self.assertIn("(Survey, KFF, October 22, 2026)", items)
-        self.assertIn("21% of working-age adults with private insurance", items)
+        self.assertIn(
+            "21% of working-age adults with private insurance said they or a family member were denied coverage "
+            "for care a doctor recommended in the past year.",
+            items,
+        )
+        self.assertIn("30% got the care approved and a quarter got approval for a different kind of care.", items)
         self.assertIn("(Survey, Commonwealth Fund, June 4, 2026)", items)
 
     def test_medicare_advantage_appeals_say_their_year(self):
         html = _page("denial-watch")
         start = html.index('id="pa-appeals"')
         note = html[start : html.index("</p>", start)]
-        self.assertIn("In Medicare Advantage in 2024,", note)
-        self.assertIn("11.5% of those denials were appealed, and 80.7% of the appeals were overturned", note)
+        self.assertIn("In Medicare Advantage, few denials are appealed, and most appeals are overturned at least in part.", note)
+        self.assertIn("In 2024, insurers denied 4.1 million prior authorization requests in full or in part,", note)
+        self.assertIn("11.5% of those denials were appealed, and 80.7% of the appeals were overturned in full or in part.", note)
+        self.assertNotIn("people", note)
         self.assertIn("The plan rates below are for 2025.", note)
 
     def test_job_coverage_access_is_on_the_open_enrollment_page(self):
         html = _page("open-enrollment")
-        self.assertIn("71% of private industry workers had access to a medical plan through their job", html)
+        self.assertIn("71% of private industry workers had access to a medical plan through their job, and 46% took part in one.", html)
+        self.assertIn("Access was 87% for full-time workers and 23% for part-time workers.", html)
         self.assertIn("(Official, U.S. Bureau of Labor Statistics, September 25, 2026)", html)
 
     def test_each_new_figure_has_its_source_in_sources_and_method(self):
@@ -124,3 +137,32 @@ class NewFiguresTest(TestCase):
             html = _page(name)
             sources = html[html.index('id="sources"') :]
             self.assertIn(link, sources, name)
+
+
+class DrugPriceTagsInThePagesDataTest(TestCase):
+    """The tags come from the data the page reads, so the end date shows wherever the drug does."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        drugs = json.loads((REPO / "fighthealthinsurance" / "static" / "denial_watch.json").read_text())["drugs"]
+        cls.tags = {}
+        for rows in drugs.values():
+            if isinstance(rows, list):
+                for row in rows:
+                    if "medicare_price" in row:
+                        cls.tags.setdefault(row["Brnd_Name"], []).append(row["medicare_price"])
+
+    def test_farxigas_tag_ends_in_2027_in_every_list_that_shows_it(self):
+        self.assertGreaterEqual(len(self.tags["Farxiga"]), 2)
+        for tag in self.tags["Farxiga"]:
+            self.assertEqual(tag, {"from": 2026, "until": 2027, "label": "Medicare price 2026 to 2027"})
+
+    def test_the_2028_drugs_are_no_longer_only_picked(self):
+        for brand in ("Trulicity", "Kisqali", "Verzenio"):
+            for tag in self.tags[brand]:
+                self.assertEqual(tag, {"from": 2028, "until": None, "label": "Medicare price from 2028"}, brand)
+
+    def test_no_tag_still_says_picked(self):
+        labels = {tag["label"] for tags in self.tags.values() for tag in tags}
+        self.assertFalse([label for label in labels if label.startswith("Picked")])

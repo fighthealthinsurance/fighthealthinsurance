@@ -2030,7 +2030,7 @@ class TestDenialWatchMedicareDrugs(TestCase):
     def test_page_says_the_negotiated_price_is_not_your_copay(self):
         note = _between(self.costs, 'id="dgprice"', "</p>")
         self.assertIn("not your copay", note)
-        self.assertIn("or picked for a price that starts in 2028", note)
+        self.assertIn("one from 2028 hasn't started yet", note)
         self.assertIn("plus a pharmacy fee", note)
         self.assertIn(
             'href="https://www.medicare.gov/health-drug-plans/part-d/what-drug-plans-cover/how-drug-plans-work"', note
