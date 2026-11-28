@@ -262,7 +262,8 @@ class TestThePlanYear:
         assert facts(plan_year=given, plan_year_evidence=YEAR_LINE).plan_year is None
 
 
-TITLE = "Crumpler Cooperative 2026 Medical Plan"
+THIS_YEAR = timezone.now().year
+TITLE = f"Crumpler Cooperative {THIS_YEAR} Medical Plan"
 TITLED = f"{TITLE}\nYour guide to what is covered.\n" + ("What the plan pays. " * 400)
 
 
@@ -270,11 +271,11 @@ class TestAYearInAHeading:
     """Seven shared files once quoted a short heading that held the year
     and none of the plan-year words, and got no plan year."""
 
-    def year(self, line=TITLE, text=TITLED, given=2026):
+    def year(self, line=TITLE, text=TITLED, given=THIS_YEAR):
         return facts(text=text, plan_year=given, plan_year_evidence=line).plan_year
 
     def test_a_heading_near_the_top_that_names_a_plan_gives_its_year(self):
-        assert self.year() == 2026
+        assert self.year() == THIS_YEAR
 
     def test_the_same_line_far_into_the_document_does_not(self):
         text = ("What the plan pays. " * 400) + f"\n{TITLE}\n"
@@ -289,26 +290,27 @@ class TestAYearInAHeading:
     @pytest.mark.parametrize(
         "line",
         [
-            "Medical Plan Guide revised 2026",
-            "Health Plan Booklet (c) 2026",
-            "2026 Formulary for the Gold Plan",
-            "2026 Prescription Drug List: Gold Plan",
-            "Medical Plan form 2026",
-            "Medical Plan, 2026 edition",
+            f"Medical Plan Guide revised {THIS_YEAR}",
+            f"Health Plan Booklet (c) {THIS_YEAR}",
+            f"{THIS_YEAR} Formulary for the Gold Plan",
+            f"{THIS_YEAR} Prescription Drug List: Gold Plan",
+            f"Medical Plan form {THIS_YEAR}",
+            f"Medical Plan, {THIS_YEAR} edition",
         ],
     )
     def test_a_revision_print_or_drug_list_year_is_not_the_plans(self, line):
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
 
     @pytest.mark.parametrize(
-        "line", ["Medical Plan 11/12/2026", "Health Plan, November 12, 2026"]
+        "line",
+        [f"Medical Plan 11/12/{THIS_YEAR}", f"Health Plan, November 12, {THIS_YEAR}"],
     )
     def test_a_date_in_a_heading_is_not_the_plans_year(self, line):
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
 
     def test_a_quote_of_part_of_a_line_is_not_a_heading(self):
-        text = "Medical Plan 2026 revised\n" + "What the plan pays. " * 50
-        assert self.year("Medical Plan 2026", text=text) is None
+        text = f"Medical Plan {THIS_YEAR} revised\n" + "What the plan pays. " * 50
+        assert self.year(f"Medical Plan {THIS_YEAR}", text=text) is None
 
     def test_a_quote_of_part_of_a_long_line_is_not_a_heading(self):
         text = f"{TITLE} and a great deal more on the same line of the page\n" + (
@@ -317,8 +319,14 @@ class TestAYearInAHeading:
         assert self.year(text=text) is None
 
     def test_a_heading_over_two_stored_lines_is_one(self):
-        text = "Crumpler Cooperative\n2026 Medical Plan\n" + "What the plan pays. " * 50
-        assert self.year("Crumpler Cooperative 2026 Medical Plan", text=text) == 2026
+        text = (
+            f"Crumpler Cooperative\n{THIS_YEAR} Medical Plan\n"
+            + "What the plan pays. " * 50
+        )
+        assert (
+            self.year(f"Crumpler Cooperative {THIS_YEAR} Medical Plan", text=text)
+            == THIS_YEAR
+        )
 
     def test_spaces_do_not_bring_a_far_line_near_the_top(self):
         text = ("What the plan pays.      \n" * 200) + f"{TITLE}\n"
@@ -327,9 +335,9 @@ class TestAYearInAHeading:
     @pytest.mark.parametrize(
         "line",
         [
-            "Medical Plan 12 November 2026",
-            "Medical Plan Nov 2026",
-            "Health Plan 11 2026",
+            f"Medical Plan 12 November {THIS_YEAR}",
+            f"Medical Plan Nov {THIS_YEAR}",
+            f"Health Plan 11 {THIS_YEAR}",
         ],
     )
     def test_a_month_or_another_number_makes_it_a_date(self, line):
@@ -343,12 +351,22 @@ class TestAYearInAHeading:
         line = f"Health Plan {second_line}"
         assert self.year(line, text=text, given=2001) is None
 
+    def test_a_dotted_birth_label_is_not_a_heading(self):
+        line = f"Health Plan D.O.B. {THIS_YEAR - 1}"
+        text = f"{line}\n" + "What the plan pays. " * 50
+        assert self.year(line, text=text, given=THIS_YEAR - 1) is None
+
+    def test_a_year_long_past_in_a_heading_is_not_the_plans(self):
+        line = f"Medical Plan {THIS_YEAR - 10}"
+        text = f"{line}\n" + "What the plan pays. " * 50
+        assert self.year(line, text=text, given=THIS_YEAR - 10) is None
+
     def test_a_heading_with_two_years_is_not_taken(self):
-        line = "Medical Plan 2025 and 2026"
+        line = f"Medical Plan {THIS_YEAR - 1} and {THIS_YEAR}"
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
 
     def test_a_heading_that_names_no_plan_is_not_taken(self):
-        line = "Crumpler Cooperative 2026"
+        line = f"Crumpler Cooperative {THIS_YEAR}"
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
 
 
@@ -391,6 +409,29 @@ class TestANameItsLineShortens:
         }
         found = checked_facts(json.dumps(data), clean(self.page()))
         assert found.insurer_name == "Crumpler Health"
+
+    @pytest.mark.parametrize(
+        "word", ["Premium", "Deductible", "Employee", "Prescription"]
+    )
+    def test_a_heading_word_less_an_ending_is_never_an_insurer(self, word):
+        line = f"{word}: see the plan details below."
+        data = {
+            "sponsor": None,
+            "insurer": f"{word} Insurance Company",
+            "insurer_evidence": line,
+        }
+        text = f"{line}\n" + "What the plan pays. " * 20
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_the_shorter_name_needs_its_line_to_say_it_is_the_insurer(self):
+        line = "Crumpler Health welcomes you."
+        data = {
+            "sponsor": None,
+            "insurer": "Crumpler Health Insurance Company",
+            "insurer_evidence": line,
+        }
+        text = f"{line}\n" + "What the plan pays. " * 20
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
 
     def test_a_single_common_word_is_never_an_insurer(self):
         line = "Your health claims are paid here."

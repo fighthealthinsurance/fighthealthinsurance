@@ -2577,6 +2577,9 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         # A shared file read as a plan, or as not a plan, that is a person's
         # own papers: its text goes, the encrypted file stays, and it is
         # never counted. Removed rows, spam and rows waiting are left alone.
+        # The rows by id: a changelist filtered by status no longer holds
+        # them once their status changes.
+        selected = list(queryset.values_list("pk", flat=True))
         updated = queryset.filter(
             source__in=PolicyDocument.SHARED_FILE_SOURCES,
             processing_status__in=(
@@ -2596,9 +2599,7 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
             not_plans_with_appeal_insurer,
         )
 
-        not_plans_with_appeal_insurer().filter(
-            pk__in=queryset.values_list("pk", flat=True)
-        ).update(**NO_INSURER)
+        not_plans_with_appeal_insurer().filter(pk__in=selected).update(**NO_INSURER)
         logger.info(
             f"Staff user {request.user.pk} marked {updated} policy document(s) "
             "as personal papers"
@@ -2606,7 +2607,7 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         self.message_user(
             request,
             f"{updated} marked as personal papers: text cleared, file kept; "
-            f"{queryset.count() - updated} were not shared files read as a plan "
+            f"{len(selected) - updated} were not shared files read as a plan "
             "or as not a plan.",
         )
 

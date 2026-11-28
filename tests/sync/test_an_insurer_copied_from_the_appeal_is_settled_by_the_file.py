@@ -234,6 +234,40 @@ class TheReadingSettlesTheCopiedInsurerTest(TestCase):
             ("Crumpler Health Mutual", company),
         )
 
+    def test_a_fuller_name_the_catalog_holds_as_another_company_takes_its_place(self):
+        short = InsuranceCompany.objects.create(name="Crumpler Health")
+        full = InsuranceCompany.objects.create(name="Crumpler Health Mutual")
+        doc = link(
+            appeal_copy("Crumpler Health", insurance_company_obj=short),
+            answer(**FACTS),
+        )
+        self.assertEqual(
+            (insurer(doc), doc.insurance_company_obj),
+            (("Crumpler Health Mutual", "model"), full),
+        )
+
+    def test_a_carried_name_the_catalog_holds_as_another_company_is_replaced(self):
+        short = InsuranceCompany.objects.create(name="Crumpler Health")
+        full = InsuranceCompany.objects.create(name="Crumpler Health Mutual")
+        text = (
+            "Insured by Crumpler Health. A sister company is Crumpler Health Mutual.\n"
+        )
+        doc = link(
+            appeal_copy(
+                "Crumpler Health Mutual",
+                text=text + PAGE_ONE,
+                insurance_company_obj=full,
+            ),
+            answer(
+                insurer="Crumpler Health",
+                insurer_evidence="Insured by Crumpler Health.",
+            ),
+        )
+        self.assertEqual(
+            (insurer(doc), doc.insurance_company_obj),
+            (("Crumpler Health", "model"), short),
+        )
+
     def test_an_insurer_the_person_gave_is_never_settled(self):
         doc = link(appeal_copy("Mahoney Mutual", insurer_name_source=""), answer())
         self.assertEqual(insurer(doc), ("Mahoney Mutual", ""))
@@ -460,6 +494,32 @@ class StaffMarkingARowPersonalDropsTheUncheckedInsurerTest(TestCase):
             (doc.processing_status, insurer(doc)),
             (PolicyDocument.PROCESSING_PERSONAL, ("", "")),
         )
+
+
+class TheActionWorksOnAListFilteredByStatusTest(TestCase):
+    def test_a_row_picked_from_the_ready_list_still_loses_it(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.contrib.auth import get_user_model
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.test import RequestFactory
+
+        from fighthealthinsurance.admin import PolicyDocumentAdmin
+
+        doc = appeal_copy("Mahoney Mutual")
+        request = RequestFactory().post("/")
+        request.user = get_user_model().objects.create_superuser(
+            username="rebecca_cole", password="pw-for-tests", email=""
+        )
+        request.session = {}
+        request._messages = FallbackStorage(request)
+        ready_only = PolicyDocument.objects.filter(
+            processing_status=PolicyDocument.PROCESSING_READY
+        )
+        PolicyDocumentAdmin(PolicyDocument, AdminSite()).mark_personal(
+            request, ready_only
+        )
+        doc.refresh_from_db()
+        self.assertEqual(insurer(doc), ("", ""))
 
 
 class TheMigrationMarksOnlyRowsStaffNeverTouchedTest(TestCase):

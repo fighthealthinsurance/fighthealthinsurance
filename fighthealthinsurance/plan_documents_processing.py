@@ -533,7 +533,10 @@ def not_plans_with_appeal_insurer():
 
 
 def settled_insurer(
-    carried: str, reading: "PlanReading", cleaned_text: str
+    carried: str,
+    reading: "PlanReading",
+    cleaned_text: str,
+    other_company: bool = False,
 ) -> Optional[tuple[str, str, str]]:
     """What becomes of ``carried``, an insurer copied from the appeal, once
     the file is read: (the insurer, who gave it, what was done), or None
@@ -541,16 +544,16 @@ def settled_insurer(
 
     The denial's insurer is not always the plan's, and can be a clipped or
     misread name. So the file decides: the insurer our model read in it
-    replaces the carried one, unless they are one company and the carried
-    name is the fuller and the text gives it. With none read, the carried
+    replaces the carried one, unless the carried name is that name and
+    more, the text gives it, and the catalog does not hold the two as
+    different companies (``other_company``). With none read, the carried
     one is kept when the text names it and dropped when it never does.
     When no model answered, one the text names waits: a mention alone is
     not the plan's insurer."""
     read = reading.facts.insurer_name
     named = _names_it(cleaned_text, carried)
     if read:
-        a, b = _letters(carried), _letters(read)
-        if named and b in a:
+        if named and not other_company and _names_it(carried, read):
             return carried, PolicyDocument.INSURER_APPEAL_CHECKED, KEPT
         return read, SOURCE_MODEL, REPLACED
     if not named:
@@ -560,32 +563,63 @@ def settled_insurer(
     return None
 
 
-async def asettle_carried_insurer(
-    document_id: Any, reading: "PlanReading", cleaned_text: str
+def settle_carried_insurer(
+    document_id: Any, reading: "PlanReading", cleaned_text: str, apply: bool = True
 ) -> str:
     """Settle the row's insurer when it was copied from the appeal and not
-    checked yet (settled_insurer). One replaced by another company, or
-    dropped, loses the appeal's catalog company and plan with it. Returns
-    what was done, "" when nothing."""
+    checked yet (settled_insurer); with ``apply`` off, only say what would
+    be done. The catalog decides whether a replacing name is another
+    company: one it matches takes the appeal's catalog company's place (and
+    the appeal's plan goes); with no match, the company stays only when
+    the new name is the old one and more. A dropped insurer loses both.
+    Returns what was done, "" when nothing."""
     from fighthealthinsurance.shared_plan_documents import match_insurer
 
     unchecked = ready_row(document_id).filter(
         insurer_name_source=PolicyDocument.INSURER_FROM_APPEAL
     )
-    carried = await unchecked.values_list("insurer_name", flat=True).afirst()
-    if carried is None:
+    row = unchecked.values_list("insurer_name", "insurance_company_obj_id").first()
+    if row is None:
         return ""
-    settled = settled_insurer(carried, reading, cleaned_text)
+    carried, company_id = row
+    read = reading.facts.insurer_name
+    read_company = match_insurer(read) if read else None
+    carried_company_id = company_id
+    if carried_company_id is None:
+        matched = match_insurer(carried)
+        carried_company_id = matched.pk if matched is not None else None
+    other_company = (
+        read_company is not None
+        and carried_company_id is not None
+        and read_company.pk != carried_company_id
+    )
+    settled = settled_insurer(carried, reading, cleaned_text, other_company)
     if settled is None:
         return ""
     name, source, done = settled
+    if not apply:
+        return done
     changes: dict[str, Any] = {"insurer_name": name, "insurer_name_source": source}
-    if done == DROPPED or (done == REPLACED and not _names_it(name, carried)):
-        company = await database_sync_to_async(match_insurer)(name) if name else None
-        changes.update(insurance_company_obj=company, insurance_plan_obj=None)
+    if done == DROPPED:
+        changes.update(insurance_company_obj=None, insurance_plan_obj=None)
+    elif done == REPLACED and read_company is not None:
+        if read_company.pk != company_id:
+            changes.update(insurance_company_obj=read_company, insurance_plan_obj=None)
+    elif done == REPLACED and not _names_it(name, carried):
+        changes.update(insurance_company_obj=None, insurance_plan_obj=None)
     # Only the value that was judged.
-    updated = await unchecked.filter(insurer_name=carried).aupdate(**changes)
+    updated = unchecked.filter(insurer_name=carried).update(**changes)
     return done if updated else ""
+
+
+async def asettle_carried_insurer(
+    document_id: Any, reading: "PlanReading", cleaned_text: str
+) -> str:
+    """settle_carried_insurer, from async code."""
+    done: str = await database_sync_to_async(settle_carried_insurer)(
+        document_id, reading, cleaned_text
+    )
+    return done
 
 
 #: A company lookup that does not finish (lookup_finished) is counted on the

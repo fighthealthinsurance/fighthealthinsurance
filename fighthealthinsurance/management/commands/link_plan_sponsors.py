@@ -47,11 +47,10 @@ from fighthealthinsurance.plan_documents_processing import (
     REPLACED,
     afill_plan_facts,
     afind_company,
-    asettle_carried_insurer,
+    settle_carried_insurer,
     lookup_finished,
     not_plans_with_appeal_insurer,
     ready_row,
-    settled_insurer,
 )
 from fighthealthinsurance.plan_sponsors import (
     SOURCE_PERSON,
@@ -123,22 +122,10 @@ class Command(BaseCommand):
                 linked = (
                     link_sponsor(pk, sponsor) if apply and sponsor is not None else None
                 )
+                settled = settle_carried_insurer(pk, reading, text, apply=apply)
                 if apply:
-                    settled = async_to_sync(asettle_carried_insurer)(pk, reading, text)
                     filled = async_to_sync(afill_plan_facts)(pk, reading.facts)
                 else:
-                    from_appeal = (
-                        ready_row(pk)
-                        .filter(unchecked)
-                        .values_list("insurer_name", flat=True)
-                        .first()
-                    )
-                    verdict = (
-                        settled_insurer(from_appeal, reading, text)
-                        if from_appeal is not None
-                        else None
-                    )
-                    settled = verdict[2] if verdict else ""
                     filled = [
                         field
                         for field, empty in EMPTY_PLAN_FACTS.items()

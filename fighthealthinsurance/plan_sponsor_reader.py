@@ -180,6 +180,7 @@ _PLAN_YEAR_WORDS = re.compile(
 TITLE_CHARS = 3_000
 TITLE_LINE_CHARS = 80
 TITLE_LINES = 3
+TITLE_YEARS_BACK = 3
 _TITLE_WORDS = re.compile(
     r"\b(?:plans?|benefits?|coverage|health|medical|dental|vision|handbook"
     r"|booklet|guide|summary|certificate|enrollment|spd"
@@ -193,7 +194,7 @@ _NOT_THE_PLAN_YEAR = re.compile(
     r"|publish|issued|dated|formular|drug\s+list|prescription|\bedition\b"
     # A label and its value ("Date of Birth: 2001") is a person's or a
     # form's field, never a title.
-    r"|:\s*[0-9]|birth|\bdob\b|\bborn\b|nacimiento"
+    r"|:\s*[0-9]|birth|\bd\.?\s*o\.?\s*b\b|\bborn\b|nacimiento"
     r"|actualiz|impres|formulario|medicamentos"
     # A month makes it a date, with or without a day.
     r"|\b(?:january|february|march|april|may|june|july|august|september"
@@ -590,8 +591,12 @@ def _name_its_line_shortens(
                     continue
                 if _words(name) in _words(squashed_text):
                     return name
-                only_an_ending_left_off = at == 0 and all(
-                    word in _ENDS_A_NAME for word in words[size:]
+                # With no catalog to vouch for it, the line itself must say
+                # it is the insurer ("administered by Crumpler Health").
+                only_an_ending_left_off = (
+                    at == 0
+                    and all(word in _ENDS_A_NAME for word in words[size:])
+                    and _SAYS_INSURER.search(line[: found.start()]) is not None
                 )
                 if known or only_an_ending_left_off:
                     return organization_name(written) or ""
@@ -604,6 +609,13 @@ def _only_common_words(name: str) -> bool:
     return all(word in _COMMON_WORDS for word in _letters(name).split())
 
 
+#: Words right before a name that say it is the plan's insurer.
+_SAYS_INSURER = re.compile(
+    r"(?:\b(?:insured|underwritten|administered|issued|provided|paid|offered"
+    r"|processed)\s+by|\b(?:insurer|carrier|administrator|issuer)\s*(?:is|:))"
+    r"\s*(?:the\s+)?$",
+    re.IGNORECASE,
+)
 #: Words a model adds to the end of an insurer's name that say nothing
 #: more about which insurer it is.
 _ENDS_A_NAME = frozenset(
@@ -686,6 +698,11 @@ def _is_a_title(line: str, cleaned_text: str) -> bool:
     (_NOT_THE_PLAN_YEAR). The lines as stored are judged, never the quote:
     a quote of part of a line is not a heading."""
     wanted = _squash(line)
+    # A plan shared now is a recent one; an older year in a heading is more
+    # likely something else (a founding year, a person's year).
+    recent = range(timezone.now().year - TITLE_YEARS_BACK, timezone.now().year + 2)
+    if not any(str(year) in line for year in recent):
+        return False
     lines, start = [], 0
     for stored in cleaned_text[: TITLE_CHARS + TITLE_LINE_CHARS + 1].split("\n"):
         if start >= TITLE_CHARS:
