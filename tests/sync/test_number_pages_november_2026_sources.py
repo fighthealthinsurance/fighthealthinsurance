@@ -103,6 +103,8 @@ class NewFiguresTest(TestCase):
         items = html[start : html.index("</ul>", start)]
         self.assertIn("71% of workers with job-based coverage are in a self-funded plan in 2026", items)
         self.assertIn("(Survey, KFF, October 22, 2026)", items)
+        # The Labor Department's advisors don't handle government or church plans.
+        self.assertIn("For a private employer's plan (not a government or church plan), the U.S. Labor Department's", items)
         self.assertIn(
             "21% of working-age adults with private insurance said they or a family member were denied coverage "
             "for care a doctor recommended in the past year.",
