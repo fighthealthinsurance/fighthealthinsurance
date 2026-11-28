@@ -10,9 +10,10 @@ keep and read; they are just not counted as a plan through work
 Rules only, no model, on the first TITLE_CHARS characters, and on titles
 there, not sentences: a booklet that mentions Medicare, its formulary, the
 Marketplace or federal coverage is not relabelled. A title is one stored
-line, or two that follow each other (a wrapped title), short, with no full
-stop at its end and none of the words a sentence about something uses
-("if you", "see", "is available", "coordination").
+line, or two that follow each other (a wrapped title), short, starting
+with a capital or a digit, with no full stop at its end and none of the
+words a sentence about something uses ("if you", "see", "is available",
+"coordination"), and never a piece of a sentence wrapped over lines.
 
 - A drug list: a title that names one ("2026 Formulary", "Your
   Prescription Drug List"), with no plan document's own title before it.
@@ -21,15 +22,16 @@ stop at its end and none of the words a sentence about something uses
   brochure number (RI 71-005).
 - Medicare Advantage: a Medicare plan's title ("Evidence of Coverage",
   "Annual Notice of Changes", "Summary of Benefits" but not "... and
-  Coverage") and "Medicare Advantage", "Part C" or "MA-PD" in a line that
-  is not about having both. A Medicare title that does not say which kind
+  Coverage") and "Medicare Advantage", "Part C" or "MA-PD" in a title, or
+  the page saying the plan "is a ... Medicare Advantage" plan. A Medicare title that does not say which kind
   is left alone.
 - An individual policy: a title that names an individual or family policy,
   on the Marketplace when a title or short line says so, off it when one
   says that; left alone when they say neither.
 
 A first page that reads as a plan through work rules all of them out: a
-named plan sponsor, a summary plan description, or "your employer".
+named plan sponsor or employer, a summary plan description, or "your
+employer".
 
 Nothing here changes a value a person or staff gave (label_kind's caller
 fills only what is empty).
@@ -52,13 +54,16 @@ OFF_EXCHANGE = "individual_off_exchange"
 
 _FLAGS = re.IGNORECASE
 
-# Words of a sentence about something, never of its title.
+# Words of a sentence about something, never of its title. Lower case only:
+# a title's words have capitals ("May 2026 Formulary"), and the capitals a
+# sentence starts with are listed.
 _SENTENCE = re.compile(
     r"\b(?:is|are|was|if|you|can|may|will|see|refer|check|at|when|please|also"
-    r"|available|information|coordinat\w*|pays?|primary|secondary|eligible"
-    r"|enroll\w*|buy|shop|compare|contact|call|visit)\b"
-    r"|\b(?:consulte|si|usted|puede)\b",
-    _FLAGS,
+    r"|available|information|coordination|coordinates?|pays?|primary|secondary"
+    r"|eligible|enroll(?:ed|s|ing)?|buy|shop|compare|contact|call|visit"
+    r"|consulte|si|usted|puede)\b"
+    r"|^(?:If|You|See|Please|When|This|These|Refer|Check|Contact|Call|Visit"
+    r"|Coordination)\b"
 )
 _DRUG_LIST = re.compile(
     r"\bformulary\b|\b(?:preferred|prescription|covered)\s+drug\s+list\b"
@@ -77,6 +82,7 @@ _PLAN_TITLE = re.compile(
 )
 _FEDERAL = re.compile(
     r"\bfederal\s+employees?\s+health\s+benefits\b|\bFEHBP?\b"
+    r"|\bfederal\s+employee\s+program\b"
     r"|\bpostal\s+service\s+health\s+benefits\b|\bPSHBP?\b"
     r"|\bRI\s?7[0-9]-[0-9]{3}\b",
     _FLAGS,
@@ -90,15 +96,13 @@ _MEDICARE_TITLE = re.compile(
 _MEDICARE_ADVANTAGE = re.compile(
     r"\bmedicare\s+advantage\b|\bmedicare\s*\(?\s*part\s+c\b|\bMA-?PD\b", _FLAGS
 )
-# A line about having Medicare Advantage as well as this plan.
-_ALONGSIDE = re.compile(
-    r"\bif\s+you\b|\bwhen\s+you\b|\benroll\w*\s+in\b|\bjoin\b|\balso\b"
-    r"|\bcoordinat\w*|\bpays?\s+(?:first|second|primary|secondary)\b"
-    r"|\b(?:primary|secondary)\b|\beligible\b|\bother\s+coverage\b",
-    _FLAGS,
+# The page saying what the plan is, in a sentence ("Crumpler Gold (HMO) is
+# a Medicare Advantage plan"), never that it is not one or works beside one.
+_IS_MEDICARE_ADVANTAGE = re.compile(
+    r"\bis\s+an?\s+(?:[\w()-]+\s+){0,4}?(?:medicare\s+advantage|MA-?PD)\b", _FLAGS
 )
 _INDIVIDUAL = re.compile(
-    r"\bindividual(?:\s+(?:and|&|or)\s+famil(?:y|ies))?\s+"
+    r"\b(?:individual(?:\s+(?:and|&|or)\s+famil(?:y|ies))?|family)\s+"
     r"(?:(?:health|medical|major\s+medical)\s+)?(?:insurance\s+)?"
     r"(?:policy|plan|contract|coverage|certificate|evidence\s+of\s+coverage)\b",
     _FLAGS,
@@ -111,6 +115,8 @@ _ON_MARKETPLACE = re.compile(
 )
 _OFF_MARKETPLACE = re.compile(
     r"\boff[\s-]+(?:the[\s-]+)?(?:exchange|marketplace)\b"
+    r"|\boutside\s+(?:of\s+)?(?:the\s+)?(?:health\s+insurance\s+)?"
+    r"(?:marketplace|exchange)\b"
     r"|\bnot\s+(?:sold|offered|purchased|bought|available)\s+(?:on|through)\s+"
     r"(?:the\s+)?(?:health\s+insurance\s+)?(?:marketplace|exchange)\b",
     _FLAGS,
@@ -129,7 +135,8 @@ _THROUGH_WORK = re.compile(
 # The strongest of those: a federal brochure can say "group", never these.
 _NAMES_AN_EMPLOYER = re.compile(
     r"\bplan\s+sponsor\b|\bsummary\s+plan\s+description\b|\byour\s+employer\b"
-    r"|\bemployer\s+identification\b|\bpatrocinador\s+del\s+plan\b",
+    r"|\bemployer\s+identification\b|\bpatrocinador\s+del\s+plan\b"
+    r"|\bemployer\s*:|\bsponsored\s+by\b|\bemployees?\s+of\b",
     _FLAGS,
 )
 
@@ -149,15 +156,19 @@ def coverage_kind(text: str) -> CoverageKind:
     if _NAMES_AN_EMPLOYER.search(top):
         return CoverageKind()
     titles = _titles(top)
-    if any(_FEDERAL.search(title) for title in titles):
-        return CoverageKind(plan_category=FEDERAL_EMPLOYEE)
-    if _THROUGH_WORK.search(top):
+    federal = (
+        FEDERAL_EMPLOYEE if any(_FEDERAL.search(title) for title in titles) else ""
+    )
+    if not federal and _THROUGH_WORK.search(top):
         return CoverageKind()
     if _is_drug_list(top):
-        return CoverageKind(document_type=FORMULARY)
-    if _MEDICARE_TITLE.search(top) and any(
-        _MEDICARE_ADVANTAGE.search(line) and not _ALONGSIDE.search(line)
-        for line in top.splitlines()
+        # A federal plan's drug list is both.
+        return CoverageKind(document_type=FORMULARY, plan_category=federal)
+    if federal:
+        return CoverageKind(plan_category=federal)
+    if _MEDICARE_TITLE.search(top) and (
+        any(_MEDICARE_ADVANTAGE.search(title) for title in titles)
+        or _IS_MEDICARE_ADVANTAGE.search(" ".join(top.split()))
     ):
         return CoverageKind(plan_category=MEDICARE_ADVANTAGE)
     if any(_INDIVIDUAL.search(title) for title in titles):
@@ -174,6 +185,7 @@ def _is_title(line: str) -> bool:
     return (
         0 < len(line) <= TITLE_LINE_CHARS
         and len(line.split()) <= TITLE_WORDS
+        and (line[0].isupper() or line[0].isdigit())
         and not line.endswith((".", ",", ";"))
         and not _SENTENCE.search(line)
     )
@@ -181,10 +193,31 @@ def _is_title(line: str) -> bool:
 
 def _titles(top: str) -> list[str]:
     """The titles in ``top``: each stored line that reads as one, and each
-    two that follow one another and read as one together (a wrapped title)."""
-    lines = [line.strip() for line in top.splitlines() if line.strip()]
-    pairs = [f"{first} {second}" for first, second in zip(lines, lines[1:])]
-    return [line for line in lines + pairs if _is_title(line)]
+    two that follow one another and read as one together (a wrapped title).
+    Never a piece of a sentence wrapped over lines: the line before a title
+    is blank, a title itself, or ends its sentence, and the line after does
+    not carry on in lower case."""
+    lines = [line.strip() for line in top.splitlines()]
+
+    def starts_fresh(at: int) -> bool:
+        before = lines[at - 1] if at else ""
+        return not before or _is_title(before) or before.endswith((".", ":", "!", "?"))
+
+    def ends_there(at: int) -> bool:
+        after = lines[at + 1] if at + 1 < len(lines) else ""
+        return not after or not after[0].islower()
+
+    found = []
+    for at, line in enumerate(lines):
+        if not line or not starts_fresh(at):
+            continue
+        if _is_title(line) and ends_there(at):
+            found.append(line)
+        if at + 1 < len(lines) and lines[at + 1]:
+            pair = f"{line} {lines[at + 1]}"
+            if _is_title(pair) and ends_there(at + 1):
+                found.append(pair)
+    return found
 
 
 def _is_drug_list(top: str) -> bool:

@@ -176,6 +176,41 @@ class TestAnEmployersDocumentThatMentionsAnotherKind:
     def test_it_stays_unlabelled(self, lines):
         assert coverage_kind(page(*lines)) == CoverageKind()
 
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            (
+                "Summary of Benefits",
+                "If you enroll in a",
+                "Medicare Advantage plan, this coverage",
+                "pays second.",
+            ),
+            (
+                "Summary of Benefits and Coverage",
+                "Group number 12345",
+                "Coordination of benefits with",
+                "FEHB coverage",
+                "is described on page 25.",
+            ),
+            (
+                "2026 Employee Benefits Handbook",
+                "See the",
+                "Prescription Drug List",
+                "for covered medications.",
+            ),
+            (
+                "Certificate of Coverage",
+                "You may purchase",
+                "individual coverage",
+                "through the Health Insurance Marketplace.",
+            ),
+            ("Summary of Benefits", "This is not a Medicare Advantage plan."),
+            ("Summary of Benefits", "Employer: Crumpler Cooperative", "2026 Formulary"),
+        ],
+    )
+    def test_a_sentence_wrapped_over_lines_is_never_a_title(self, lines):
+        assert coverage_kind(page(*lines)) == CoverageKind()
+
 
 class TestCommonTitleForms:
     @pytest.mark.parametrize(
@@ -208,6 +243,50 @@ class TestCommonTitleForms:
         ],
     )
     def test_each_is_read(self, lines, kind):
+        assert coverage_kind(page(*lines)) == kind
+
+    @pytest.mark.parametrize(
+        "lines, kind",
+        [
+            (("May 2026 Formulary",), CoverageKind(document_type="formulary")),
+            (
+                ("2026 Formulary for the Gold Plan",),
+                CoverageKind(document_type="formulary"),
+            ),
+            (
+                (
+                    "2026 Formulary",
+                    "Federal Employees Health Benefits Program",
+                    "Prescription Drug List",
+                ),
+                CoverageKind("formulary", "federal_employee"),
+            ),
+            (
+                (
+                    "2026 Federal Employee Program",
+                    "Service Benefit Plan",
+                    "Summary of Benefits and Coverage",
+                ),
+                CoverageKind(plan_category="federal_employee"),
+            ),
+            (
+                ("2026 Evidence of Coverage", "Medicare", "Advantage (HMO)"),
+                CoverageKind(plan_category="medicare_advantage"),
+            ),
+            (
+                ("Family Health Insurance Policy", "Off-Exchange"),
+                CoverageKind(plan_category="individual_off_exchange"),
+            ),
+            (
+                (
+                    "Individual Health Insurance Policy",
+                    "This policy is purchased outside the Health Insurance Marketplace.",
+                ),
+                CoverageKind(plan_category="individual_off_exchange"),
+            ),
+        ],
+    )
+    def test_more_forms_are_read(self, lines, kind):
         assert coverage_kind(page(*lines)) == kind
 
 

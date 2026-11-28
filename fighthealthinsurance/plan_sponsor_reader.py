@@ -126,8 +126,9 @@ _PLAN_TYPE_WORDS = {
         re.IGNORECASE,
     ),
     "federal_employee": re.compile(
-        r"federal\s+employees?\s+health\s+benefits|\bfehb\b"
-        r"|postal\s+service\s+health\s+benefits|\bpshb\b",
+        r"federal\s+employees?\s+health\s+benefits|\bfehbp?\b"
+        r"|federal\s+employee\s+program"
+        r"|postal\s+service\s+health\s+benefits|\bpshbp?\b",
         re.IGNORECASE,
     ),
     "aca_marketplace": re.compile(
