@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import functools
 import html
 import inspect
 import json
@@ -5594,8 +5595,14 @@ class DenialCreatorHelper:
                     )
                 continue
             added += 1
-            # Kept either way; staff hear of a file the bucket lacks.
-            note_appeal_plan_file_copy(row.pk, row.plan_document_enc.name)
+            # Kept either way; staff hear of a file the bucket lacks. After
+            # the commit: its check and count are never in this transaction.
+            transaction.on_commit(
+                functools.partial(
+                    note_appeal_plan_file_copy, row.pk, row.plan_document_enc.name
+                ),
+                robust=True,
+            )
         if skipped:
             logger.info(
                 f"Denial {denial.denial_id}: kept {added} plan document(s), "

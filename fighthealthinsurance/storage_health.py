@@ -312,38 +312,78 @@ COPY_MISSING = "missing"
 COPY_UNKNOWN = "unknown"  # a store could not answer in time
 NO_OBJECT_STORE = "no object store"  # none is in the write path
 
+#: bucket_copy_state's own slots, so a slow store never takes one from
+#: _probe's callers (has_bucket_copy, the health page).
+COPY_STATE_PROBES_PER_BACKEND = 2
+_copy_state_slots: Dict[int, threading.BoundedSemaphore] = {}
+_copy_state_slots_lock = threading.Lock()
+
+
+def _copy_state_probe(backend: Storage, seconds: float, name: str) -> Optional[bool]:
+    """Whether ``backend`` holds ``name``, asked on a thread of its own and
+    waited for ``seconds`` at most. None when it cannot tell: no slot free,
+    no thread to be had, no answer in time, or an error."""
+    with _copy_state_slots_lock:
+        slots = _copy_state_slots.setdefault(
+            id(backend), threading.BoundedSemaphore(COPY_STATE_PROBES_PER_BACKEND)
+        )
+    if not slots.acquire(blocking=False):
+        return None
+    outcome: Dict[str, Any] = {}
+    finished = threading.Event()
+
+    def run() -> None:
+        try:
+            outcome["value"] = _has_copy(backend, name)
+        except BaseException as e:
+            outcome["error"] = e
+        finally:
+            slots.release()
+            finished.set()
+
+    try:
+        threading.Thread(target=run, name="copy-state-probe", daemon=True).start()
+    except Exception:
+        slots.release()
+        return None
+    if not finished.wait(seconds):
+        return None
+    if "error" in outcome:
+        logger.warning(
+            f"Could not check {file_tag(name)} on {backend}: "
+            f"{error_text(outcome['error'])}"
+        )
+        return None
+    return bool(outcome["value"])
+
 
 def bucket_copy_state(name: str, storage: Optional[CombinedStorage] = None) -> str:
     """Whether an object store holds ``name``, telling "no" (COPY_MISSING)
-    from "could not tell" (COPY_UNKNOWN). All the stores together get
-    EXISTS_TIMEOUT_S. Never raises."""
+    from "could not tell" (COPY_UNKNOWN). The stores are picked by type
+    alone (not a filesystem, as placement has it), with no look at any
+    disk, and together get EXISTS_TIMEOUT_S. Never raises."""
     try:
-        backends = bucket_backends(storage)
+        storage = storage or stored_file_storage()
+        backends = [
+            b
+            for b in (storage.backends if storage is not None else [])
+            if not isinstance(b, FileSystemStorage)
+        ]
+        if not backends:
+            return NO_OBJECT_STORE
+        deadline = time.monotonic() + EXISTS_TIMEOUT_S
+        unsure = False
+        for backend in backends:
+            left = deadline - time.monotonic()
+            found = _copy_state_probe(backend, left, name) if left > 0 else None
+            if found:
+                return COPY_HELD
+            if found is None:
+                unsure = True
+        return COPY_UNKNOWN if unsure else COPY_MISSING
     except Exception as e:
-        logger.warning(f"Could not list the object stores: {error_text(e)}")
+        logger.warning(f"Could not look for a bucket copy: {type(e).__name__}")
         return COPY_UNKNOWN
-    if not backends:
-        return NO_OBJECT_STORE
-    deadline = time.monotonic() + EXISTS_TIMEOUT_S
-    unsure = False
-    for backend in backends:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            unsure = True
-            break
-        try:
-            found, _ = _probe(
-                backend, left, functools.partial(_has_copy, backend, name)
-            )
-        except Exception as e:
-            logger.warning(
-                f"Could not check {file_tag(name)} on {backend}: {error_text(e)}"
-            )
-            unsure = True
-            continue
-        if found:
-            return COPY_HELD
-    return COPY_UNKNOWN if unsure else COPY_MISSING
 
 
 def stored_length_and_tail(
