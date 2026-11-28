@@ -465,6 +465,39 @@ class TestANameItsLineShortens:
         found = checked_facts(json.dumps(data), clean(text), catalog)
         assert found.insurer_name == "Crumpler Health"
 
+    def test_a_last_word_shared_with_another_company_vouches_for_no_name(self):
+        line = "Mahoney Mutual administers this plan."
+        text = f"{line}\nInsured by Crumpler Health Mutual.\n" + (
+            "What the plan pays. " * 20
+        )
+        data = {
+            "sponsor": None,
+            "insurer": "Crumpler Health Mutual",
+            "insurer_evidence": line,
+        }
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    @pytest.mark.parametrize("word", ["Previous", "Prior"])
+    def test_a_previous_insurer_is_not_the_plans(self, word):
+        line = "Claims are paid by Crumpler Health."
+        text = f"{line}\n{word} insurer: Crumpler Health Mutual.\n" + (
+            "What the plan pays. " * 20
+        )
+        data = {
+            "sponsor": None,
+            "insurer": "Crumpler Health Mutual",
+            "insurer_evidence": line,
+        }
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_a_fuller_name_given_after_the_short_one_in_its_line_is_taken(self):
+        line = "Crumpler Health (legal name: Crumpler Health Mutual) insures this plan."
+        text = f"{line}\n" + "What the plan pays. " * 20
+        data = {"sponsor": None, "insurer": "Crumpler Health", "insurer_evidence": line}
+        catalog = frozenset({"crumpler health", "crumpler health mutual"})
+        found = checked_facts(json.dumps(data), clean(text), catalog)
+        assert found.insurer_name == "Crumpler Health Mutual"
+
     def test_the_part_the_line_gives_is_taken_when_the_catalog_has_it(self):
         assert self.named(self.page(), frozenset({"crumpler health"})) == (
             "Crumpler Health"

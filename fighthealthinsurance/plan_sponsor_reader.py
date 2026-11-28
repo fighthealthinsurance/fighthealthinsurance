@@ -610,7 +610,8 @@ def _name_its_line_shortens(
                 known = _is_insurer(normalize_name(written), insurers)
                 if _only_common_words(written) and not known:
                     continue
-                if names_as_insurer(text, name):
+                # Only a part with the name's first word vouches for the whole.
+                if at == 0 and names_as_insurer(text, name):
                     return name
                 if known:
                     return organization_name(written) or ""
@@ -627,7 +628,7 @@ _INSURER_ROLE = re.compile(
 #: Words that give it as some other party, or deny the role.
 _NOT_THE_INSURER = re.compile(
     r"\bnot\b|n['\u2019]t\b|\bseparate|\baffiliate|\bsubsidiar|\bparent\b"
-    r"|\bother\b|\bafter\b|\bprimary\b|\bsecondary\b|\bformer|\bsuch\s+as\b",
+    r"|\bother\b|\bafter\b|\bprimary\b|\bsecondary\b|\bformer|\bprevious|\bprior\b|\bsuch\s+as\b",
     re.IGNORECASE,
 )
 #: Where a sentence or a line ends; never after a company's "Inc." or "Co.".
@@ -683,16 +684,20 @@ def _fullest_name(name: str, line: str, insurers: frozenset[str]) -> str:
         return name
     best = name
     for sentence in _SENTENCE_END.split(line):
-        at = _spelled(short).search(sentence)
+        hits = list(_spelled(short).finditer(sentence))
         # A sentence that says who is not the insurer names no fuller one.
-        if at is None or _NOT_THE_INSURER.search(sentence):
+        if not hits or _NOT_THE_INSURER.search(sentence):
             continue
         for known in insurers:
             letters = _spaceless(known)
             if len(letters) <= len(short) or short not in letters:
                 continue
             for found in _spelled(letters).finditer(sentence):
-                covers = found.start() <= at.start() and at.end() <= found.end()
+                # Any place the sentence gives the name, not only the first.
+                covers = any(
+                    found.start() <= at.start() and at.end() <= found.end()
+                    for at in hits
+                )
                 if covers and len(found.group()) > len(best):
                     best = found.group()
     return best

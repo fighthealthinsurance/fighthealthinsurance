@@ -2581,6 +2581,7 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         # them once their status changes.
         selected = list(queryset.values_list("pk", flat=True))
         updated = queryset.filter(
+            pk__in=selected,
             source__in=PolicyDocument.SHARED_FILE_SOURCES,
             processing_status__in=(
                 PolicyDocument.PROCESSING_READY,

@@ -576,6 +576,49 @@ class TheActionWorksOnAListFilteredByStatusTest(TestCase):
         self.assertEqual(insurer(doc), ("", ""))
 
 
+class TheActionTouchesOnlyTheRowsItWasGivenTest(TestCase):
+    def test_a_row_that_joins_the_list_mid_action_is_left_whole(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.contrib.auth import get_user_model
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.test import RequestFactory
+
+        from fighthealthinsurance.admin import PolicyDocumentAdmin
+
+        picked = appeal_copy("Mahoney Mutual")
+        late = []
+
+        class ListThatGrows:
+            # The changelist's rows, with one more arriving once they are read.
+            def values_list(self, *args, **kwargs):
+                found = list(PolicyDocument.objects.values_list(*args, **kwargs))
+                late.append(appeal_copy("Mahoney Mutual"))
+                return found
+
+            def filter(self, *args, **kwargs):
+                return PolicyDocument.objects.filter(*args, **kwargs)
+
+        request = RequestFactory().post("/")
+        request.user = get_user_model().objects.create_superuser(
+            username="rebecca_cole", password="pw-for-tests", email=""
+        )
+        request.session = {}
+        request._messages = FallbackStorage(request)
+        PolicyDocumentAdmin(PolicyDocument, AdminSite()).mark_personal(
+            request, ListThatGrows()
+        )
+        picked.refresh_from_db()
+        late[0].refresh_from_db()
+        self.assertEqual(
+            (picked.processing_status, insurer(picked)),
+            (PolicyDocument.PROCESSING_PERSONAL, ("", "")),
+        )
+        self.assertEqual(
+            (late[0].processing_status, insurer(late[0])),
+            (PolicyDocument.PROCESSING_READY, ("Mahoney Mutual", "appeal")),
+        )
+
+
 class TheMigrationMarksOnlyRowsStaffNeverTouchedTest(TestCase):
     def test_a_row_whose_insurer_fields_staff_changed_is_left_unmarked(self):
         import importlib
