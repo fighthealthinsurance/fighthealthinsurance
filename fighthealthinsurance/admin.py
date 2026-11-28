@@ -2525,6 +2525,12 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
             if fact in form.changed_data:
                 setattr(obj, f"{fact}_source", "staff")
                 fields.append(f"{fact}_source")
+        # The insurer's catalog company or plan, set by staff, settles the
+        # insurer too: a reading never drops it with one from the appeal.
+        if {"insurance_company_obj", "insurance_plan_obj"} & set(form.changed_data):
+            if "insurer_name_source" not in fields:
+                obj.insurer_name_source = "staff"
+                fields.append("insurer_name_source")
         # Only what the form changed: the encrypted fields it excludes are
         # never written back from what this request read.
         if change:

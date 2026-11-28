@@ -377,6 +377,69 @@ class RowsAlreadyReadAreSettledByTheCommandTest(TestCase):
         self.assertIn("0 document(s) looked at", self.run_command(reading()))
 
 
+class TheCommandCountsWhatAnUnfinishedLookupChangesTest(TestCase):
+    """A lookup no model finished can still fill facts (from an answer whose
+    company failed) and drop an insurer the text never names."""
+
+    UNFINISHED = PlanReading(None, False, PlanFacts(plan_year=2026))
+
+    def run_command(self, *args):
+        out = StringIO()
+        with patch(
+            "fighthealthinsurance.plan_sponsor_reader.aread_plan",
+            AsyncMock(return_value=self.UNFINISHED),
+        ), patch(
+            "fighthealthinsurance.plan_sponsors.identify_sponsor", return_value=None
+        ):
+            call_command("link_plan_sponsors", *args, stdout=out, stderr=StringIO())
+        return out.getvalue()
+
+    def test_the_list_counts_them(self):
+        appeal_copy("Mahoney Mutual")
+        out = self.run_command()
+        self.assertEqual(
+            ("plan year 1" in out, "dropped 1;" in out, "1 failed this time" in out),
+            (True, True, True),
+        )
+
+    def test_apply_counts_what_it_changed(self):
+        doc = appeal_copy("Mahoney Mutual")
+        out = self.run_command("--apply")
+        doc.refresh_from_db()
+        self.assertEqual(
+            (doc.plan_year, insurer(doc), "plan year 1" in out, "dropped 1;" in out),
+            (2026, ("", ""), True, True),
+        )
+
+
+class StaffSettingTheCatalogCompanySettlesTheInsurerTest(TestCase):
+    def test_a_catalog_company_staff_set_marks_the_insurer_as_theirs(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.contrib.auth import get_user_model
+        from django.test import RequestFactory
+
+        from fighthealthinsurance.admin import PolicyDocumentAdmin
+
+        doc = appeal_copy("Mahoney Mutual")
+        request = RequestFactory().post("/")
+        request.user = get_user_model().objects.create_superuser(
+            username="rebecca_cole", password="pw-for-tests", email=""
+        )
+
+        class Form:
+            changed_data = ["insurance_company_obj"]
+
+        doc.insurance_company_obj = InsuranceCompany.objects.create(name="Mahoney")
+        PolicyDocumentAdmin(PolicyDocument, AdminSite()).save_model(
+            request, doc, Form(), change=True
+        )
+        link(doc, answer())
+        self.assertEqual(
+            (insurer(doc), doc.insurance_company_obj.name),
+            (("Mahoney Mutual", "staff"), "Mahoney"),
+        )
+
+
 class AnAnswerWhoseCompanyFailsStillGivesThePlanFactsTest(TestCase):
     def setUp(self):
         InsuranceCompany.objects.create(name="Crumpler Health Mutual")

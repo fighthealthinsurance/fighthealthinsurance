@@ -306,6 +306,35 @@ class TestAYearInAHeading:
     def test_a_date_in_a_heading_is_not_the_plans_year(self, line):
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
 
+    def test_a_quote_of_part_of_a_line_is_not_a_heading(self):
+        text = "Medical Plan 2026 revised\n" + "What the plan pays. " * 50
+        assert self.year("Medical Plan 2026", text=text) is None
+
+    def test_a_quote_of_part_of_a_long_line_is_not_a_heading(self):
+        text = f"{TITLE} and a great deal more on the same line of the page\n" + (
+            "What the plan pays. " * 50
+        )
+        assert self.year(text=text) is None
+
+    def test_a_heading_over_two_stored_lines_is_one(self):
+        text = "Crumpler Cooperative\n2026 Medical Plan\n" + "What the plan pays. " * 50
+        assert self.year("Crumpler Cooperative 2026 Medical Plan", text=text) == 2026
+
+    def test_spaces_do_not_bring_a_far_line_near_the_top(self):
+        text = ("What the plan pays.      \n" * 200) + f"{TITLE}\n"
+        assert self.year(text=text) is None
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Medical Plan 12 November 2026",
+            "Medical Plan Nov 2026",
+            "Health Plan 11 2026",
+        ],
+    )
+    def test_a_month_or_another_number_makes_it_a_date(self, line):
+        assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
+
     def test_a_heading_with_two_years_is_not_taken(self):
         line = "Medical Plan 2025 and 2026"
         assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
@@ -364,6 +393,29 @@ class TestANameItsLineShortens:
         }
         text = f"{line}\n" + "What the plan pays. " * 20
         assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_a_persons_name_the_cleaning_took_out_of_its_line_is_never_restored(self):
+        # "will" is in the cleaned line, and the name stands unlabelled below.
+        line = "Member Name: Will Young; This plan will cover medical care."
+        text = f"{line}\nSigned, Will Young\n" + "What the plan pays. " * 20
+        data = {"sponsor": None, "insurer": "Will Young", "insurer_evidence": line}
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    @pytest.mark.parametrize("given", ["Health", "Medical Insurance Company"])
+    def test_common_words_alone_are_never_an_insurer(self, given):
+        line = "Your medical and health claims are paid here."
+        data = {"sponsor": None, "insurer": given, "insurer_evidence": line}
+        text = f"{line}\n" + "What the plan pays. " * 20
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_common_words_that_are_a_catalog_insurer_are_one(self):
+        line = "Your claims are paid by Group Health."
+        data = {"sponsor": None, "insurer": "Group Health", "insurer_evidence": line}
+        text = f"{line}\n" + "What the plan pays. " * 20
+        found = checked_facts(
+            json.dumps(data), clean(text), frozenset({"group health"})
+        )
+        assert found.insurer_name == "Group Health"
 
     def test_a_name_with_no_word_in_its_line_is_dropped(self):
         data = {

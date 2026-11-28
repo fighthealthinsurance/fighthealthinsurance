@@ -112,6 +112,8 @@ class Command(BaseCommand):
                 continue
             text, company_id, company_source = row
             looked += 1
+            filled: list[str] = []
+            settled = ""
             try:
                 # The stored text is the cleaned one, so it is both.
                 reading = async_to_sync(afind_company)(text, text)
@@ -150,6 +152,12 @@ class Command(BaseCommand):
                 failure = type(e).__name__
             else:
                 failure = "" if lookup_finished(reading) else "no model answered"
+            # Counted even when the lookup did not finish: an answer whose
+            # company failed can still give facts, and an insurer the text
+            # never names is dropped without one.
+            facts.update(filled)
+            if settled:
+                carried[settled] += 1
             if failure:
                 # Counted like one in a reading; the next row goes on.
                 failed_now += 1
@@ -164,9 +172,6 @@ class Command(BaseCommand):
                 ready_row(pk).filter(company_lookup_failures__gt=0).update(
                     company_lookup_failures=0
                 )
-            facts.update(filled)
-            if settled:
-                carried[settled] += 1
             if sponsor is None:
                 continue
             if linked is not None:

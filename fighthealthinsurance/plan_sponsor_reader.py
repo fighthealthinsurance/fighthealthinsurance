@@ -175,9 +175,11 @@ _PLAN_YEAR_WORDS = re.compile(
 )
 #: A heading near the top can give the plan's year with none of those words
 #: ("Crumpler Cooperative 2026 Medical Plan"): a short line, this far into
-#: the text at most, that names a plan and holds one year, not in a date...
+#: the text at most, that names a plan and holds one year and no other
+#: number...
 TITLE_CHARS = 3_000
 TITLE_LINE_CHARS = 80
+TITLE_LINES = 3
 _TITLE_WORDS = re.compile(
     r"\b(?:plans?|benefits?|coverage|health|medical|dental|vision|handbook"
     r"|booklet|guide|summary|certificate|enrollment|spd"
@@ -189,7 +191,12 @@ _TITLE_WORDS = re.compile(
 _NOT_THE_PLAN_YEAR = re.compile(
     r"revis|\brev\b|updat|print|copyright|\u00a9|\(c\)|version|\bform\b|as\s+of"
     r"|publish|issued|dated|formular|drug\s+list|prescription|\bedition\b"
-    r"|actualiz|impres|formulario|medicamentos",
+    r"|actualiz|impres|formulario|medicamentos"
+    # A month makes it a date, with or without a day.
+    r"|\b(?:january|february|march|april|may|june|july|august|september"
+    r"|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b"
+    r"|\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre"
+    r"|octubre|noviembre|diciembre)\b",
     re.IGNORECASE,
 )
 #: A type's words right after "not" ("not an ERISA plan", "not Original
@@ -497,7 +504,7 @@ def checked_facts(
     squashed = _squash(cleaned_text)
     return PlanFacts(
         insurer_name=_checked_insurer(data, squashed, insurers),
-        plan_year=_checked_year(data, squashed),
+        plan_year=_checked_year(data, squashed, cleaned_text),
         plan_category=_checked_plan_type(data, squashed),
     )
 
@@ -522,9 +529,14 @@ def _checked_insurer(data: dict, squashed_text: str, insurers: frozenset[str]) -
     name = organization_name(raw)
     if not name:
         return ""
+    if _only_common_words(name) and not _is_insurer(normalize_name(name), insurers):
+        return ""
     line = _quoted_line(data, "insurer_evidence", squashed_text)
-    # A name the cleaning takes out of its line was a person's detail.
     if _words(name) not in _words(line):
+        quoted = data.get("insurer_evidence")
+        if isinstance(quoted, str) and _words(name) in _words(quoted):
+            # A name the cleaning takes out of its line was a person's detail.
+            return ""
         name = _name_its_line_shortens(name, line, squashed_text, insurers)
         if not name:
             return ""
@@ -558,10 +570,12 @@ def _name_its_line_shortens(
                 continue
             if _words(name) in _words(squashed_text):
                 return name
-            only_an_ending_left_off = (
-                at == 0
-                and all(word in _ENDS_A_NAME for word in words[size:])
-                and any(word not in _ENDS_A_NAME for word in words[:size])
+            if _only_common_words(part) and not _is_insurer(
+                normalize_name(part), insurers
+            ):
+                continue
+            only_an_ending_left_off = at == 0 and all(
+                word in _ENDS_A_NAME for word in words[size:]
             )
             if _is_insurer(normalize_name(part), insurers) or only_an_ending_left_off:
                 found = re.search(
@@ -571,11 +585,21 @@ def _name_its_line_shortens(
     return ""
 
 
+def _only_common_words(name: str) -> bool:
+    """Whether ``name`` is made of words any plan document uses ("Health",
+    "Medical Insurance Company"): no insurer's name."""
+    return all(word in _COMMON_WORDS for word in _letters(name).split())
+
+
 #: Words a model adds to the end of an insurer's name that say nothing
 #: more about which insurer it is.
 _ENDS_A_NAME = frozenset(
     "health healthcare insurance assurance company companies corporation corp "
     "inc incorporated llc plan plans services group life benefits".split()
+)
+_COMMON_WORDS = _ENDS_A_NAME | frozenset(
+    "the a an of and for your our my this medical dental vision care coverage "
+    "insurer insurers administrator claims member members".split()
 )
 
 
@@ -611,7 +635,9 @@ def _spelled(letters: str) -> re.Pattern[str]:
     )
 
 
-def _checked_year(data: dict, squashed_text: str) -> Optional[int]:
+def _checked_year(
+    data: dict, squashed_text: str, cleaned_text: str = ""
+) -> Optional[int]:
     raw = data.get("plan_year")
     if isinstance(raw, str) and re.fullmatch(r"[0-9]{4}", raw.strip()):
         year = int(raw.strip())
@@ -625,7 +651,7 @@ def _checked_year(data: dict, squashed_text: str) -> Optional[int]:
     # The year whole, not part of a longer number; a birth date is cleaned out.
     if not re.search(rf"(?<![0-9]){year}(?![0-9])", line):
         return None
-    if not _PLAN_YEAR_WORDS.search(line) and not _is_a_title(line, squashed_text):
+    if not _PLAN_YEAR_WORDS.search(line) and not _is_a_title(line, cleaned_text):
         return None
     for span in _DATE_RANGE.finditer(line):
         start, end = (
@@ -637,17 +663,34 @@ def _checked_year(data: dict, squashed_text: str) -> Optional[int]:
     return year
 
 
-def _is_a_title(line: str, squashed_text: str) -> bool:
-    """Whether ``line``, which holds a year, is a heading near the top that
-    names a plan (TITLE_CHARS, _TITLE_WORDS), with one year and no date or
-    word that makes it another kind of year (_NOT_THE_PLAN_YEAR)."""
-    if len(line) > TITLE_LINE_CHARS or not _TITLE_WORDS.search(line):
-        return False
-    if _NOT_THE_PLAN_YEAR.search(line) or re.search(_DATE, line, re.IGNORECASE):
-        return False
-    if len(set(re.findall(r"(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])", line))) != 1:
-        return False
-    return 0 <= squashed_text.find(_squash(line)) < TITLE_CHARS
+def _is_a_title(line: str, cleaned_text: str) -> bool:
+    """Whether ``line``, which holds a year, is a heading near the top of
+    the stored text: one to TITLE_LINES whole lines of it, as stored, that
+    start in its first TITLE_CHARS characters, TITLE_LINE_CHARS at most
+    together, that name a plan (_TITLE_WORDS) with one year and no other
+    number, month or word that makes it another kind of year
+    (_NOT_THE_PLAN_YEAR). The lines as stored are judged, never the quote:
+    a quote of part of a line is not a heading."""
+    wanted = _squash(line)
+    lines, start = [], 0
+    for stored in cleaned_text[: TITLE_CHARS + TITLE_LINE_CHARS + 1].split("\n"):
+        if start >= TITLE_CHARS:
+            break
+        if stored.strip():
+            lines.append(stored.strip())
+        start += len(stored) + 1
+    for at in range(len(lines)):
+        for size in range(1, TITLE_LINES + 1):
+            heading = " ".join(lines[at : at + size])
+            if len(heading) > TITLE_LINE_CHARS:
+                break
+            if _squash(heading) == wanted:
+                return bool(
+                    _TITLE_WORDS.search(heading)
+                    and not _NOT_THE_PLAN_YEAR.search(heading)
+                    and len(re.findall(r"[0-9]+", heading)) == 1
+                )
+    return False
 
 
 def _checked_plan_type(data: dict, squashed_text: str) -> str:
