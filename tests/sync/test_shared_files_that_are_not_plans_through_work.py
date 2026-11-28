@@ -184,9 +184,15 @@ class TheCountsLeaveThemOutOfPlansThroughWorkTest(TestCase):
 
     def test_the_filter_agrees_with_the_rule(self):
         docs = [
-            shared_row(BODY, document_type=document_type, plan_category=category)
+            shared_row(
+                BODY,
+                document_type=document_type,
+                plan_category=category,
+                plan_category_source=source,
+            )
             for document_type in ("other", "formulary")
             for category, _ in PolicyDocument.PLAN_CATEGORY_CHOICES
+            for source in ("", "model", "rules", "staff")
         ]
         not_work = set(
             PolicyDocument.objects.filter(
@@ -197,8 +203,32 @@ class TheCountsLeaveThemOutOfPlansThroughWorkTest(TestCase):
             with self.subTest(doc.document_type, category=doc.plan_category):
                 self.assertEqual(
                     doc.pk not in not_work,
-                    PolicyDocument.through_work(doc.document_type, doc.plan_category),
+                    PolicyDocument.through_work(
+                        doc.document_type, doc.plan_category, doc.plan_category_source
+                    ),
                 )
+
+    def test_a_plan_type_only_our_model_read_keeps_a_row_through_work(self):
+        # An employer's retiree Medicare plan reads as Medicare.
+        self.assertEqual(
+            (
+                PolicyDocument.through_work("other", "medicare_advantage", "model"),
+                PolicyDocument.through_work("other", "medicare_advantage", "rules"),
+                PolicyDocument.through_work("other", "medicare_advantage", ""),
+                PolicyDocument.through_work("formulary", "unknown", "model"),
+            ),
+            (True, False, False, False),
+        )
+
+    def test_a_company_on_a_row_whose_type_our_model_read_still_counts(self):
+        shared_row(
+            MEDICARE,
+            plan_category="medicare_advantage",
+            plan_category_source="model",
+            plan_sponsor=company(),
+            plan_sponsor_source="model",
+        )
+        self.assertEqual(employer_plan_count(), 1)
 
     def test_a_company_on_a_plan_through_work_counts_toward_the_goal(self):
         shared_row(EMPLOYER, plan_sponsor=company(), plan_sponsor_source="model")

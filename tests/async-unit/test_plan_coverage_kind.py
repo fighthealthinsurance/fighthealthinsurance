@@ -368,6 +368,85 @@ class TestCommonTitleForms:
         assert coverage_kind(page(*lines)) == kind
 
 
+class TestTheStandardCovers:
+    """The public formats: a federal plan brochure's cover, and the
+    government's model Evidence of Coverage for a Medicare Advantage plan."""
+
+    FEDERAL_COVER = (
+        "Crumpler Health Benefit Plan",
+        "www.example.org",
+        "2026",
+        "A Fee-for-Service Plan with a Preferred Provider Organization",
+        "IMPORTANT",
+        "Rates: Back Cover",
+        "Sponsored and administered by: The Crumpler Association",
+        "Who may enroll in this Plan: All Federal employees",
+        "RI 71-005",
+        "Federal Employees Health Benefits Program",
+    )
+
+    def test_a_federal_brochures_cover_is_a_federal_plan(self):
+        assert coverage_kind(page(*self.FEDERAL_COVER)) == CoverageKind(
+            plan_category="federal_employee"
+        )
+
+    def test_its_brochure_number_alone_is_enough(self):
+        cover = [line for line in self.FEDERAL_COVER if "Federal" not in line]
+        assert coverage_kind(page(*cover)).plan_category == "federal_employee"
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "This plan is not part of the Federal Employees Health Benefits Program.",
+            "If you are also covered under the Federal Employees Health Benefits "
+            "Program, that plan pays first.",
+            "Coordination with the Federal Employees Health Benefits Program",
+        ],
+    )
+    def test_an_employers_page_about_federal_coverage_is_not_one(self, line):
+        text = page("Benefits Guide", "Plan Sponsor: Crumpler Cooperative", line)
+        assert coverage_kind(text) == CoverageKind()
+
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            (
+                "H1234_26EOC_C",
+                "January 1 - December 31, 2026",
+                "Evidence of Coverage:",
+                "Your Medicare Health Benefits and Services and Prescription Drug Coverage",
+                "as a Member of Crumpler Gold (HMO)",
+            ),
+            (
+                "January 1 - December 31, 2026",
+                "Evidence of Coverage:",
+                "Your Medicare Health Benefits and Services as a Member of Crumpler Gold",
+            ),
+            ("R1234-001", "Evidence of Coverage", "Crumpler Regional (PPO)"),
+        ],
+    )
+    def test_the_model_cover_is_medicare_advantage(self, lines):
+        assert coverage_kind(page(*lines)) == CoverageKind(
+            plan_category="medicare_advantage"
+        )
+
+    def test_a_stand_alone_drug_plans_cover_is_not(self):
+        text = page(
+            "S1234_26EOC_C",
+            "Evidence of Coverage:",
+            "Your Medicare Prescription Drug Coverage as a Member of Crumpler Rx (PDP)",
+        )
+        assert coverage_kind(text) == CoverageKind()
+
+    def test_the_model_cover_with_an_employer_named_is_left_alone(self):
+        text = page(
+            "Evidence of Coverage:",
+            "Your Medicare Health Benefits and Services as a Member of Crumpler Gold",
+            "Plan Sponsor: Crumpler Cooperative",
+        )
+        assert coverage_kind(text) == CoverageKind()
+
+
 def test_a_plain_plan_document_has_no_kind():
     assert coverage_kind(page("Summary of Benefits and Coverage")) == CoverageKind()
 

@@ -135,12 +135,10 @@ class Command(BaseCommand):
                 # A row with no company, or one the person typed (link_sponsor).
                 open_to_link = company_id is None or company_source == SOURCE_PERSON
                 # A drug list, or coverage that is not through work, has none.
-                # By the plan type as it will stand: the row's, or the one
-                # this reading fills where the row has none.
-                unknown = category in ("", "unknown") and category_source != "staff"
+                # A plan type this reading fills is the model's, and that
+                # alone never takes a row out (PolicyDocument.through_work).
                 through_work = PolicyDocument.through_work(
-                    document_type,
-                    (reading.facts.plan_category or category) if unknown else category,
+                    document_type, category, category_source
                 )
                 sponsor = reading.sponsor if open_to_link and through_work else None
                 linked = (

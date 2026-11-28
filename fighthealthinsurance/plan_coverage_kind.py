@@ -17,19 +17,24 @@ words a sentence about something uses ("if you", "see", "is available",
 
 - A drug list: a title that names one ("2026 Formulary", "Your
   Prescription Drug List"), with no plan document's own title before it.
-- A federal employee plan: a title with "Federal Employees Health
-  Benefits", "FEHB", "FEHBP", "Postal Service Health Benefits", or a federal
-  brochure number (RI 71-005).
+- A federal employee plan: the program's name in full ("Federal Employees
+  Health Benefits", "Postal Service Health Benefits") or a federal brochure
+  number (RI 71-005) on a line that is not about other coverage, or its
+  short name ("FEHB", "FEHBP") in a title. Judged first: a federal
+  brochure's "sponsored and administered by" names its carrier.
 - Medicare Advantage: a Medicare plan's title ("Evidence of Coverage",
   "Annual Notice of Changes", "Summary of Benefits" but not "... and
-  Coverage") and "Medicare Advantage", "Part C" or "MA-PD" in a title, or
-  the page saying the plan "is a ... Medicare Advantage" plan. A Medicare title that does not say which kind
+  Coverage") and "Medicare Advantage", "Part C" or "MA-PD" in a title, the
+  page saying the plan "is a ... Medicare Advantage" plan, or the model
+  cover's own words ("Your Medicare Health Benefits and Services ...") or
+  a material ID that starts with an H or R contract number. A stand-alone
+  drug plan's cover has neither. A Medicare title that does not say which kind
   is left alone.
 - An individual policy: a title that names an individual or family policy,
   on the Marketplace when a title or short line says so, off it when one
   says that; left alone when they say neither.
 
-A first page that reads as a plan through work rules all of them out: a
+A first page that reads as a plan through work rules the rest out: a
 named plan sponsor or employer, a summary plan description, or "your
 employer".
 
@@ -90,6 +95,27 @@ _FEDERAL = re.compile(
     r"|\bpostal\s+service\s+health\s+benefits\b|\bPSHBP?\b"
     r"|\bRI\s?7[0-9]-[0-9]{3}\b",
     _FLAGS,
+)
+# What only a federal plan's own cover has: the program's name in full, or
+# its brochure number. Read from any line that is not about other coverage.
+_FEDERAL_COVER = re.compile(
+    r"\bfederal\s+employees?\s+health\s+benefits\b"
+    r"|\bpostal\s+service\s+health\s+benefits\b|\bRI\s?7[0-9]-[0-9]{3}\b",
+    _FLAGS,
+)
+_ABOUT_OTHER_COVERAGE = re.compile(
+    r"\bnot\b|\bif\s+you\b|\bwhen\s+you\b|\balso\b|\bcoordinat\w*"
+    r"|\b(?:primary|secondary)\b|\beligible\b|\bother\s+coverage\b"
+    r"|\benroll(?:ed|s|ing)?\s+in\b|\bcovered\s+(?:by|under)\b|\bpays?\b",
+    _FLAGS,
+)
+# The government's model cover for a Medicare Advantage plan: its second
+# title line, or a material ID that starts with an H or R contract number.
+# A stand-alone drug plan's cover says "Your Medicare Prescription Drug
+# Coverage as a Member of" and has an S contract number: not this.
+_MEDICARE_ADVANTAGE_COVER = re.compile(
+    r"\b(?i:medicare\s+health\s+benefits\s+and\s+services)\b"
+    r"|\b[HR][0-9]{4}[_-][A-Za-z0-9]",
 )
 _MEDICARE_TITLE = re.compile(
     r"\bevidence\s+of\s+coverage\b|\bannual\s+notice\s+of\s+changes?\b"
@@ -162,22 +188,22 @@ def coverage_kind(text: str) -> CoverageKind:
     """The kind of coverage ``text`` plainly is (module docstring); empty
     where its first page does not say."""
     top = text[:TITLE_CHARS]
-    if _NAMES_AN_EMPLOYER.search(top):
-        return CoverageKind()
     titles = _titles(top)
-    federal = (
-        FEDERAL_EMPLOYEE if any(_FEDERAL.search(title) for title in titles) else ""
-    )
-    if not federal and _THROUGH_WORK.search(top):
+    # Before the employer words: a federal brochure's cover says who it is
+    # "sponsored and administered by", and that is its carrier.
+    federal = FEDERAL_EMPLOYEE if _is_federal(top, titles) else ""
+    if not federal and (_NAMES_AN_EMPLOYER.search(top) or _THROUGH_WORK.search(top)):
         return CoverageKind()
     if _is_drug_list(top):
         # A federal plan's drug list is both.
         return CoverageKind(document_type=FORMULARY, plan_category=federal)
     if federal:
         return CoverageKind(plan_category=federal)
+    squashed = " ".join(top.split())
     if _MEDICARE_TITLE.search(top) and (
         any(_MEDICARE_ADVANTAGE.search(title) for title in titles)
-        or _IS_MEDICARE_ADVANTAGE.search(" ".join(top.split()))
+        or _IS_MEDICARE_ADVANTAGE.search(squashed)
+        or _MEDICARE_ADVANTAGE_COVER.search(squashed)
     ):
         return CoverageKind(plan_category=MEDICARE_ADVANTAGE)
     if any(_INDIVIDUAL.search(title) for title in titles):
@@ -188,6 +214,15 @@ def coverage_kind(text: str) -> CoverageKind:
         if any(_ON_MARKETPLACE.search(line) for line in said):
             return CoverageKind(plan_category=MARKETPLACE)
     return CoverageKind()
+
+
+def _is_federal(top: str, titles: list[str]) -> bool:
+    """The program's short name in a title, or what only its own cover has
+    (_FEDERAL_COVER) on a line that is not about other coverage."""
+    return any(_FEDERAL.search(title) for title in titles) or any(
+        _FEDERAL_COVER.search(line) and not _ABOUT_OTHER_COVERAGE.search(line)
+        for line in top.splitlines()
+    )
 
 
 def _is_title(line: str) -> bool:

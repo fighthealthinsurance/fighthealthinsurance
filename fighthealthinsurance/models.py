@@ -5499,16 +5499,27 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
         return cls.KIND_GROUPS.get(plan_category, "other_coverage")
 
     @classmethod
-    def through_work(cls, document_type: str, plan_category: str) -> bool:
+    def through_work(
+        cls, document_type: str, plan_category: str, plan_category_source: str = ""
+    ) -> bool:
         """Whether a document of this type and plan category is a plan
-        through work (or may be): the only kind looked up for a company."""
-        return cls.kind_group(document_type, plan_category) == "through_work"
+        through work (or may be): the only kind looked up for a company and
+        counted toward the goal. A plan type only our model read does not
+        take a row out: an employer's retiree Medicare plan reads as
+        Medicare and is still that employer's plan. The first page's rules,
+        the person or staff do."""
+        if document_type == cls.DOCUMENT_TYPE_FORMULARY:
+            return False
+        return (
+            plan_category or ""
+        ) in cls.THROUGH_WORK_CATEGORIES or plan_category_source == "model"
 
     @classmethod
     def not_through_work(cls) -> models.Q:
         """Rows that are not plans through work (through_work), as a filter."""
-        return models.Q(document_type=cls.DOCUMENT_TYPE_FORMULARY) | ~models.Q(
-            plan_category__in=cls.THROUGH_WORK_CATEGORIES
+        return models.Q(document_type=cls.DOCUMENT_TYPE_FORMULARY) | (
+            ~models.Q(plan_category__in=cls.THROUGH_WORK_CATEGORIES)
+            & ~models.Q(plan_category_source="model")
         )
 
     SOURCE_EXPLAIN_POLICY = "explain_policy"

@@ -1213,6 +1213,7 @@ def plan_shares() -> list[Share]:
             "shared_link_fingerprint",
             "document_type",
             "plan_category",
+            "plan_category_source",
             "plan_year",
             "premium_amount",
             "processing_status",
@@ -1232,6 +1233,7 @@ def plan_shares() -> list[Share]:
         link_hash,
         document_type,
         category,
+        category_source,
         year,
         premium,
         status,
@@ -1269,7 +1271,7 @@ def plan_shares() -> list[Share]:
         if (
             sponsor_id is not None
             and sponsor_source != SOURCE_PERSON
-            and PolicyDocument.through_work(document_type, category)
+            and PolicyDocument.through_work(document_type, category, category_source)
         ):
             found["companies"].add(sponsor_id)
         digest = link_hash if is_link else file_hash

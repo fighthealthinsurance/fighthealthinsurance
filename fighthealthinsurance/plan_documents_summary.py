@@ -168,6 +168,7 @@ def window_counts(first: datetime.date, last: datetime.date) -> dict[str, int]:
             "read_attempts",
             "document_type",
             "plan_category",
+            "plan_category_source",
         )
     )
     for (
@@ -179,6 +180,7 @@ def window_counts(first: datetime.date, last: datetime.date) -> dict[str, int]:
         attempts,
         document_type,
         category,
+        category_source,
     ) in rows:
         counts["received"] += 1
         if status == PolicyDocument.PROCESSING_RECEIVED:
@@ -194,9 +196,12 @@ def window_counts(first: datetime.date, last: datetime.date) -> dict[str, int]:
             group = PolicyDocument.kind_group(document_type, category)
             counts[f"read_{group}"] += 1
             # Only a plan through work has a company to find.
-            if group == "through_work" and sponsor_id is None:
+            through_work = PolicyDocument.through_work(
+                document_type, category, category_source
+            )
+            if through_work and sponsor_id is None:
                 counts["no_company"] += 1
-            elif group == "through_work" and sponsor_source == SOURCE_PERSON:
+            elif through_work and sponsor_source == SOURCE_PERSON:
                 counts["company_typed"] += 1
         elif is_unreadable(status, text):
             counts["unreadable"] += 1
