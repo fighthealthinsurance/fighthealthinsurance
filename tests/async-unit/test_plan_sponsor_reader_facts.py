@@ -363,6 +363,9 @@ class TestAYearInAHeading:
             "Account",
             "Contract No",
             "ID",
+            "Group -",
+            "Group \u2013",
+            "Policy No. -",
         ],
     )
     def test_a_number_under_a_label_with_no_colon_is_not_the_plan_year(self, label):
@@ -438,6 +441,29 @@ class TestANameItsLineShortens:
             "What the plan pays. " * 20
         )
         assert self.named(text) == ""
+
+    def test_a_fuller_name_on_another_line_borrows_no_role_from_the_line(self):
+        line = "Claims are paid by Crumpler Health"
+        text = f"{line}\nBuilding owner: Crumpler Health Mutual\n" + (
+            "What the plan pays. " * 20
+        )
+        data = {
+            "sponsor": None,
+            "insurer": "Crumpler Health Mutual",
+            "insurer_evidence": line,
+        }
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_a_name_is_not_made_fuller_by_one_its_line_says_is_not_the_insurer(self):
+        line = (
+            "Crumpler Health Mutual is not our insurer; "
+            "claims are paid by Crumpler Health."
+        )
+        text = f"{line}\n" + "What the plan pays. " * 20
+        data = {"sponsor": None, "insurer": "Crumpler Health", "insurer_evidence": line}
+        catalog = frozenset({"crumpler health", "crumpler health mutual"})
+        found = checked_facts(json.dumps(data), clean(text), catalog)
+        assert found.insurer_name == "Crumpler Health"
 
     def test_the_part_the_line_gives_is_taken_when_the_catalog_has_it(self):
         assert self.named(self.page(), frozenset({"crumpler health"})) == (

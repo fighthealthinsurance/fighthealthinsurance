@@ -545,22 +545,23 @@ def settled_insurer(
     The denial's insurer is not always the plan's, and can be a clipped or
     misread name. So the file decides: the insurer our model read in it
     replaces the carried one, unless the carried name is that name and
-    more, the text gives it, and the catalog does not hold the two as
+    more, the text gives it as the insurer, and the catalog does not hold the two as
     different companies (``other_company``). With none read, the carried
     one is kept when the text gives it as the insurer
     (plan_sponsor_reader.names_as_insurer) and dropped when it never names
     it. One the text only mentions waits, as does any when no model
     answered: a mention alone is not the plan's insurer."""
+    from fighthealthinsurance.plan_sponsor_reader import names_as_insurer
+
     read = reading.facts.insurer_name
     named = _names_it(cleaned_text, carried)
     if read:
-        if named and not other_company and _names_it(carried, read):
+        fuller = not other_company and _names_it(carried, read)
+        if fuller and names_as_insurer(cleaned_text, carried):
             return carried, PolicyDocument.INSURER_APPEAL_CHECKED, KEPT
         return read, SOURCE_MODEL, REPLACED
     if not named:
         return "", "", DROPPED
-    from fighthealthinsurance.plan_sponsor_reader import names_as_insurer
-
     if reading.answered and names_as_insurer(cleaned_text, carried):
         return carried, PolicyDocument.INSURER_APPEAL_CHECKED, KEPT
     return None

@@ -205,8 +205,8 @@ _NOT_THE_PLAN_YEAR = re.compile(
     # form's field, never a title.
     r"|:\s*[0-9]|birth|\bd\.?\s*o\.?\s*b\b|\bborn\b|nacimiento"
     # A group, policy or member number can look like a year, colon or not.
-    r"|\b(?:group|policy|member|account|contract|id|no|number)\b\.?\s*#?\s*[0-9]"
-    r"|#\s*[0-9]"
+    r"|\b(?:group|policy|member|account|contract|id|no|number)\b\.?"
+    r"[\s:#‐-―-]*[0-9]|#\s*[0-9]"
     r"|actualiz|impres|formulario|medicamentos"
     # A month makes it a date, with or without a day.
     r"|\b(?:january|february|march|april|may|june|july|august|september"
@@ -522,7 +522,7 @@ def checked_facts(
         return PlanFacts()
     squashed = _squash(cleaned_text)
     return PlanFacts(
-        insurer_name=_checked_insurer(data, squashed, insurers),
+        insurer_name=_checked_insurer(data, squashed, insurers, cleaned_text),
         plan_year=_checked_year(data, squashed, cleaned_text),
         plan_category=_checked_plan_type(data, squashed),
     )
@@ -541,7 +541,9 @@ def _quoted_line(data: dict, key: str, squashed_text: str) -> str:
     return scrubbed
 
 
-def _checked_insurer(data: dict, squashed_text: str, insurers: frozenset[str]) -> str:
+def _checked_insurer(
+    data: dict, squashed_text: str, insurers: frozenset[str], cleaned_text: str = ""
+) -> str:
     raw = data.get("insurer")
     if not isinstance(raw, str):
         return ""
@@ -559,7 +561,10 @@ def _checked_insurer(data: dict, squashed_text: str, insurers: frozenset[str]) -
             # A name the cleaning takes out of its line was a person's
             # detail: a line the cleaning changed is never read for more.
             return ""
-        name = _name_its_line_shortens(name, line, squashed_text, insurers)
+        # The text with its line breaks: another line lends no role.
+        name = _name_its_line_shortens(
+            name, line, cleaned_text or squashed_text, insurers
+        )
         if not name:
             return ""
     sponsor = data.get("sponsor")
@@ -575,7 +580,7 @@ def _checked_insurer(data: dict, squashed_text: str, insurers: frozenset[str]) -
 
 
 def _name_its_line_shortens(
-    name: str, line: str, squashed_text: str, insurers: frozenset[str]
+    name: str, line: str, text: str, insurers: frozenset[str]
 ) -> str:
     """For a ``name`` its quoted ``line`` gives only part of (a model may
     write out "Crumpler Health Mutual" where the line says "Crumpler
@@ -605,7 +610,7 @@ def _name_its_line_shortens(
                 known = _is_insurer(normalize_name(written), insurers)
                 if _only_common_words(written) and not known:
                     continue
-                if names_as_insurer(squashed_text, name):
+                if names_as_insurer(text, name):
                     return name
                 if known:
                     return organization_name(written) or ""
@@ -640,12 +645,13 @@ def names_as_insurer(text: str, name: str) -> bool:
     if not letters:
         return False
     spelled = _spelled(letters)
-    return any(
-        spelled.search(sentence)
-        and _INSURER_ROLE.search(sentence)
-        and not _NOT_THE_INSURER.search(sentence)
-        for sentence in _SENTENCE_END.split(text)
-    )
+    for sentence in _SENTENCE_END.split(text):
+        if not spelled.search(sentence) or _NOT_THE_INSURER.search(sentence):
+            continue
+        # Role words in the name itself ("... Insurance Company") say nothing.
+        if _INSURER_ROLE.search(spelled.sub(" ", sentence)):
+            return True
+    return False
 
 
 def _only_common_words(name: str) -> bool:
@@ -673,18 +679,22 @@ def _fullest_name(name: str, line: str, insurers: frozenset[str]) -> str:
     where it gives ``name`` ("BlueCross" in a line that reads "BlueCross
     BlueShield of Tennessee"), in the line's own words."""
     short = _spaceless(name)
-    at = _spelled(short).search(line)
-    if not short or at is None:
+    if not short:
         return name
     best = name
-    for known in insurers:
-        letters = _spaceless(known)
-        if len(letters) <= len(short) or short not in letters:
+    for sentence in _SENTENCE_END.split(line):
+        at = _spelled(short).search(sentence)
+        # A sentence that says who is not the insurer names no fuller one.
+        if at is None or _NOT_THE_INSURER.search(sentence):
             continue
-        for found in _spelled(letters).finditer(line):
-            covers = found.start() <= at.start() and at.end() <= found.end()
-            if covers and len(found.group()) > len(best):
-                best = found.group()
+        for known in insurers:
+            letters = _spaceless(known)
+            if len(letters) <= len(short) or short not in letters:
+                continue
+            for found in _spelled(letters).finditer(sentence):
+                covers = found.start() <= at.start() and at.end() <= found.end()
+                if covers and len(found.group()) > len(best):
+                    best = found.group()
     return best
 
 

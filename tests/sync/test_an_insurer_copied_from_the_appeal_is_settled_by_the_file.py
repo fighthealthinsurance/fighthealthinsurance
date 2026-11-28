@@ -197,6 +197,22 @@ class WhatTheFileDecidesTest(TestCase):
         text = "Benefit summary\nMahoney Mutual is not the insurer of this plan.\n"
         self.assertIsNone(self.settle("Mahoney Mutual", text=text))
 
+    def test_role_words_in_the_name_itself_do_not_make_it_the_insurer(self):
+        text = "Benefit summary\nCopyright Crumpler Insurance Company.\n" + (
+            "What the plan pays. " * 20
+        )
+        self.assertIsNone(self.settle("Crumpler Insurance Company", text=text))
+
+    def test_a_fuller_carried_name_the_text_gives_as_another_company_is_replaced(self):
+        text = (
+            "Insured by Crumpler Health. "
+            "Crumpler Health Mutual is a separate affiliate.\n"
+        ) + ("What the plan pays. " * 20)
+        self.assertEqual(
+            self.settle("Crumpler Health Mutual", read="Crumpler Health", text=text),
+            ("Crumpler Health", "model", REPLACED),
+        )
+
     def test_one_the_text_names_waits_when_no_model_answered(self):
         self.assertIsNone(self.settle("Medicare", answered=False))
 
