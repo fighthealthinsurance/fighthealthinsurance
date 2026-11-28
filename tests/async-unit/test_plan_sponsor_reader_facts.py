@@ -351,6 +351,33 @@ class TestAYearInAHeading:
         line = f"Health Plan {second_line}"
         assert self.year(line, text=text, given=2001) is None
 
+    @pytest.mark.parametrize(
+        "label",
+        [
+            "Group",
+            "Group No.",
+            "Group #",
+            "Policy",
+            "Policy Number",
+            "Member ID",
+            "Account",
+            "Contract No",
+            "ID",
+        ],
+    )
+    def test_a_number_under_a_label_with_no_colon_is_not_the_plan_year(self, label):
+        # "Group 2026" under a title is a group number that looks like a year.
+        text = (
+            f"Health Plan\n{label} {THIS_YEAR}\n"
+            f"Coverage Period: 01/01/{THIS_YEAR - 1} - 12/31/{THIS_YEAR - 1}\n"
+        ) + "What the plan pays. " * 50
+        assert self.year(f"Health Plan {label} {THIS_YEAR}", text=text) is None
+
+    def test_a_group_plan_with_its_year_is_still_a_heading(self):
+        line = f"Group Health Plan {THIS_YEAR}"
+        text = f"{line}\n" + "What the plan pays. " * 50
+        assert self.year(line, text=text) == THIS_YEAR
+
     def test_a_dotted_birth_label_is_not_a_heading(self):
         line = f"Health Plan D.O.B. {THIS_YEAR - 1}"
         text = f"{line}\n" + "What the plan pays. " * 50

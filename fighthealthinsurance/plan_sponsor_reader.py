@@ -204,6 +204,9 @@ _NOT_THE_PLAN_YEAR = re.compile(
     # A label and its value ("Date of Birth: 2001") is a person's or a
     # form's field, never a title.
     r"|:\s*[0-9]|birth|\bd\.?\s*o\.?\s*b\b|\bborn\b|nacimiento"
+    # A group, policy or member number can look like a year, colon or not.
+    r"|\b(?:group|policy|member|account|contract|id|no|number)\b\.?\s*#?\s*[0-9]"
+    r"|#\s*[0-9]"
     r"|actualiz|impres|formulario|medicamentos"
     # A month makes it a date, with or without a day.
     r"|\b(?:january|february|march|april|may|june|july|august|september"
