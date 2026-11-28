@@ -138,7 +138,7 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
                     before_send=lambda event, hint: events.append(event),
                 )
                 self.addCleanup(client.close)
-                client_before = sentry_sdk.get_client()
+                self.assertFalse(sentry_sdk.get_client().is_active())
                 checks = [
                     patch.object(self.bucket, "save", side_effect=OSError("down"))
                 ]
@@ -160,7 +160,7 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
                 logger.remove(sink)
                 sink = None
                 # The client lived in a scope of its own, now gone.
-                self.assertIs(sentry_sdk.get_client(), client_before)
+                self.assertFalse(sentry_sdk.get_client().is_active())
                 (row,) = PlanDocuments.objects.all()
                 # Error lines may reach the client as events of their own.
                 # One loss, one alert: the event, and no line at error level,
