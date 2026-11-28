@@ -24,7 +24,10 @@ those facts empty, or with an insurer from the appeal still unchecked, are
 looked at. A company the person typed gives way to
 the one a reading finds, as in the sweep (plan_sponsors.link_sponsor); a
 company staff set is never changed, and neither is a fact the person gave
-or staff set or cleared. A drug list, or coverage that is not through work
+or staff set or cleared. A file that names a private employer and gives no
+plan type is taken as an employer plan under ERISA, marked as a guess
+(plan_documents_processing.may_guess_erisa), and counted on its own line;
+any later reading replaces a guess. A drug list, or coverage that is not through work
 (PolicyDocument.through_work), is never linked to a company. Rows whose lookup did not finish
 (company_lookup_failures: an error, or no model answered and the fixed
 patterns found no company) are among them, and counted; the hourly sweep
@@ -49,9 +52,11 @@ from fighthealthinsurance.plan_documents_processing import (
     REPLACED,
     afill_plan_facts,
     afind_company,
-    settle_carried_insurer,
+    guess_erisa,
     lookup_finished,
+    may_guess_erisa,
     not_plans_with_appeal_insurer,
+    settle_carried_insurer,
     ready_row,
 )
 from fighthealthinsurance.plan_sponsors import (
@@ -97,7 +102,7 @@ class Command(BaseCommand):
         sources: Counter[str] = Counter()
         facts: Counter[str] = Counter()
         carried: Counter[str] = Counter()
-        looked = 0
+        looked = guessed = 0
         failed_before = rows.filter(company_lookup_failures__gt=0).count()
         failed_now = 0
         # The ids first, then each text on its own: the model's reading
@@ -129,6 +134,7 @@ class Command(BaseCommand):
             looked += 1
             filled: list[str] = []
             settled = ""
+            guess = False
             try:
                 # The stored text is the cleaned one, so it is both.
                 reading = async_to_sync(afind_company)(text, text)
@@ -147,6 +153,8 @@ class Command(BaseCommand):
                 settled = settle_carried_insurer(pk, reading, text, apply=apply)
                 if apply:
                     filled = async_to_sync(afill_plan_facts)(pk, reading.facts)
+                    # Only once a model has had its look at the plan type.
+                    guess = reading.answered and guess_erisa(pk, text)
                 else:
                     filled = [
                         field
@@ -154,6 +162,32 @@ class Command(BaseCommand):
                         if getattr(reading.facts, field)
                         and ready_row(pk).filter(empty).exists()
                     ]
+                    # With the company this run would link, or the one there.
+                    if sponsor is not None:
+                        # The company on the list it would link, as stored.
+                        on_list = match_sponsor(sponsor)
+                        named = (
+                            on_list.name if on_list is not None else sponsor.name,
+                            sponsor.source,
+                        )
+                    else:
+                        named = (
+                            PolicyDocument.objects.filter(pk=pk)
+                            .values_list("plan_sponsor__name", "plan_sponsor_source")
+                            .first()
+                        ) or ("", "")
+                    guess = (
+                        reading.answered
+                        and "plan_category" not in filled
+                        and may_guess_erisa(
+                            document_type=document_type,
+                            plan_category=category,
+                            plan_category_source=category_source,
+                            company_name=named[0] or "",
+                            company_source=named[1],
+                            text=text,
+                        )
+                    )
                 if settled == REPLACED:
                     # Counted with the carried ones, not as an empty one filled.
                     filled = [field for field in filled if field != "insurer_name"]
@@ -165,6 +199,7 @@ class Command(BaseCommand):
             # company failed can still give facts, and an insurer the text
             # never names is dropped without one.
             facts.update(filled)
+            guessed += bool(guess)
             if settled:
                 carried[settled] += 1
             if failure:
@@ -219,6 +254,10 @@ class Command(BaseCommand):
             f"kept {carried['kept']}, replaced by the file's {carried['replaced']}, "
             f"dropped {carried['dropped']}; dropped on rows that are not plans "
             f"{dropped_unread}"
+        )
+        self.stdout.write(
+            f"  {'guessed' if apply else 'would be guessed'} to be an employer "
+            f"plan under ERISA, from the employer named: {guessed}"
         )
         if sources:
             self.stdout.write(

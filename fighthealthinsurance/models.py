@@ -5664,12 +5664,17 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
         choices=PLAN_FACT_SOURCE_CHOICES,
         verbose_name="plan year found by",
     )
+    # A plan type alone can also be a guess, which any reading replaces.
+    PLAN_TYPE_GUESSED = "guess"
+    PLAN_TYPE_SOURCE_CHOICES = PLAN_FACT_SOURCE_CHOICES + (
+        (PLAN_TYPE_GUESSED, "A guess: its file names an employer"),
+    )
     plan_category_source = models.CharField(
         max_length=10,
         blank=True,
         default="",
         db_default="",
-        choices=PLAN_FACT_SOURCE_CHOICES,
+        choices=PLAN_TYPE_SOURCE_CHOICES,
         verbose_name="plan type found by",
     )
     # Shared uploads only: the premium, if the person told us, and who it covers.

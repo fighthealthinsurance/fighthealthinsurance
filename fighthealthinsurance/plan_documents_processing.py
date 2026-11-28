@@ -55,6 +55,7 @@ from fighthealthinsurance.plan_coverage_kind import CoverageKind, coverage_kind
 from fighthealthinsurance.plan_document_kind import OTHER, PERSONAL, PLAN, document_kind
 from fighthealthinsurance.plan_sponsors import (
     SOURCE_MODEL,
+    SOURCE_RULES,
     SOURCE_STAFF,
     normalize_name,
 )
@@ -521,8 +522,9 @@ def staff_changed_document_type(document_id: Any) -> bool:
 def kind_changes(doc: PolicyDocument, kind: "CoverageKind") -> dict[str, Any]:
     """What ``kind``, read from a shared file's first page, changes on its
     row: a document type nobody chose ("other", with no mark of who said
-    so), and a plan category nobody gave or only our model read. Nothing on
-    a row whose kind is the person's or staff's (kind_left_alone)."""
+    so), and a plan category nobody gave, only our model read, or guessed.
+    Nothing on a row whose kind is the person's or staff's
+    (kind_left_alone)."""
     if not kind.document_type and not kind.plan_category:
         return {}
     if kind_left_alone(doc):
@@ -535,9 +537,10 @@ def kind_changes(doc: PolicyDocument, kind: "CoverageKind") -> dict[str, Any]:
     ):
         changes.update(document_type=kind.document_type, document_type_source="rules")
     # The rules fire only on a file's cover, so they may replace what our
-    # model read.
+    # model read, or a guess.
     if kind.plan_category and (
-        doc.plan_category in ("", "unknown") or doc.plan_category_source == SOURCE_MODEL
+        doc.plan_category in ("", "unknown")
+        or doc.plan_category_source in (SOURCE_MODEL, SOURCE_GUESS)
     ):
         changes.update(plan_category=kind.plan_category, plan_category_source="rules")
     return changes
@@ -574,14 +577,119 @@ def label_kind(document_id: Any, kind: "CoverageKind") -> dict[str, Any]:
     return changes if updated else {}
 
 
+#: A plan type we guessed (guess_erisa), which any reading replaces.
+SOURCE_GUESS = PolicyDocument.PLAN_TYPE_GUESSED
+GUESSED_PLAN_TYPE = "employer_erisa"
+#: A plan type nobody gave: not the person, not a reading, not staff.
+NO_PLAN_TYPE = Q(plan_category__in=("", "unknown")) & ~Q(
+    plan_category_source=SOURCE_STAFF
+)
 #: The plan facts a reading may fill, each only while it is empty: never
-#: one the person gave, or one staff set or cleared.
+#: one the person gave, or one staff set or cleared. A guessed plan type
+#: counts as empty.
 EMPTY_PLAN_FACTS = {
     "insurer_name": Q(insurer_name="") & ~Q(insurer_name_source=SOURCE_STAFF),
     "plan_year": Q(plan_year__isnull=True) & ~Q(plan_year_source=SOURCE_STAFF),
-    "plan_category": Q(plan_category__in=("", "unknown"))
-    & ~Q(plan_category_source=SOURCE_STAFF),
+    "plan_category": NO_PLAN_TYPE | Q(plan_category_source=SOURCE_GUESS),
 }
+
+#: A company name that may not be a private employer's: public bodies,
+#: schools and religious bodies, whose plans ERISA often leaves out.
+_MAY_NOT_BE_PRIVATE = re.compile(
+    r"\b(?:city|cities|town|village|count(?:y|ies)|state|commonwealth|borough"
+    r"|parish|township|municipal\w*|government\w*|federal|public|authorit(?:y|ies)"
+    r"|commission|department|district|agenc(?:y|ies)|bureau|council|court"
+    r"|sheriff|police|transit|tribe|tribal|nation|united\s+states"
+    r"|u\.?\s?s\.?\s?a?\.?|school|universit(?:y|ies)|college|academ(?:y|ies)"
+    r"|board\s+of\s+education|retirement\s+system|teacher|church\w*|diocese"
+    r"|archdiocese|ministr\w+|synagogue|temple|mosque|congregation\w*|convent"
+    r"|monaster(?:y|ies)|abbey|seminar(?:y|ies)|yeshiva|bible|gospel|faith"
+    r"|religious|mission(?:ary|aries)?|christian|catholic|baptist|lutheran"
+    r"|methodist|presbyterian|episcopal|adventist|pentecostal|apostolic"
+    r"|orthodox|unitarian|quaker|jewish|islamic|muslim|buddhist|hindu|sikh"
+    r"|mennonite|evangelical|salvation\s+army|sisters\s+of|saint|st\.?|holy"
+    r"|sacred)s?(?![\w'])",
+    re.IGNORECASE,
+)
+#: Words anywhere in a file that say its plan may not be under ERISA, wider
+#: than the ones a stated plan type is checked by: here a miss is a wrong guess.
+_MAY_NOT_BE_ERISA = re.compile(
+    r"non[\s-]*erisa|\b(?:not|exempt|excluded)\b[^.\n]{0,40}\berisa\b"
+    r"|\berisa\b[^.\n]{0,30}\b(?:not|n't)\s+appl"
+    r"|\bgovernment(?:al)?\b[^.\n]{0,30}\b(?:plan|employer)"
+    r"|\bchurch\b[^.\n]{0,30}\bplan"
+    r"|federal\s+employee|\bfehbp?\b|postal\s+service\s+health|\bpshbp?\b",
+    re.IGNORECASE,
+)
+
+
+def may_guess_erisa(
+    *,
+    document_type: str,
+    plan_category: str,
+    plan_category_source: str,
+    company_name: str,
+    company_source: str,
+    text: str,
+) -> bool:
+    """Whether a shared file with no plan type may be taken as an employer
+    plan under ERISA: its own text names the company (our model or the
+    fixed patterns found it), the name reads as a private employer's, and
+    nothing in the text says another kind of coverage or a governmental or
+    church plan. Most plans a private employer sponsors are under ERISA; a
+    wrong guess is why it is marked as one."""
+    if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY:
+        return False
+    if plan_category not in ("", "unknown") or plan_category_source == SOURCE_STAFF:
+        return False
+    if company_source not in (SOURCE_MODEL, SOURCE_RULES) or not company_name:
+        return False
+    if _MAY_NOT_BE_PRIVATE.search(company_name):
+        return False
+    text = text or ""
+    if _MAY_NOT_BE_ERISA.search(text):
+        return False
+    kind = coverage_kind(text)
+    return not kind.plan_category and not kind.document_type
+
+
+def guess_erisa(document_id: Any, text: str) -> bool:
+    """Mark the shared row, read as ready, as an employer plan under ERISA
+    where it may be guessed (may_guess_erisa), as a guess. True when it
+    was."""
+    row = (
+        ready_row(document_id)
+        .filter(plan_sponsor__isnull=False)
+        .values(
+            "document_type",
+            "plan_category",
+            "plan_category_source",
+            "plan_sponsor_id",
+            "plan_sponsor_source",
+            "plan_sponsor__name",
+        )
+        .first()
+    )
+    if row is None or not may_guess_erisa(
+        document_type=row["document_type"],
+        plan_category=row["plan_category"],
+        plan_category_source=row["plan_category_source"],
+        company_name=row["plan_sponsor__name"],
+        company_source=row["plan_sponsor_source"],
+        text=text,
+    ):
+        return False
+    # Only a row still as it was judged.
+    return bool(
+        ready_row(document_id)
+        .filter(
+            NO_PLAN_TYPE,
+            document_type=row["document_type"],
+            plan_sponsor_id=row["plan_sponsor_id"],
+            plan_sponsor_source=row["plan_sponsor_source"],
+        )
+        .update(plan_category=GUESSED_PLAN_TYPE, plan_category_source=SOURCE_GUESS)
+    )
 
 
 async def afill_plan_facts(document_id: Any, facts: "PlanFacts") -> list[str]:
@@ -772,6 +880,9 @@ async def alink_company(document_id: str, text: str, cleaned_text: str) -> bool:
             await database_sync_to_async(link_sponsor)(document_id, found.sponsor)
         await asettle_carried_insurer(document_id, found, cleaned_text)
         await afill_plan_facts(document_id, found.facts)
+        # Last, and only once a model has had its look at the plan type.
+        if found.answered:
+            await database_sync_to_async(guess_erisa)(document_id, cleaned_text)
     except Exception as e:
         # The class only: an error's message can quote the document.
         logger.warning(
