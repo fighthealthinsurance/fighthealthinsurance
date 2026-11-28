@@ -506,6 +506,18 @@ class TestThePlanType:
         found = facts(text=text, plan_type="employer_erisa", plan_type_evidence=line)
         assert found.plan_category == "employer_erisa"
 
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "This Summary Plan Description describes a governmental plan.",
+            "This Summary Plan Description is for a church plan.",
+        ],
+    )
+    def test_a_governmental_or_church_plan_is_not_an_erisa_plan(self, line):
+        text = f"{line}\n" + "What the plan pays. " * 20
+        found = facts(text=text, plan_type="employer_erisa", plan_type_evidence=line)
+        assert found.plan_category == ""
+
     def test_a_line_that_only_names_the_employer_gives_no_type(self):
         line = "Crumpler Cooperative offers this plan to its employees."
         text = f"{line}\n" + "What the plan pays. " * 20

@@ -153,7 +153,13 @@ _ALONGSIDE_MEDICARE = re.compile(
 #: there: Medicare Advantage, or a plan working alongside Medicare, is not
 #: Original Medicare; an off-exchange plan is not a Marketplace one.
 _PLAN_TYPE_DENIED: dict[str, tuple[re.Pattern[str], ...]] = {
-    "employer_erisa": (_ERISA_DENIED,),
+    "employer_erisa": (
+        _ERISA_DENIED,
+        # A governmental or church plan has a summary plan description too.
+        re.compile(
+            r"governmental\s+plan|church\s+plan|government\s+employer", re.IGNORECASE
+        ),
+    ),
     "aca_marketplace": (_OFF_EXCHANGE,),
     "medicare_traditional": (
         _PLAN_TYPE_WORDS["medicare_advantage"],
