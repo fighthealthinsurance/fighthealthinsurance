@@ -518,6 +518,25 @@ class TestThePlanType:
         found = facts(text=text, plan_type="employer_erisa", plan_type_evidence=line)
         assert found.plan_category == ""
 
+    def test_an_spd_heading_is_not_enough_when_the_document_says_it_is_not_erisa(self):
+        line = "Summary Plan Description"
+        text = (
+            f"{line}\nThis is a governmental plan and is not subject to ERISA.\n"
+            + "What the plan pays. " * 20
+        )
+        found = facts(text=text, plan_type="employer_erisa", plan_type_evidence=line)
+        assert found.plan_category == ""
+
+    def test_a_line_that_names_erisa_itself_stands_on_its_own(self):
+        text = (
+            f"{TYPE_LINE}\nA church plan is exempt from ERISA; this plan is not one.\n"
+            + "What the plan pays. " * 20
+        )
+        found = facts(
+            text=text, plan_type="employer_erisa", plan_type_evidence=TYPE_LINE
+        )
+        assert found.plan_category == "employer_erisa"
+
     def test_a_line_that_only_names_the_employer_gives_no_type(self):
         line = "Crumpler Cooperative offers this plan to its employees."
         text = f"{line}\n" + "What the plan pays. " * 20
@@ -654,6 +673,19 @@ class TestWhatTheModelReadsOfAMidLengthDocument:
         )
         read = excerpt(text)
         assert "Plan Sponsor" in read and "Mahoney Mutual" not in read
+
+
+class TestTheSecondLookAtAMidLengthDocument:
+    def test_a_party_word_just_before_the_tail_does_not_break_it(self):
+        # Its passage joins the tail in the first excerpt, so no span follows.
+        body = FILLER * 420
+        text = (
+            body[:17_500]
+            + "\nPlan Sponsor: Crumpler Cooperative\n"
+            + body[17_500:21_000]
+        )
+        assert "Plan Sponsor" in excerpt(text)
+        assert second_excerpt(text) == ""
 
 
 class TestTheSecondLook:

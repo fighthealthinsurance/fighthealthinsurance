@@ -101,6 +101,9 @@ _NOT_UNDER_ERISA = (
     r"|exempt\s+from\s+erisa|not\s+an?\s+erisa"
 )
 _ERISA_DENIED = re.compile(_NOT_UNDER_ERISA, re.IGNORECASE)
+_ERISA_ITSELF = re.compile(
+    r"\berisa\b|employee\s+retirement\s+income\s+security\s+act", re.IGNORECASE
+)
 _OFF_EXCHANGE = re.compile(
     r"off[\s-]+(?:the[\s-]+)?(?:exchange|marketplace)"
     r"|outside\s+(?:of\s+)?(?:the\s+)?(?:health\s+insurance\s+)?(?:marketplace|exchange)"
@@ -364,11 +367,14 @@ def second_excerpt(text: str) -> str:
     for match in matches:
         if room <= 0:
             break
-        # The head and the tail are taken, so a span sits on either side.
+        # The head and the tail are taken, so a span sits before it, and
+        # one after it unless it is inside the last.
         at = bisect.bisect_right(taken, (match.start(), len(text)))
-        before, after = taken[at - 1], taken[at]
+        before = taken[at - 1]
         if before[1] > match.start():
+            # Read already; in the last span, nothing follows it.
             continue
+        after = taken[at]
         start = max(before[1], match.start() - WINDOW_CHARS)
         end = min(after[0], match.end() + WINDOW_CHARS, start + room)
         taken.insert(at, (start, end))
@@ -724,8 +730,15 @@ def _checked_plan_type(data: dict, squashed_text: str) -> str:
     line = _quoted_line(data, "plan_type_evidence", squashed_text)
     if not any(not _NEGATED.search(line, 0, m.start()) for m in words.finditer(line)):
         return ""
-    if any(denied.search(line) for denied in _PLAN_TYPE_DENIED.get(kind, ())):
+    denied = _PLAN_TYPE_DENIED.get(kind, ())
+    if any(words.search(line) for words in denied):
         return ""
+    if kind == "employer_erisa" and not _ERISA_ITSELF.search(line):
+        # A line that names ERISA only by what an ERISA plan has ("Summary
+        # Plan Description") is not enough when the document says elsewhere
+        # that the plan is not under it.
+        if any(words.search(squashed_text) for words in denied):
+            return ""
     return kind
 
 
