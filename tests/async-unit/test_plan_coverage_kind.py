@@ -1,0 +1,144 @@
+"""The kind of coverage a shared plan file's first page plainly gives
+(plan_coverage_kind): a drug list, a federal employee plan, Medicare
+Advantage, or an individual policy on or off the Marketplace. Rules only.
+
+An employer's booklet that mentions Medicare or its formulary is none of
+these, and a Medicare title that does not say which kind is left alone.
+"""
+
+import pytest
+
+from fighthealthinsurance.plan_coverage_kind import (
+    TITLE_CHARS,
+    CoverageKind,
+    coverage_kind,
+)
+
+BODY = "Covered services and what the plan pays for them. " * 200
+
+
+def page(*lines):
+    return "\n".join(lines) + "\n" + BODY
+
+
+class TestADrugList:
+    @pytest.mark.parametrize(
+        "heading",
+        [
+            "2026 Formulary",
+            "Crumpler Health Mutual Preferred Drug List",
+            "Prescription Drug List",
+            "List of Covered Drugs",
+            "Lista de medicamentos 2026",
+        ],
+    )
+    def test_a_heading_that_names_one_is_a_drug_list(self, heading):
+        assert coverage_kind(page(heading)) == CoverageKind(document_type="formulary")
+
+    def test_a_plan_documents_title_first_keeps_it_a_plan(self):
+        text = page("Summary of Benefits and Coverage", "Formulary")
+        assert coverage_kind(text) == CoverageKind()
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "See our formulary for the drugs we cover.",
+            "Check the plan's drug list before you fill a prescription.",
+            "Your formulary is on our website.",
+        ],
+    )
+    def test_a_line_about_a_drug_list_is_not_its_heading(self, line):
+        assert coverage_kind(page("Gold Plan Booklet", line)) == CoverageKind()
+
+    def test_a_long_line_is_not_a_heading(self):
+        line = "Formulary " + "and many more words about how the plan works " * 3
+        assert coverage_kind(page(line)) == CoverageKind()
+
+    def test_a_drug_list_named_far_into_a_booklet_does_not_count(self):
+        text = BODY[:TITLE_CHARS] + "\nFormulary\n" + BODY
+        assert coverage_kind(text) == CoverageKind()
+
+
+class TestAFederalEmployeePlan:
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Federal Employees Health Benefits Program",
+            "A fee-for-service plan in the FEHB Program",
+            "Postal Service Health Benefits Program",
+            "RI 71-005",
+        ],
+    )
+    def test_its_first_page_says_so(self, line):
+        assert coverage_kind(page("2026 Plan Brochure", line)) == CoverageKind(
+            plan_category="federal_employee"
+        )
+
+    def test_it_is_one_even_with_group_words_on_the_page(self):
+        text = page("Federal Employees Health Benefits Program", "Group number 12")
+        assert coverage_kind(text).plan_category == "federal_employee"
+
+
+class TestMedicareAdvantage:
+    def test_a_medicare_title_that_says_advantage_is_one(self):
+        text = page(
+            "Evidence of Coverage",
+            "Crumpler Gold (HMO) is a Medicare Advantage plan.",
+        )
+        assert coverage_kind(text) == CoverageKind(plan_category="medicare_advantage")
+
+    def test_a_medicare_title_that_does_not_say_which_kind_is_left_alone(self):
+        text = page("Evidence of Coverage", "Your Medicare health benefits for 2026.")
+        assert coverage_kind(text) == CoverageKind()
+
+    def test_an_employers_booklet_that_mentions_it_is_left_alone(self):
+        text = page(
+            "Summary of Benefits",
+            "Plan Sponsor: Crumpler Cooperative",
+            "If you join a Medicare Advantage plan, this plan pays second.",
+        )
+        assert coverage_kind(text) == CoverageKind()
+
+    def test_medicare_advantage_named_far_into_a_booklet_does_not_count(self):
+        text = (
+            "Evidence of Coverage\n" + BODY[:TITLE_CHARS] + "Medicare Advantage" + BODY
+        )
+        assert coverage_kind(text) == CoverageKind()
+
+
+class TestAnIndividualPolicy:
+    def test_on_the_marketplace(self):
+        text = page(
+            "Individual and Family Health Policy",
+            "This is a qualified health plan sold on the Health Insurance Marketplace.",
+        )
+        assert coverage_kind(text) == CoverageKind(plan_category="aca_marketplace")
+
+    def test_off_the_marketplace(self):
+        text = page("Individual Medical Policy", "This policy is sold off-exchange.")
+        assert coverage_kind(text) == CoverageKind(
+            plan_category="individual_off_exchange"
+        )
+
+    def test_one_that_says_neither_is_left_alone(self):
+        assert coverage_kind(page("Individual Health Policy")) == CoverageKind()
+
+    def test_a_marketplace_mention_without_the_heading_is_left_alone(self):
+        text = page("Gold Plan Booklet", "You may also shop on healthcare.gov.")
+        assert coverage_kind(text) == CoverageKind()
+
+    def test_a_plan_through_work_is_left_alone(self):
+        text = page(
+            "Individual Coverage",
+            "Your employer offers this group health plan.",
+            "Compare it on healthcare.gov.",
+        )
+        assert coverage_kind(text) == CoverageKind()
+
+
+def test_a_plain_plan_document_has_no_kind():
+    assert coverage_kind(page("Summary of Benefits and Coverage")) == CoverageKind()
+
+
+def test_text_with_nothing_in_it_has_no_kind():
+    assert coverage_kind("") == CoverageKind()

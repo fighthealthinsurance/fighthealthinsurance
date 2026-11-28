@@ -24,7 +24,8 @@ those facts empty, or with an insurer from the appeal still unchecked, are
 looked at. A company the person typed gives way to
 the one a reading finds, as in the sweep (plan_sponsors.link_sponsor); a
 company staff set is never changed, and neither is a fact the person gave
-or staff set or cleared. Rows whose lookup did not finish
+or staff set or cleared. A drug list, or coverage that is not through work
+(PolicyDocument.through_work), is never linked to a company. Rows whose lookup did not finish
 (company_lookup_failures: an error, or no model answered and the fixed
 patterns found no company) are among them, and counted; the hourly sweep
 also looks again at those, a few at a time.
@@ -105,12 +106,18 @@ class Command(BaseCommand):
         for pk in list(rows.values_list("pk", flat=True)):
             row = (
                 rows.filter(pk=pk)
-                .values_list("cleaned_text", "plan_sponsor_id", "plan_sponsor_source")
+                .values_list(
+                    "cleaned_text",
+                    "plan_sponsor_id",
+                    "plan_sponsor_source",
+                    "document_type",
+                    "plan_category",
+                )
                 .first()
             )
             if row is None:
                 continue
-            text, company_id, company_source = row
+            text, company_id, company_source, document_type, category = row
             looked += 1
             filled: list[str] = []
             settled = ""
@@ -119,7 +126,15 @@ class Command(BaseCommand):
                 reading = async_to_sync(afind_company)(text, text)
                 # A row with no company, or one the person typed (link_sponsor).
                 open_to_link = company_id is None or company_source == SOURCE_PERSON
-                sponsor = reading.sponsor if open_to_link else None
+                # A drug list, or coverage that is not through work, has none.
+                # By the plan type as it will stand: the row's, or the one
+                # this reading fills where the row has none.
+                unknown = category in ("", "unknown")
+                through_work = PolicyDocument.through_work(
+                    document_type,
+                    (reading.facts.plan_category or category) if unknown else category,
+                )
+                sponsor = reading.sponsor if open_to_link and through_work else None
                 linked = (
                     link_sponsor(pk, sponsor) if apply and sponsor is not None else None
                 )
