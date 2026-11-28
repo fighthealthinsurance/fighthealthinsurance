@@ -498,6 +498,50 @@ class TestANameItsLineShortens:
         found = checked_facts(json.dumps(data), clean(text), catalog)
         assert found.insurer_name == "Crumpler Health Mutual"
 
+    @pytest.mark.parametrize(
+        "between",
+        [" (", ", also known as ", " (doing business as ", " d/b/a ", " aka "],
+    )
+    def test_a_fuller_name_given_as_the_same_companys_is_taken(self, between):
+        line = f"Crumpler Health{between}Crumpler Health Mutual) insures this plan."
+        text = f"{line}\n" + "What the plan pays. " * 20
+        data = {"sponsor": None, "insurer": "Crumpler Health", "insurer_evidence": line}
+        catalog = frozenset({"crumpler health", "crumpler health mutual"})
+        found = checked_facts(json.dumps(data), clean(text), catalog)
+        assert found.insurer_name == "Crumpler Health Mutual"
+
+    def test_another_company_later_in_the_sentence_does_not_widen_the_name(self):
+        line = (
+            "Crumpler Health insures this plan and rents office space from "
+            "Crumpler Health Mutual."
+        )
+        text = f"{line}\n" + "What the plan pays. " * 20
+        data = {"sponsor": None, "insurer": "Crumpler Health", "insurer_evidence": line}
+        catalog = frozenset({"crumpler health", "crumpler health mutual"})
+        found = checked_facts(json.dumps(data), clean(text), catalog)
+        assert found.insurer_name == "Crumpler Health"
+
+    @pytest.mark.parametrize(
+        "rest",
+        [
+            "requires prior authorization",
+            "requires prior approval",
+            "must be told prior to a hospital stay",
+        ],
+    )
+    def test_prior_authorization_does_not_make_it_a_prior_insurer(self, rest):
+        line = "Claims are paid by Crumpler Health."
+        text = f"{line}\nCrumpler Health Mutual is the insurer and {rest}.\n" + (
+            "What the plan pays. " * 20
+        )
+        data = {
+            "sponsor": None,
+            "insurer": "Crumpler Health Mutual",
+            "insurer_evidence": line,
+        }
+        found = checked_facts(json.dumps(data), clean(text))
+        assert found.insurer_name == "Crumpler Health Mutual"
+
     def test_the_part_the_line_gives_is_taken_when_the_catalog_has_it(self):
         assert self.named(self.page(), frozenset({"crumpler health"})) == (
             "Crumpler Health"

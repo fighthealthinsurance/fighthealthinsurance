@@ -628,7 +628,9 @@ _INSURER_ROLE = re.compile(
 #: Words that give it as some other party, or deny the role.
 _NOT_THE_INSURER = re.compile(
     r"\bnot\b|n['\u2019]t\b|\bseparate|\baffiliate|\bsubsidiar|\bparent\b"
-    r"|\bother\b|\bafter\b|\bprimary\b|\bsecondary\b|\bformer|\bprevious|\bprior\b|\bsuch\s+as\b",
+    r"|\bother\b|\bafter\b|\bprimary\b|\bsecondary\b|\bformer|\bprevious"
+    # "prior authorization" and "prior to" say nothing of who insures.
+    r"|\bprior\b(?!\s+(?:authori[sz]ation|approval|to\b))|\bsuch\s+as\b",
     re.IGNORECASE,
 )
 #: Where a sentence or a line ends; never after a company's "Inc." or "Co.".
@@ -693,14 +695,35 @@ def _fullest_name(name: str, line: str, insurers: frozenset[str]) -> str:
             if len(letters) <= len(short) or short not in letters:
                 continue
             for found in _spelled(letters).finditer(sentence):
-                # Any place the sentence gives the name, not only the first.
-                covers = any(
-                    found.start() <= at.start() and at.end() <= found.end()
+                within = [
+                    at
                     for at in hits
-                )
-                if covers and len(found.group()) > len(best):
+                    if found.start() <= at.start() and at.end() <= found.end()
+                ]
+                if not within or len(found.group()) <= len(best):
+                    continue
+                # Past the first place the sentence gives the name, only
+                # one it ties to it as the same company's.
+                before = [at for at in hits if at.end() <= found.start()]
+                if hits[0] in within or (
+                    before
+                    and _SAME_COMPANY.fullmatch(
+                        sentence[before[-1].end() : found.start()]
+                    )
+                ):
                     best = found.group()
     return best
+
+
+#: What stands between a name and the same company's fuller name: an
+#: opening parenthesis, or words that give another name for it.
+_SAME_COMPANY = re.compile(
+    r"[\s,]*(?:\(\s*(?:(?:legal\s+name|also\s+known\s+as|a\.?k\.?a\.?"
+    r"|doing\s+business\s+as|d/b/a|dba)\b[\s:,]*)?"
+    r"|(?:legal\s+name|also\s+known\s+as|a\.?k\.?a\.?"
+    r"|doing\s+business\s+as|d/b/a|dba)\b[\s:,]*)",
+    re.IGNORECASE,
+)
 
 
 def _spelled(letters: str) -> re.Pattern[str]:
