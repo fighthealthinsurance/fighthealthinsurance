@@ -54,16 +54,20 @@ OFF_EXCHANGE = "individual_off_exchange"
 
 _FLAGS = re.IGNORECASE
 
-# Words of a sentence about something, never of its title. Lower case only:
-# a title's words have capitals ("May 2026 Formulary"), and the capitals a
-# sentence starts with are listed.
+# Words of a sentence about something, never of its title, whatever its
+# capitals ("IF YOU ENROLL IN ..."). "May" alone is a month.
 _SENTENCE = re.compile(
-    r"\b(?:is|are|was|if|you|can|may|will|see|refer|check|at|when|please|also"
-    r"|available|information|coordination|coordinates?|pays?|primary|secondary"
+    r"\b(?:is|are|was|if|you|can|will|see|refer|check|at|when|please|also"
+    r"|(?:you|they|it|we|plan)\s+may"
+    r"|available|information|coordination|coordinated?|coordinates"
+    r"|pays?|primary|secondary"
     r"|eligible|enroll(?:ed|s|ing)?|buy|shop|compare|contact|call|visit"
     r"|consulte|si|usted|puede)\b"
-    r"|^(?:If|You|See|Please|When|This|These|Refer|Check|Contact|Call|Visit"
-    r"|Coordination)\b"
+)
+# The words a sentence starts with, whatever its capitals.
+_SENTENCE_START = re.compile(
+    r"(?:If|You|See|Please|When|This|These|Refer|Check|Contact|Call|Visit"
+    r"|Coordination|For\s+(?:more\s+)?information|Important)\b"
 )
 _DRUG_LIST = re.compile(
     r"\bformulary\b|\b(?:preferred|prescription|covered)\s+drug\s+list\b"
@@ -75,8 +79,8 @@ _PLAN_TITLE = re.compile(
     r"\bsummary\s+of\s+benefits\b|\bbenefits?\s+summary\b"
     r"|\bsummary\s+plan\s+description\b|\bevidence\s+of\s+(?:coverage|benefits)\b"
     r"|\bcertificate\s+of\s+(?:coverage|insurance)\b|\bschedule\s+of\s+benefits\b"
-    r"|\bbenefits?\s+(?:booklet|guide)\b|\bguide\s+to\s+your\s+benefits\b"
-    r"|\bmember\s+handbook\b"
+    r"|\bbenefits?\s+(?:booklet|guide|handbook)\b"
+    r"|\bguide\s+to\s+your\s+benefits\b|\b(?:member|employee)\s+handbook\b"
     r"|\bresumen\s+de\s+(?:los\s+)?beneficios\b|\bevidencia\s+de\s+cobertura\b",
     _FLAGS,
 )
@@ -102,9 +106,13 @@ _IS_MEDICARE_ADVANTAGE = re.compile(
     r"\bis\s+an?\s+(?:[\w()-]+\s+){0,4}?(?:medicare\s+advantage|MA-?PD)\b", _FLAGS
 )
 _INDIVIDUAL = re.compile(
-    r"\b(?:individual(?:\s+(?:and|&|or)\s+famil(?:y|ies))?|family)\s+"
+    r"\bindividual(?:\s+(?:and|&|or)\s+famil(?:y|ies))?\s+"
     r"(?:(?:health|medical|major\s+medical)\s+)?(?:insurance\s+)?"
-    r"(?:policy|plan|contract|coverage|certificate|evidence\s+of\s+coverage)\b",
+    r"(?:policy|plan|contract|coverage|certificate|evidence\s+of\s+coverage)\b"
+    # "Family Coverage" is a row of an employer's premium table; a family
+    # policy says policy.
+    r"|\bfamily\s+(?:(?:health|medical)\s+)?(?:insurance\s+)?"
+    r"(?:policy|contract|certificate)\b",
     _FLAGS,
 )
 _ON_MARKETPLACE = re.compile(
@@ -123,7 +131,8 @@ _OFF_MARKETPLACE = re.compile(
 )
 # A line about other coverage a person could get.
 _ELSEWHERE = re.compile(
-    r"\b(?:you|they)\s+(?:can|may|could|might)\b|\b(?:buy|shop|compare|also|if)\b",
+    r"\b(?:you|they)\s+(?:can|may|could|might)\b|\b(?:buy|shop|compare|also|if)\b"
+    r"|\bfor\s+(?:more\s+)?information\b|\bvisit\b|\blearn\s+more\b|\bother\s+coverage\b",
     _FLAGS,
 )
 _THROUGH_WORK = re.compile(
@@ -187,8 +196,16 @@ def _is_title(line: str) -> bool:
         and len(line.split()) <= TITLE_WORDS
         and (line[0].isupper() or line[0].isdigit())
         and not line.endswith((".", ",", ";"))
-        and not _SENTENCE.search(line)
+        and "$" not in line
+        # A contents line ends in its page number.
+        and not re.search(r"[^\W\d]\W*\s[0-9]{1,3}$", line)
+        and not _SENTENCE.search(line.lower())
+        and not _SENTENCE_START.match(line.capitalize())
     )
+
+
+# A page's own marker from the PDF reader, which is no line of the page.
+_PAGE_MARKER = re.compile(r"\[Page [0-9]+\]")
 
 
 def _titles(top: str) -> list[str]:
@@ -197,7 +214,10 @@ def _titles(top: str) -> list[str]:
     Never a piece of a sentence wrapped over lines: the line before a title
     is blank, a title itself, or ends its sentence, and the line after does
     not carry on in lower case."""
-    lines = [line.strip() for line in top.splitlines()]
+    lines = [
+        "" if _PAGE_MARKER.fullmatch(line.strip()) else line.strip()
+        for line in top.splitlines()
+    ]
 
     def starts_fresh(at: int) -> bool:
         before = lines[at - 1] if at else ""

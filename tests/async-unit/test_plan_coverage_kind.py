@@ -211,6 +211,52 @@ class TestAnEmployersDocumentThatMentionsAnotherKind:
     def test_a_sentence_wrapped_over_lines_is_never_a_title(self, lines):
         assert coverage_kind(page(*lines)) == CoverageKind()
 
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            (
+                "Crumpler Cooperative",
+                "2026 Employee Benefits Guide",
+                "Medical Plan Monthly Contributions",
+                "Employee Only Coverage $120",
+                "Family Coverage $340",
+                "Other Coverage Options",
+                "For information about the Health Insurance Marketplace, visit HealthCare.gov.",
+            ),
+            (
+                "Crumpler Cooperative",
+                "2026 Summary of Benefits",
+                "IMPORTANT NOTICE",
+                "IF YOU ENROLL IN A MEDICARE ADVANTAGE PLAN",
+                "THIS COVERAGE PAYS SECOND.",
+            ),
+            (
+                "Crumpler Cooperative",
+                "Summary of Benefits and Coverage",
+                "Group number 12345",
+                "COORDINATION WITH FEHB COVERAGE",
+                "Benefits are coordinated with other coverage.",
+            ),
+            (
+                "Crumpler Cooperative",
+                "2026 Employee Benefits Handbook",
+                "Contents",
+                "Medical Benefits 3",
+                "Prescription Drug List 7",
+                "Dental Benefits 8",
+            ),
+            (
+                "Crumpler Cooperative",
+                "Welcome",
+                "Contents",
+                "Medical Benefits 3",
+                "Prescription Drug List 7",
+            ),
+        ],
+    )
+    def test_tables_capitals_and_contents_are_never_titles(self, lines):
+        assert coverage_kind(page(*lines)) == CoverageKind()
+
 
 class TestCommonTitleForms:
     @pytest.mark.parametrize(
@@ -287,6 +333,38 @@ class TestCommonTitleForms:
         ],
     )
     def test_more_forms_are_read(self, lines, kind):
+        assert coverage_kind(page(*lines)) == kind
+
+    @pytest.mark.parametrize(
+        "lines, kind",
+        [
+            (
+                ("[Page 1]", "2026 Formulary", "Crumpler Health Mutual"),
+                CoverageKind(document_type="formulary"),
+            ),
+            (
+                (
+                    "[Page 1]",
+                    "Federal Employees Health Benefits Program",
+                    "2026 Plan Brochure",
+                ),
+                CoverageKind(plan_category="federal_employee"),
+            ),
+            (
+                (
+                    "[Page 1]",
+                    "Crumpler Medicare Advantage (HMO)",
+                    "2026 Evidence of Coverage",
+                ),
+                CoverageKind(plan_category="medicare_advantage"),
+            ),
+            (
+                ("2026 FORMULARY", "CRUMPLER HEALTH MUTUAL"),
+                CoverageKind(document_type="formulary"),
+            ),
+        ],
+    )
+    def test_a_pdfs_page_marker_and_capitals_do_not_hide_a_title(self, lines, kind):
         assert coverage_kind(page(*lines)) == kind
 
 
