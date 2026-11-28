@@ -5,7 +5,8 @@ the storage, and the save passes when any one takes it. The pods' own disks
 empty on restart, so a file only they hold is as good as lost. The upload
 still goes through; staff are told: an error line, a day's count for the
 staff summary, and a reliability event with the row's id and nothing else.
-A store that cannot answer is counted apart, never as missing. The nightly
+A store that cannot answer is counted apart, with an event of its own
+kind, never as missing. The nightly
 file check (shared_file_check) also looks for the plan files of recent
 appeals, and counts them.
 """
@@ -140,7 +141,27 @@ class ABucketThatCannotSayTest(_AppealTest):
             self.assertEqual(self.upload(), 1)
         self.assertEqual(_count(Day.BUCKET_UNKNOWN_APPEAL_PLAN), 1)
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 0)
-        event.assert_not_called()
+        (row,) = PlanDocuments.objects.all()
+        event.assert_called_once_with(
+            "appeal_plan_file_bucket_copy_unknown", plan_document_id=row.pk
+        )
+
+    def test_a_store_that_is_down_for_the_save_and_the_check_is_said(self):
+        from fighthealthinsurance import storage_health
+
+        def cannot_say(backend, name):
+            raise OSError("down")
+
+        with patch.object(
+            self.bucket, "save", side_effect=OSError("down")
+        ), patch.object(storage_health, "_has_copy", cannot_say), patch(EVENT) as event:
+            self.assertEqual(self.upload(), 1)
+        (row,) = PlanDocuments.objects.all()
+        self.assertTrue(self.on_a_disk(row))
+        event.assert_called_once_with(
+            "appeal_plan_file_bucket_copy_unknown", plan_document_id=row.pk
+        )
+        self.assertNotIn(row.plan_document_enc.name, str(event.call_args))
 
     def test_a_bucket_that_stalls_holds_the_upload_no_longer_than_its_bound(self):
         import threading
@@ -163,7 +184,9 @@ class ABucketThatCannotSayTest(_AppealTest):
             took = time.monotonic() - started
         self.assertLess(took, 5)
         self.assertEqual(_count(Day.BUCKET_UNKNOWN_APPEAL_PLAN), 1)
-        event.assert_not_called()
+        self.assertEqual(
+            event.call_args.args, ("appeal_plan_file_bucket_copy_unknown",)
+        )
 
     def test_a_check_that_breaks_never_fails_the_upload(self):
         with patch(
