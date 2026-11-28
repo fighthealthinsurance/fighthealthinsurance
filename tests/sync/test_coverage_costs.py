@@ -262,7 +262,7 @@ class CoverageCostsFiguresTest(TestCase):
             {
                 "job-premiums": "Average yearly premium, 2026: $9,804 for one person and $28,303 for a family. Each rose 5% from 2025. (Survey, KFF, October 22, 2026)",
                 "job-worker-share": "What workers paid, 2026: $1,672 for one person and $7,471 for a family. The family share rose 9% from 2025. (Survey, KFF, October 22, 2026)",
-                "job-deductible": "Average deductible, 2026: $1,955 for one person, among workers whose plan has one. 88% of workers with single coverage have a deductible, and 38% have one of $2,000 or more. (Survey, KFF, October 22, 2026)",
+                "job-deductible": "Average deductible, 2026: $1,955 for one person, among workers whose plan has one. 88% of workers with single coverage have a deductible. 38% of all covered workers have one of $2,000 or more. (Survey, KFF, October 22, 2026)",
                 "job-2027": "Expected for 2027: employers expect their health benefit cost per employee to rise 8.2% on average, even after changes such as higher deductibles. (Projected, Marsh, September 2, 2026)",
             },
         )
