@@ -334,6 +334,25 @@ class ARowThatIsNotAPlanLosesItTest(TestCase):
             (PolicyDocument.PROCESSING_NOT_A_PLAN, ("", "")),
         )
 
+    def test_the_kinds_check_counts_what_it_would_drop_and_changes_nothing(self):
+        marked = self.not_a_plan(PolicyDocument.PROCESSING_PERSONAL)
+        appeal_copy("Mahoney Mutual", text="A recipe for soup. " * 40)
+        out = self.run_command("check_shared_document_kinds")
+        marked.refresh_from_db()
+        self.assertEqual(
+            (
+                "2 shared file(s) that are not plans would lose an insurer" in out,
+                insurer(marked),
+            ),
+            (True, ("Mahoney Mutual", APPEAL)),
+        )
+
+    def test_the_kinds_check_says_how_many_it_dropped(self):
+        self.not_a_plan(PolicyDocument.PROCESSING_PERSONAL)
+        appeal_copy("Mahoney Mutual", text="A recipe for soup. " * 40)
+        out = self.run_command("check_shared_document_kinds", "--apply")
+        self.assertIn("2 lost an insurer copied from their appeal", out)
+
     def test_an_insurer_the_person_gave_stays_on_a_row_that_is_not_a_plan(self):
         doc = appeal_copy(
             "Mahoney Mutual",

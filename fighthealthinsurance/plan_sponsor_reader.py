@@ -566,8 +566,8 @@ def _name_its_line_shortens(
     write out "Crumpler Health Mutual" where the line says "Crumpler
     Health"): the name, when the stored text gives it whole elsewhere; or
     the part the line gives, in the line's words, when that is an insurer
-    in the catalog, or is the name less only words any insurer's name may
-    end in (_ENDS_A_NAME); else ""."""
+    in the catalog; else "". With no catalog to vouch for it, a shorter
+    name is never taken: an empty insurer is better than a wrong one."""
     words = _letters(name).split()
     for size in range(len(words) - 1, 0, -1):
         for at in range(len(words) - size + 1):
@@ -591,14 +591,7 @@ def _name_its_line_shortens(
                     continue
                 if _words(name) in _words(squashed_text):
                     return name
-                # With no catalog to vouch for it, the line itself must say
-                # it is the insurer ("administered by Crumpler Health").
-                only_an_ending_left_off = (
-                    at == 0
-                    and all(word in _ENDS_A_NAME for word in words[size:])
-                    and _SAYS_INSURER.search(line[: found.start()]) is not None
-                )
-                if known or only_an_ending_left_off:
+                if known:
                     return organization_name(written) or ""
     return ""
 
@@ -609,20 +602,10 @@ def _only_common_words(name: str) -> bool:
     return all(word in _COMMON_WORDS for word in _letters(name).split())
 
 
-#: Words right before a name that say it is the plan's insurer.
-_SAYS_INSURER = re.compile(
-    r"(?:\b(?:insured|underwritten|administered|issued|provided|paid|offered"
-    r"|processed)\s+by|\b(?:insurer|carrier|administrator|issuer)\s*(?:is|:))"
-    r"\s*(?:the\s+)?$",
-    re.IGNORECASE,
-)
-#: Words a model adds to the end of an insurer's name that say nothing
-#: more about which insurer it is.
-_ENDS_A_NAME = frozenset(
+#: Words any plan document uses, which alone are no insurer's name.
+_COMMON_WORDS = frozenset(
     "health healthcare insurance assurance company companies corporation corp "
-    "inc incorporated llc plan plans services group life benefits".split()
-)
-_COMMON_WORDS = _ENDS_A_NAME | frozenset(
+    "inc incorporated llc plan plans services group life benefits "
     "the a an of and for your our my this medical dental vision care coverage "
     "insurer insurers administrator claims member members benefit network "
     "networks provider providers policy program option options".split()

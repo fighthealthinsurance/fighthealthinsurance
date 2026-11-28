@@ -84,6 +84,17 @@ class Command(BaseCommand):
             f"{damaged} shared file(s) read as ready have damaged or garbled "
             "text: left for reread_shared_documents"
         )
+        # Rows already marked, and those this run would mark. Neither is a
+        # plan, so the denial's insurer is not its plan's.
+        would_mark = [pk for listed in found.values() for pk, _ in listed]
+        unchecked = PolicyDocument.objects.filter(
+            pk__in=would_mark, insurer_name_source=PolicyDocument.INSURER_FROM_APPEAL
+        ).count()
+        self.stdout.write(
+            f"{not_plans_with_appeal_insurer().count() + unchecked} shared file(s) "
+            "that are not plans would lose an insurer copied from their appeal, "
+            "never checked"
+        )
         if not options["apply"]:
             return
         for kind, listed in found.items():
@@ -102,5 +113,5 @@ class Command(BaseCommand):
                     staff_says_plan=False,
                 ).update(**changes)
             self.stdout.write(f"{updated} marked {_STATUS_FOR[kind]}")
-        # Neither is a plan, so the denial's insurer is not its plan's.
-        not_plans_with_appeal_insurer().update(**NO_INSURER)
+        dropped = not_plans_with_appeal_insurer().update(**NO_INSURER)
+        self.stdout.write(f"{dropped} lost an insurer copied from their appeal")

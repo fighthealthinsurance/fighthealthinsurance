@@ -400,34 +400,22 @@ class TestANameItsLineShortens:
     def test_a_name_the_text_never_gives_whole_and_no_catalog_part_is_dropped(self):
         assert self.named(self.page()) == ""
 
-    def test_a_name_longer_only_by_a_common_ending_is_taken_as_its_line_has_it(self):
-        # No catalog insurer in the text, and it never gives the longer name.
+    def test_a_name_longer_only_by_a_common_ending_is_dropped_without_the_catalog(self):
+        # No catalog insurer in the text, and it never gives the longer name:
+        # an empty insurer is better than a wrong one.
         data = {
             "sponsor": None,
             "insurer": "Crumpler Health Insurance Company",
             "insurer_evidence": SHORT_LINE,
         }
         found = checked_facts(json.dumps(data), clean(self.page()))
-        assert found.insurer_name == "Crumpler Health"
+        assert found.insurer_name == ""
 
-    @pytest.mark.parametrize(
-        "word", ["Premium", "Deductible", "Employee", "Prescription"]
-    )
-    def test_a_heading_word_less_an_ending_is_never_an_insurer(self, word):
-        line = f"{word}: see the plan details below."
+    def test_words_that_name_an_employer_never_vouch_for_a_shorter_name(self):
+        line = "Medical plans offered by Crumpler Cooperative."
         data = {
             "sponsor": None,
-            "insurer": f"{word} Insurance Company",
-            "insurer_evidence": line,
-        }
-        text = f"{line}\n" + "What the plan pays. " * 20
-        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
-
-    def test_the_shorter_name_needs_its_line_to_say_it_is_the_insurer(self):
-        line = "Crumpler Health welcomes you."
-        data = {
-            "sponsor": None,
-            "insurer": "Crumpler Health Insurance Company",
+            "insurer": "Crumpler Cooperative Insurance Company",
             "insurer_evidence": line,
         }
         text = f"{line}\n" + "What the plan pays. " * 20
