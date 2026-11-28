@@ -1071,6 +1071,7 @@ class TestOpenEnrollmentQuestions(TestCase):
         ("cms-count", "What does CMS's count include?"),
         ("kff-count", "How does CMS's count compare with KFF's?"),
         ("leaving-the-marketplace", "Does leaving the marketplace mean going uninsured?"),
+        ("job-coverage-access", "How many workers can get a plan through their job?"),
         ("enroll-and-denials", "Do Denial Watch's denial rates cover the same plans?"),
     ]
 

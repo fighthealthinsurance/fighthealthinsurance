@@ -83,3 +83,44 @@ class DenialWatchTest(TestCase):
         self.assertIn("the chart and table still show 2024", self.html)
         # The report's in-network received count equals its all-claims count, so we don't use it.
         self.assertNotIn("2,624,954", self.html)
+
+
+class NewFiguresTest(TestCase):
+    """Five figures added in November 2026, each with its label, source and date."""
+
+    def test_job_plan_deductible_is_on_the_costs_page(self):
+        html = _page("coverage-costs")
+        self.assertIn("$1,955 for one person, among workers whose plan has one.", html)
+
+    def test_self_funded_share_and_the_denial_survey_are_on_denial_watch(self):
+        html = _page("denial-watch")
+        start = html.index('id="job-plan-numbers"')
+        items = html[start : html.index("</ul>", start)]
+        self.assertIn("71% of workers with job-based coverage are in a self-funded plan in 2026", items)
+        self.assertIn("(Survey, KFF, October 22, 2026)", items)
+        self.assertIn("21% of working-age adults with private insurance", items)
+        self.assertIn("(Survey, Commonwealth Fund, June 4, 2026)", items)
+
+    def test_medicare_advantage_appeals_say_their_year(self):
+        html = _page("denial-watch")
+        start = html.index('id="pa-appeals"')
+        note = html[start : html.index("</p>", start)]
+        self.assertIn("In Medicare Advantage in 2024,", note)
+        self.assertIn("11.5% of those denials were appealed, and 80.7% of the appeals were overturned", note)
+        self.assertIn("The plan rates below are for 2025.", note)
+
+    def test_job_coverage_access_is_on_the_open_enrollment_page(self):
+        html = _page("open-enrollment")
+        self.assertIn("71% of private industry workers had access to a medical plan through their job", html)
+        self.assertIn("(Official, U.S. Bureau of Labor Statistics, September 25, 2026)", html)
+
+    def test_each_new_figure_has_its_source_in_sources_and_method(self):
+        for name, link in (
+            ("denial-watch", "commonwealthfund.org/publications/surveys/2026/jun/"),
+            ("denial-watch", "medicare-advantage-insurers-made-nearly-53-million"),
+            ("denial-watch", "kff.org/health-costs/2026-employer-health-benefits-survey/"),
+            ("open-enrollment", "bls.gov/news.release/ebs2.nr0.htm"),
+        ):
+            html = _page(name)
+            sources = html[html.index('id="sources"') :]
+            self.assertIn(link, sources, name)
