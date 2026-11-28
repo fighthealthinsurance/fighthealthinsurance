@@ -21,7 +21,9 @@ text is looked at, and no row is changed. Each file is counted as one of:
 After the shared files, the plan files of appeals from the last
 APPEAL_FILE_DAYS days (PlanDocuments, by the appeal's date, newest first)
 are looked for the same way, inside the same bounds, and counted apart:
-whole, cut short, missing, unknown or not checked. They record no upload
+whole, cut short, missing, unknown or not checked. The first of these
+looks that stalls ends them, the rest counted not checked, so they never
+hold more than one of a store's two slots for looks. They record no upload
 size, so none is counted as the wrong size.
 
 The counts are kept for the day in SharedPlanDocumentsDay, for staff, and
@@ -93,7 +95,11 @@ def _appeal_files_to_check():
 
 
 def _verdict(
-    backends: list, name: str, stored_size: Optional[int], seconds: float
+    backends: list,
+    name: str,
+    stored_size: Optional[int],
+    seconds: float,
+    stalled: Optional[list] = None,
 ) -> str:
     from fighthealthinsurance.ml.ml_document_extraction import (
         encrypted_shape_is_whole,
@@ -112,6 +118,9 @@ def _verdict(
         except Exception as e:
             logger.warning(f"File check could not read a copy: {type(e).__name__}")
             unsure = True
+            if stalled is not None and isinstance(e, TimeoutError):
+                # No answer in time, or no slot free for the look.
+                stalled.append(backend)
             continue
         if found is None:
             continue
@@ -166,7 +175,16 @@ def check_shared_files() -> dict[str, int]:
             counts[Day.FILE_CHECK_APPEAL_UNKNOWN] += 1
             continue
         seconds = min(SECONDS_PER_FILE, left)
-        counts[_APPEAL_COUNT[_verdict(backends, name, None, seconds)]] += 1
+        stalled: list = []
+        verdict = _verdict(backends, name, None, seconds, stalled=stalled)
+        counts[_APPEAL_COUNT[verdict]] += 1
+        if stalled:
+            # A look that stalls keeps its slot (storage_health._probe), and
+            # the shared copies' own checks need the other: stop here.
+            counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED] = (
+                _appeal_files_to_check().exclude(pk__in=appeal_checked).count()
+            )
+            break
     if not backends:
         logger.error("File check: no object store is in the write path")
     for said, names, prefix in (

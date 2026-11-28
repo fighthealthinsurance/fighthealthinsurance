@@ -100,17 +100,21 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
         with patch.object(self.bucket, "save", side_effect=OSError("down")), patch(
             EVENT
         ) as event, patch(
-            "fighthealthinsurance.shared_plan_documents.logger.error"
-        ) as error:
+            "fighthealthinsurance.shared_plan_documents.logger.warning"
+        ) as warning:
             self.assertEqual(self.upload(), 1)
         (row,) = PlanDocuments.objects.all()
         self.assertTrue(self.on_a_disk(row))
         self.assertFalse(self.bucket.exists(row.plan_document_enc.name))
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 1)
         event.assert_called_once_with(
-            "appeal_plan_file_no_bucket_copy", plan_document_id=row.pk
+            "appeal_plan_file_no_bucket_copy", plan_document_id=row.pk, files=1
         )
-        error.assert_called_once()
+        # A warning, not an error: the event is the one alert.
+        said = [str(call.args[0]) for call in warning.call_args_list]
+        self.assertIn(
+            f"1 appeal plan file(s) have no bucket copy, the first {row.pk}", said
+        )
 
     def test_what_staff_are_told_names_no_file(self):
         # Every log line of the call and the event as it would be sent.
@@ -146,12 +150,14 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
                 sink = None
                 (row,) = PlanDocuments.objects.all()
                 # Error lines may reach the client as events of their own.
-                (event,) = [e for e in events if "reliability" in e["contexts"]]
+                # One loss, one alert: no line of the call is an event too.
+                (event,) = events
                 self.assertEqual(
-                    event["contexts"]["reliability"], {"plan_document_id": row.pk}
+                    event["contexts"]["reliability"],
+                    {"plan_document_id": row.pk, "files": 1},
                 )
                 said = "\n".join(lines) + repr(events)
-                self.assertIn(f"file {row.pk} ", said)
+                self.assertIn(f"the first {row.pk}", said)
                 for private in (
                     "plan0",
                     ".txt",
@@ -161,10 +167,21 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
                 ):
                     self.assertNotIn(private, said)
 
+    def test_an_upload_of_many_files_is_one_event_with_the_first_id(self):
+        with patch.object(self.bucket, "save", side_effect=OSError("down")), patch(
+            EVENT
+        ) as event:
+            self.assertEqual(self.upload(*(b"%d " % n * 50 for n in range(10))), 10)
+        first = PlanDocuments.objects.order_by("pk").first()
+        self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 10)
+        event.assert_called_once_with(
+            "appeal_plan_file_no_bucket_copy", plan_document_id=first.pk, files=10
+        )
+
     def test_each_file_the_bucket_lacks_is_counted(self):
         with patch.object(self.bucket, "save", side_effect=OSError("down")), patch(
             EVENT
-        ), patch("fighthealthinsurance.shared_plan_documents.logger.error"):
+        ), patch("fighthealthinsurance.shared_plan_documents.logger.warning"):
             self.assertEqual(self.upload(b"one " * 50, b"two " * 50), 2)
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 2)
 
@@ -191,7 +208,7 @@ class ABucketThatCannotSayTest(_AppealTest):
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 0)
         (row,) = PlanDocuments.objects.all()
         event.assert_called_once_with(
-            "appeal_plan_file_bucket_copy_unknown", plan_document_id=row.pk
+            "appeal_plan_file_bucket_copy_unknown", plan_document_id=row.pk, files=1
         )
 
     def test_a_store_that_is_down_for_the_save_and_the_check_is_said(self):
@@ -205,9 +222,48 @@ class ABucketThatCannotSayTest(_AppealTest):
         (row,) = PlanDocuments.objects.all()
         self.assertTrue(self.on_a_disk(row))
         event.assert_called_once_with(
-            "appeal_plan_file_bucket_copy_unknown", plan_document_id=row.pk
+            "appeal_plan_file_bucket_copy_unknown", plan_document_id=row.pk, files=1
         )
         self.assertNotIn(row.plan_document_enc.name, str(event.call_args))
+
+    def test_once_it_cannot_say_the_rest_of_the_upload_is_not_asked_about(self):
+        asked = []
+
+        def cannot_say(backend, name):
+            asked.append(name)
+            raise OSError("down")
+
+        with patch.object(storage_health, "_has_copy", cannot_say), patch(
+            EVENT
+        ) as event:
+            self.assertEqual(self.upload(*(b"%d " % n * 50 for n in range(10))), 10)
+        first = PlanDocuments.objects.order_by("pk").first()
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(_count(Day.BUCKET_UNKNOWN_APPEAL_PLAN), 10)
+        self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 0)
+        event.assert_called_once_with(
+            "appeal_plan_file_bucket_copy_unknown",
+            plan_document_id=first.pk,
+            files=10,
+        )
+
+    def test_a_whole_upload_shares_one_time_budget(self):
+        # Each look answers just inside the budget; ten must not take ten.
+        has_copy = storage_health._has_copy
+
+        def slow(backend, name):
+            time.sleep(0.15)
+            return has_copy(backend, name)
+
+        with patch.object(storage_health, "EXISTS_TIMEOUT_S", 0.2), patch.object(
+            storage_health, "_has_copy", slow
+        ), patch(EVENT):
+            self.upload()
+            started = time.monotonic()
+            self.assertEqual(self.upload(*(b"%d " % n * 50 for n in range(10))), 10)
+            took = time.monotonic() - started
+        self.assertLess(took, 1.0)
+        self.assertGreater(_count(Day.BUCKET_UNKNOWN_APPEAL_PLAN), 7)
 
     def test_a_bucket_that_stalls_holds_the_upload_no_longer_than_its_bound(self):
         release = threading.Event()
@@ -309,7 +365,7 @@ class WithNoObjectStoreTest(_AppealTest):
     @override_settings(**OBJECT_STORE_SET)
     def test_one_that_is_set_up_but_not_running_is_said(self):
         with patch(EVENT) as event, patch(
-            "fighthealthinsurance.shared_plan_documents.logger.error"
+            "fighthealthinsurance.shared_plan_documents.logger.warning"
         ):
             self.assertEqual(self.upload(), 1)
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 1)
@@ -337,7 +393,7 @@ class TheCheckWaitsForTheUploadsCommitTest(_AppealTest):
         with patch.object(self.bucket, "save", side_effect=OSError("down")), patch(
             EVENT
         ) as event, patch.object(Day.objects, "get_or_create", broken), patch(
-            "fighthealthinsurance.shared_plan_documents.logger.error"
+            "fighthealthinsurance.shared_plan_documents.logger.warning"
         ):
             self.intake()
         # The count ran, outside the upload's transaction, and failed alone.
@@ -350,13 +406,28 @@ class TheCheckWaitsForTheUploadsCommitTest(_AppealTest):
     def test_nothing_is_checked_before_the_commit(self):
         states = []
 
-        def state(name, storage=None):
+        def state(name, storage=None, seconds=None):
             states.append(connection.in_atomic_block)
             return storage_health.COPY_HELD
 
         with patch.object(storage_health, "bucket_copy_state", state):
             self.intake()
         self.assertEqual(states, [False])
+
+    def test_a_check_that_raises_stays_out_of_the_step_and_other_hooks_run(self):
+        from django.db import transaction
+
+        ran = []
+        with patch(
+            "fighthealthinsurance.shared_plan_documents.note_appeal_plan_file_copies",
+            side_effect=RuntimeError("broken"),
+        ) as check, patch("django.db.backends.base.base.logger.error"):
+            with transaction.atomic():
+                self.intake()
+                transaction.on_commit(lambda: ran.append(True))
+        check.assert_called_once()
+        self.assertEqual(ran, [True])
+        self.assertEqual(PlanDocuments.objects.filter(denial=self.denial).count(), 1)
 
     def test_an_upload_that_rolls_back_says_nothing(self):
         from django.db import transaction
@@ -384,7 +455,7 @@ class TheNightlyCheckCountsAppealPlanFilesTest(_AppealTest):
     def test_a_file_the_bucket_lacks_is_missing(self):
         with patch.object(self.bucket, "save", side_effect=OSError("down")), patch(
             EVENT
-        ), patch("fighthealthinsurance.shared_plan_documents.logger.error"):
+        ), patch("fighthealthinsurance.shared_plan_documents.logger.warning"):
             self.upload()
         self.assertEqual(self.counts()[Day.FILE_CHECK_APPEAL_MISSING], 1)
 
@@ -404,6 +475,42 @@ class TheNightlyCheckCountsAppealPlanFilesTest(_AppealTest):
         self.upload()
         with patch.object(self.bucket, "exists", side_effect=OSError("down")):
             self.assertEqual(self.counts()[Day.FILE_CHECK_APPEAL_UNKNOWN], 1)
+
+    def test_a_look_that_stalls_ends_the_appeal_looks_and_holds_one_slot(self):
+        self.upload(b"one " * 50, b"two " * 50, b"three " * 50)
+        (shared,) = save_shared_documents(
+            [SimpleUploadedFile("plan.txt", PLAN_TEXT.encode())],
+            source=PolicyDocument.SOURCE_SHARED,
+            details={},
+            hashed_email=Denial.get_hashed_email(EMAIL),
+        )
+        release = threading.Event()
+        self.addCleanup(release.set)
+        looked = []
+        length_and_tail = storage_health.stored_length_and_tail
+
+        def stall_on_appeal_files(backend, name):
+            if name == shared.document_enc.name:
+                return length_and_tail(backend, name)
+            looked.append(name)
+            release.wait(30)
+
+        with patch.object(shared_file_check, "SECONDS_PER_FILE", 0.2), patch.object(
+            storage_health, "stored_length_and_tail", stall_on_appeal_files
+        ):
+            counts = self.counts()
+            # The stalled look still holds its slot; a shared copy's check
+            # has the other.
+            self.assertTrue(storage_health.has_bucket_copy(shared.document_enc.name))
+        self.assertEqual(len(looked), 1)
+        self.assertEqual(
+            (
+                counts[Day.FILE_CHECK_NO_SIZE] + counts[Day.FILE_CHECK_WHOLE],
+                counts[Day.FILE_CHECK_APPEAL_UNKNOWN],
+                counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED],
+            ),
+            (1, 1, 2),
+        )
 
     def test_an_older_appeals_files_are_left_out(self):
         self.upload()

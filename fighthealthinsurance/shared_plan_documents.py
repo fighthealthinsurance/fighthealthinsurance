@@ -376,38 +376,60 @@ def _require_bucket_copy(doc: PolicyDocument) -> None:
         raise NoBucketCopy()
 
 
-def note_appeal_plan_file_copy(plan_document_id: Any, name: str) -> None:
-    """Say so when an appeal's plan file was saved and the object store does
-    not hold it: the other backends' copies are on pod disks. The upload is
-    kept either way. A store that could not answer is counted and said
-    apart, never as missing. Ids and counts only. Never raises."""
+def note_appeal_plan_file_copies(files: Sequence[tuple[Any, str]]) -> None:
+    """Say so when an upload's appeal plan files (row id, stored name) were
+    saved and the object store does not hold them: the other backends'
+    copies are on pod disks. The upload is kept either way. A store that
+    could not answer is counted and said apart, never as missing. The
+    whole upload gets one EXISTS_TIMEOUT_S; once it is spent, or the store
+    cannot say for one file, the rest are not asked about. One event of
+    each kind, with the first row's id and how many. Never raises."""
     try:
         from fighthealthinsurance import storage_health
         from fighthealthinsurance.reliability_events import capture_reliability_event
 
-        state = storage_health.bucket_copy_state(name)
-        if state == storage_health.COPY_HELD:
-            return
-        if state == storage_health.COPY_UNKNOWN:
+        deadline = time.monotonic() + storage_health.EXISTS_TIMEOUT_S
+        missing: list[Any] = []
+        unknown: list[Any] = []
+        for plan_document_id, name in files:
+            left = deadline - time.monotonic()
+            if unknown or left <= 0:
+                unknown.append(plan_document_id)
+                continue
+            state = storage_health.bucket_copy_state(name, seconds=left)
+            if state == storage_health.NO_OBJECT_STORE:
+                if not _object_store_configured():
+                    # A setup with no object store at all: nothing to hold it.
+                    return
+                missing.append(plan_document_id)
+            elif state == storage_health.COPY_MISSING:
+                missing.append(plan_document_id)
+            elif state == storage_health.COPY_UNKNOWN:
+                unknown.append(plan_document_id)
+        # Warnings: the event is the one alert for each.
+        if missing:
             logger.warning(
-                f"Could not tell whether appeal plan file {plan_document_id} "
-                "has a bucket copy"
+                f"{len(missing)} appeal plan file(s) have no bucket copy, "
+                f"the first {missing[0]}"
             )
-            note_count(SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN, 1)
+            note_count(SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN, len(missing))
+            capture_reliability_event(
+                "appeal_plan_file_no_bucket_copy",
+                plan_document_id=missing[0],
+                files=len(missing),
+            )
+        if unknown:
             # A store that is down fails the save and this check alike.
+            logger.warning(
+                f"Could not tell whether {len(unknown)} appeal plan file(s) "
+                f"have a bucket copy, the first {unknown[0]}"
+            )
+            note_count(SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN, len(unknown))
             capture_reliability_event(
                 "appeal_plan_file_bucket_copy_unknown",
-                plan_document_id=plan_document_id,
+                plan_document_id=unknown[0],
+                files=len(unknown),
             )
-            return
-        if state == storage_health.NO_OBJECT_STORE and not _object_store_configured():
-            # A setup with no object store at all: nothing to hold it.
-            return
-        logger.error(f"Appeal plan file {plan_document_id} has no bucket copy")
-        note_count(SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN, 1)
-        capture_reliability_event(
-            "appeal_plan_file_no_bucket_copy", plan_document_id=plan_document_id
-        )
     except Exception as e:
         logger.warning(
             f"Could not check an appeal plan file's bucket copy: {type(e).__name__}"

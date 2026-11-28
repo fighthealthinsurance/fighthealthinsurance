@@ -357,11 +357,16 @@ def _copy_state_probe(backend: Storage, seconds: float, name: str) -> Optional[b
     return bool(outcome["value"])
 
 
-def bucket_copy_state(name: str, storage: Optional[CombinedStorage] = None) -> str:
+def bucket_copy_state(
+    name: str,
+    storage: Optional[CombinedStorage] = None,
+    seconds: Optional[float] = None,
+) -> str:
     """Whether an object store holds ``name``, telling "no" (COPY_MISSING)
     from "could not tell" (COPY_UNKNOWN). The stores are picked by type
     alone (not a filesystem, as placement has it), with no look at any
-    disk, and together get EXISTS_TIMEOUT_S. Never raises."""
+    disk, and together get ``seconds`` (EXISTS_TIMEOUT_S unless given).
+    Never raises."""
     try:
         storage = storage or stored_file_storage()
         backends = [
@@ -371,7 +376,7 @@ def bucket_copy_state(name: str, storage: Optional[CombinedStorage] = None) -> s
         ]
         if not backends:
             return NO_OBJECT_STORE
-        deadline = time.monotonic() + EXISTS_TIMEOUT_S
+        deadline = time.monotonic() + (EXISTS_TIMEOUT_S if seconds is None else seconds)
         unsure = False
         for backend in backends:
             left = deadline - time.monotonic()

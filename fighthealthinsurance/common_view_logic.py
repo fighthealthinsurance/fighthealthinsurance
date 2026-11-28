@@ -1,6 +1,5 @@
 import asyncio
 import datetime
-import functools
 import html
 import inspect
 import json
@@ -5564,11 +5563,12 @@ class DenialCreatorHelper:
         deleted, since the row it was written for never was."""
         from fighthealthinsurance.shared_plan_documents import (
             file_fingerprint,
-            note_appeal_plan_file_copy,
+            note_appeal_plan_file_copies,
         )
 
         held = cls._held_plan_document_fingerprints(denial)
         added = skipped = 0
+        stored: list[tuple[typing.Any, str]] = []
         for upload in files:
             if not upload:
                 continue
@@ -5595,14 +5595,15 @@ class DenialCreatorHelper:
                     )
                 continue
             added += 1
-            # Kept either way; staff hear of a file the bucket lacks. After
-            # the commit: its check and count are never in this transaction.
-            transaction.on_commit(
-                functools.partial(
-                    note_appeal_plan_file_copy, row.pk, row.plan_document_enc.name
-                ),
-                robust=True,
-            )
+            stored.append((row.pk, row.plan_document_enc.name))
+        if stored:
+            # Kept either way; staff hear of files the bucket lacks. After
+            # the commit: the check and its count are never in this
+            # transaction. A plain function: a robust hook is named in logs.
+            def note_bucket_copies() -> None:
+                note_appeal_plan_file_copies(stored)
+
+            transaction.on_commit(note_bucket_copies, robust=True)
         if skipped:
             logger.info(
                 f"Denial {denial.denial_id}: kept {added} plan document(s), "
