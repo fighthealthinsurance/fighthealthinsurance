@@ -155,7 +155,12 @@ def _probe(backend: Storage, seconds: float, fn: Callable[[], T]) -> Tuple[T, in
             finished.set()
 
     start = time.monotonic()
-    threading.Thread(target=run, name="storage-health-probe", daemon=True).start()
+    try:
+        threading.Thread(target=run, name="storage-health-probe", daemon=True).start()
+    except BaseException:
+        # No thread ran, so nothing else would give the slot back.
+        slots.release()
+        raise
     if not finished.wait(seconds):
         raise TimeoutError(f"no answer within {seconds:g}s")
     ms = int((time.monotonic() - start) * 1000)
