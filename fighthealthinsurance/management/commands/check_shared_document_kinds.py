@@ -19,7 +19,8 @@ quoted for their company, and are marked personal, their encrypted file
 kept; a file with no plan words is marked
 not a plan, its text kept. Neither is counted as a plan. Rows staff said
 are plans are left alone, and so is a row read again between the count and
-the change.
+the change. A row marked either way loses an insurer copied from its
+appeal and never checked: that one is the denial's.
 """
 
 from typing import Any
@@ -31,6 +32,10 @@ from fighthealthinsurance.management.commands.reread_shared_documents import (
 )
 from fighthealthinsurance.models import PolicyDocument
 from fighthealthinsurance.plan_document_kind import BY_DETAILS, OTHER, PERSONAL, judge
+from fighthealthinsurance.plan_documents_processing import (
+    NO_INSURER,
+    not_plans_with_appeal_insurer,
+)
 
 _STATUS_FOR = {
     PERSONAL: PolicyDocument.PROCESSING_PERSONAL,
@@ -97,3 +102,5 @@ class Command(BaseCommand):
                     staff_says_plan=False,
                 ).update(**changes)
             self.stdout.write(f"{updated} marked {_STATUS_FOR[kind]}")
+        # Neither is a plan, so the denial's insurer is not its plan's.
+        not_plans_with_appeal_insurer().update(**NO_INSURER)

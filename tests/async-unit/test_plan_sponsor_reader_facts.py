@@ -64,7 +64,7 @@ class TestTheInsurer:
 
     def test_an_insurer_its_line_does_not_name_in_full_is_dropped(self):
         found = facts(
-            insurer="Crumpler Health Mutual Insurance Company",
+            insurer="Crumpler Health Mutual of Ohio",
             insurer_evidence=INSURER_LINE,
         )
         assert found.insurer_name == ""
@@ -78,7 +78,9 @@ class TestTheInsurer:
 
     def test_an_insurer_whose_quote_holds_an_email_is_still_taken(self):
         line = "Crumpler Health Mutual: Gold PPO  questions: rebecca@example.com"
-        found = facts(PAGE_ONE + line, insurer="Crumpler Health Mutual", insurer_evidence=line)
+        found = facts(
+            PAGE_ONE + line, insurer="Crumpler Health Mutual", insurer_evidence=line
+        )
         assert found.insurer_name == "Crumpler Health Mutual"
 
     def test_an_insurer_with_letters_its_line_does_not_have_is_dropped(self):
@@ -90,7 +92,9 @@ class TestTheInsurer:
     def test_an_accented_insurer_its_line_names_is_taken(self):
         line = "Cooperativa Médica Crumpler: Plan Oro"
         found = facts(
-            PAGE_ONE + line, insurer="Cooperativa Médica Crumpler", insurer_evidence=line
+            PAGE_ONE + line,
+            insurer="Cooperativa Médica Crumpler",
+            insurer_evidence=line,
         )
         assert found.insurer_name == "Cooperativa Médica Crumpler"
 
@@ -107,6 +111,59 @@ class TestTheInsurer:
             insurer_evidence=INSURER_LINE,
         )
         assert found.insurer_name == ""
+
+    def test_an_insurer_we_know_given_as_the_sponsor_too_is_kept(self):
+        data = {
+            "sponsor": "Crumpler Health Mutual",
+            "insurer": "Crumpler Health Mutual",
+            "insurer_evidence": INSURER_LINE,
+        }
+        found = checked_facts(
+            json.dumps(data), clean(PAGE_ONE), frozenset({"crumpler health mutual"})
+        )
+        assert found.insurer_name == "Crumpler Health Mutual"
+
+
+STATE_PLAN_LINE = (
+    "Insured by CrumplerCross CrumplerShield of Ohio, an independent licensee."
+)
+STATE_PLAN_PAGE = f"Benefit summary\n{STATE_PLAN_LINE}\n" + (
+    "What the plan pays. " * 20
+)
+CATALOG = frozenset(
+    {"crumpler cross crumpler shield of ohio", "crumplercross", "mahoney mutual"}
+)
+
+
+class TestTheFullestName:
+    def named(self, given, catalog=CATALOG):
+        data = {"sponsor": None, "insurer": given, "insurer_evidence": STATE_PLAN_LINE}
+        return checked_facts(
+            json.dumps(data), clean(STATE_PLAN_PAGE), catalog
+        ).insurer_name
+
+    def test_a_short_name_becomes_the_catalog_name_its_line_gives(self):
+        assert self.named("CrumplerCross") == "CrumplerCross CrumplerShield of Ohio"
+
+    def test_the_name_is_in_the_lines_own_words(self):
+        # The catalog spaces it another way; the line's spelling is kept.
+        assert "Crumpler Cross" not in self.named("CrumplerCross")
+
+    def test_a_name_already_full_is_unchanged(self):
+        full = "CrumplerCross CrumplerShield of Ohio"
+        assert self.named(full) == full
+
+    def test_a_name_with_no_longer_catalog_name_is_unchanged(self):
+        assert self.named("CrumplerCross", frozenset({"mahoney mutual"})) == (
+            "CrumplerCross"
+        )
+
+    def test_a_longer_catalog_name_the_line_does_not_give_is_not_used(self):
+        catalog = frozenset({"crumplercross of texas"})
+        assert self.named("CrumplerCross", catalog) == "CrumplerCross"
+
+    def test_no_words_past_the_catalog_name_are_added(self):
+        assert not self.named("CrumplerCross").endswith("licensee")
 
 
 class TestThePlanYear:
@@ -205,10 +262,141 @@ class TestThePlanYear:
         assert facts(plan_year=given, plan_year_evidence=YEAR_LINE).plan_year is None
 
 
+TITLE = "Crumpler Cooperative 2026 Medical Plan"
+TITLED = f"{TITLE}\nYour guide to what is covered.\n" + ("What the plan pays. " * 400)
+
+
+class TestAYearInAHeading:
+    """Seven shared files once quoted a short heading that held the year
+    and none of the plan-year words, and got no plan year."""
+
+    def year(self, line=TITLE, text=TITLED, given=2026):
+        return facts(text=text, plan_year=given, plan_year_evidence=line).plan_year
+
+    def test_a_heading_near_the_top_that_names_a_plan_gives_its_year(self):
+        assert self.year() == 2026
+
+    def test_the_same_line_far_into_the_document_does_not(self):
+        text = ("What the plan pays. " * 400) + f"\n{TITLE}\n"
+        assert self.year(text=text) is None
+
+    def test_a_long_line_is_not_a_heading(self):
+        line = (
+            TITLE + " and everything you need to know about how the plan works for you"
+        )
+        assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Medical Plan Guide revised 2026",
+            "Health Plan Booklet (c) 2026",
+            "2026 Formulary for the Gold Plan",
+            "2026 Prescription Drug List: Gold Plan",
+            "Medical Plan form 2026",
+            "Medical Plan, 2026 edition",
+        ],
+    )
+    def test_a_revision_print_or_drug_list_year_is_not_the_plans(self, line):
+        assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
+
+    @pytest.mark.parametrize(
+        "line", ["Medical Plan 11/12/2026", "Health Plan, November 12, 2026"]
+    )
+    def test_a_date_in_a_heading_is_not_the_plans_year(self, line):
+        assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
+
+    def test_a_heading_with_two_years_is_not_taken(self):
+        line = "Medical Plan 2025 and 2026"
+        assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
+
+    def test_a_heading_that_names_no_plan_is_not_taken(self):
+        line = "Crumpler Cooperative 2026"
+        assert self.year(line, text=f"{line}\n" + "What the plan pays. " * 50) is None
+
+
+SHORT_LINE = "Your claims are paid by Crumpler Health."
+
+
+class TestANameItsLineShortens:
+    """A model wrote an insurer's name out in two words where its line
+    held one of them, and the insurer was dropped."""
+
+    def named(self, text, catalog=frozenset()):
+        data = {
+            "sponsor": None,
+            "insurer": "Crumpler Health Mutual",
+            "insurer_evidence": SHORT_LINE,
+        }
+        return checked_facts(json.dumps(data), clean(text), catalog).insurer_name
+
+    def page(self, more=""):
+        return f"Benefit summary\n{SHORT_LINE}\n{more}\n" + "What the plan pays. " * 20
+
+    def test_the_name_is_taken_when_the_text_gives_it_whole_elsewhere(self):
+        text = self.page("Crumpler Health Mutual is the insurer.")
+        assert self.named(text) == "Crumpler Health Mutual"
+
+    def test_the_part_the_line_gives_is_taken_when_the_catalog_has_it(self):
+        assert self.named(self.page(), frozenset({"crumpler health"})) == (
+            "Crumpler Health"
+        )
+
+    def test_a_name_the_text_never_gives_whole_and_no_catalog_part_is_dropped(self):
+        assert self.named(self.page()) == ""
+
+    def test_a_name_longer_only_by_a_common_ending_is_taken_as_its_line_has_it(self):
+        # No catalog insurer in the text, and it never gives the longer name.
+        data = {
+            "sponsor": None,
+            "insurer": "Crumpler Health Insurance Company",
+            "insurer_evidence": SHORT_LINE,
+        }
+        found = checked_facts(json.dumps(data), clean(self.page()))
+        assert found.insurer_name == "Crumpler Health"
+
+    def test_a_single_common_word_is_never_an_insurer(self):
+        line = "Your health claims are paid here."
+        data = {
+            "sponsor": None,
+            "insurer": "Health Insurance Company",
+            "insurer_evidence": line,
+        }
+        text = f"{line}\n" + "What the plan pays. " * 20
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+    def test_a_name_with_no_word_in_its_line_is_dropped(self):
+        data = {
+            "sponsor": None,
+            "insurer": "Mahoney Mutual",
+            "insurer_evidence": SHORT_LINE,
+        }
+        text = self.page("Mahoney Mutual is named here.")
+        assert checked_facts(json.dumps(data), clean(text)).insurer_name == ""
+
+
 class TestThePlanType:
     def test_a_type_its_quoted_line_names_is_taken(self):
         found = facts(plan_type="employer_erisa", plan_type_evidence=TYPE_LINE)
         assert found.plan_category == "employer_erisa"
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "This Summary Plan Description explains your benefits.",
+            "Contact the Employee Benefits Security Administration.",
+        ],
+    )
+    def test_what_only_an_erisa_plan_has_names_it(self, line):
+        text = f"{line}\n" + "What the plan pays. " * 20
+        found = facts(text=text, plan_type="employer_erisa", plan_type_evidence=line)
+        assert found.plan_category == "employer_erisa"
+
+    def test_a_line_that_only_names_the_employer_gives_no_type(self):
+        line = "Crumpler Cooperative offers this plan to its employees."
+        text = f"{line}\n" + "What the plan pays. " * 20
+        found = facts(text=text, plan_type="employer_erisa", plan_type_evidence=line)
+        assert found.plan_category == ""
 
     @pytest.mark.parametrize("given", ["ppo", "unknown", "Employer Plan (ERISA)", 3])
     def test_a_type_that_is_not_one_of_our_plan_categories_is_dropped(self, given):
@@ -239,7 +427,10 @@ class TestThePlanType:
         [
             ("medicare_traditional", "This is a Medicare Advantage plan."),
             ("aca_marketplace", "This individual plan is sold off-exchange."),
-            ("individual_off_exchange", "This individual plan is sold on the Marketplace."),
+            (
+                "individual_off_exchange",
+                "This individual plan is sold on the Marketplace.",
+            ),
             ("employer_erisa", "This is not an ERISA plan."),
             ("medicare_advantage", "This is not a Medicare Advantage plan."),
             ("medicare_traditional", "If you have Medicare, this plan pays secondary."),
@@ -257,10 +448,16 @@ class TestThePlanType:
         [
             ("medicare_advantage", "This is a Medicare Advantage plan."),
             ("individual_off_exchange", "This individual plan is sold off-exchange."),
-            ("aca_marketplace", "This plan is sold on the Health Insurance Marketplace."),
+            (
+                "aca_marketplace",
+                "This plan is sold on the Health Insurance Marketplace.",
+            ),
             ("employer_non_erisa", "This is not an ERISA plan."),
             ("medicare_traditional", "Original Medicare Part A and Part B coverage."),
-            ("medicare_traditional", "Original Medicare pays primary for covered services."),
+            (
+                "medicare_traditional",
+                "Original Medicare pays primary for covered services.",
+            ),
         ],
     )
     def test_a_line_that_names_its_type_keeps_it(self, kind, line):
@@ -294,6 +491,43 @@ class TestEachFactStandsAlone:
 
     def test_an_answer_with_no_facts_has_none(self):
         assert facts() == PlanFacts()
+
+
+FILLER = "Covered services and what the plan pays for them. "
+
+
+class TestWhatTheModelReadsOfAMidLengthDocument:
+    """A 21,000 character benefit summary once named its insurer past the
+    head, and the model read 9,000 characters of it with room to spare."""
+
+    def summary(self, line, at=12_000, length=21_000):
+        body = FILLER * (length // len(FILLER) + 1)
+        return body[:at] + f"\n{line}\n" + body[at:length]
+
+    def test_a_line_that_names_the_insurer_past_the_head_is_read(self):
+        text = self.summary("This plan is underwritten by Crumpler Health Mutual.")
+        assert "Crumpler Health Mutual" in excerpt(text)
+
+    def test_room_left_over_reads_on_from_the_head(self):
+        text = self.summary("Crumpler Health Mutual Gold PPO", at=8_000)
+        assert "Crumpler Health Mutual" in excerpt(text)
+
+    def test_it_reads_as_much_as_its_budget_allows(self):
+        text = self.summary("nothing to see")
+        assert MAX_EXCERPT_CHARS - 100 < len(excerpt(text)) <= MAX_EXCERPT_CHARS + 100
+
+    def test_party_words_come_before_insurer_words(self):
+        sponsors = "\n".join(
+            f"Plan Sponsor: Crumpler Cooperative {n}. " + FILLER * 30 for n in range(12)
+        )
+        text = (
+            FILLER * 130
+            + sponsors
+            + "\nUnderwritten by Mahoney Mutual.\n"
+            + FILLER * 80
+        )
+        read = excerpt(text)
+        assert "Plan Sponsor" in read and "Mahoney Mutual" not in read
 
 
 class TestTheSecondLook:

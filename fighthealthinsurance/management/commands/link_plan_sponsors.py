@@ -12,8 +12,15 @@ unless ``--apply``::
     python manage.py link_plan_sponsors
     python manage.py link_plan_sponsors --apply
 
-Only rows read and ready for review with no company yet, or with one of
-those facts empty, are looked at. A company the person typed gives way to
+An insurer copied from the appeal describes the denial, so the file's
+reading settles it (plan_documents_processing.settled_insurer): kept when
+the text names it, replaced by the one our model reads in the file, dropped
+when the text never names it. On a row that is not a plan (personal papers,
+no plan words) it is dropped unread.
+
+Only rows read and ready for review with no company yet, with one of
+those facts empty, or with an insurer from the appeal still unchecked, are
+looked at. A company the person typed gives way to
 the one a reading finds, as in the sweep (plan_sponsors.link_sponsor); a
 company staff set is never changed, and neither is a fact the person gave
 or staff set or cleared. Rows whose lookup did not finish
@@ -36,10 +43,15 @@ from django.db.models import F, Q
 from fighthealthinsurance.models import PolicyDocument
 from fighthealthinsurance.plan_documents_processing import (
     EMPTY_PLAN_FACTS,
+    NO_INSURER,
+    REPLACED,
     afill_plan_facts,
     afind_company,
+    asettle_carried_insurer,
     lookup_finished,
+    not_plans_with_appeal_insurer,
     ready_row,
+    settled_insurer,
 )
 from fighthealthinsurance.plan_sponsors import (
     SOURCE_PERSON,
@@ -69,8 +81,10 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         apply = options["apply"]
+        unchecked = Q(insurer_name_source=PolicyDocument.INSURER_FROM_APPEAL)
         rows = PolicyDocument.objects.filter(
             Q(plan_sponsor__isnull=True)
+            | unchecked
             | reduce(operator.or_, EMPTY_PLAN_FACTS.values()),
             source__in=PolicyDocument.SHARED_FILE_SOURCES,
             processing_status=PolicyDocument.PROCESSING_READY,
@@ -81,6 +95,7 @@ class Command(BaseCommand):
         names: dict[tuple[str, str], str] = {}
         sources: Counter[str] = Counter()
         facts: Counter[str] = Counter()
+        carried: Counter[str] = Counter()
         looked = 0
         failed_before = rows.filter(company_lookup_failures__gt=0).count()
         failed_now = 0
@@ -107,14 +122,30 @@ class Command(BaseCommand):
                     link_sponsor(pk, sponsor) if apply and sponsor is not None else None
                 )
                 if apply:
+                    settled = async_to_sync(asettle_carried_insurer)(pk, reading, text)
                     filled = async_to_sync(afill_plan_facts)(pk, reading.facts)
                 else:
+                    from_appeal = (
+                        ready_row(pk)
+                        .filter(unchecked)
+                        .values_list("insurer_name", flat=True)
+                        .first()
+                    )
+                    verdict = (
+                        settled_insurer(from_appeal, reading, text)
+                        if from_appeal is not None
+                        else None
+                    )
+                    settled = verdict[2] if verdict else ""
                     filled = [
                         field
                         for field, empty in EMPTY_PLAN_FACTS.items()
                         if getattr(reading.facts, field)
                         and ready_row(pk).filter(empty).exists()
                     ]
+                if settled == REPLACED:
+                    # Counted with the carried ones, not as an empty one filled.
+                    filled = [field for field in filled if field != "insurer_name"]
             except Exception as e:
                 failure = type(e).__name__
             else:
@@ -134,6 +165,8 @@ class Command(BaseCommand):
                     company_lookup_failures=0
                 )
             facts.update(filled)
+            if settled:
+                carried[settled] += 1
             if sponsor is None:
                 continue
             if linked is not None:
@@ -164,6 +197,14 @@ class Command(BaseCommand):
             + ", ".join(
                 f"{label} {facts[field]}" for field, label in _FACT_NAMES.items()
             )
+        )
+        not_plans = not_plans_with_appeal_insurer()
+        dropped_unread = not_plans.update(**NO_INSURER) if apply else not_plans.count()
+        self.stdout.write(
+            f"  insurers copied from the appeal{'' if apply else ' would be'}: "
+            f"kept {carried['kept']}, replaced by the file's {carried['replaced']}, "
+            f"dropped {carried['dropped']}; dropped on rows that are not plans "
+            f"{dropped_unread}"
         )
         if sources:
             self.stdout.write(

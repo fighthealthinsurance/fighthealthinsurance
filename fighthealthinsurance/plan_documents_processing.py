@@ -39,6 +39,7 @@ SharedPlanDocumentsWorkflow activities wrap these
 
 import asyncio
 import datetime
+import re
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -51,7 +52,11 @@ from loguru import logger
 
 from fighthealthinsurance.models import PolicyDocument
 from fighthealthinsurance.plan_document_kind import OTHER, PERSONAL, PLAN, document_kind
-from fighthealthinsurance.plan_sponsors import SOURCE_MODEL, SOURCE_STAFF
+from fighthealthinsurance.plan_sponsors import (
+    SOURCE_MODEL,
+    SOURCE_STAFF,
+    normalize_name,
+)
 from fighthealthinsurance.text_quality import (
     is_clearly_text,
     is_garbled,
@@ -434,6 +439,10 @@ async def aprocess_document(document_id: str) -> str:
         else:
             status = PolicyDocument.PROCESSING_READY
     stored = await _astore(document_id, status, cleaned, **cleared)
+    if stored in NOT_PLANS:
+        await not_plans_with_appeal_insurer().filter(pk=document_id).aupdate(
+            **NO_INSURER
+        )
     if stored == PolicyDocument.PROCESSING_READY and text:
         # The company is read from the text before cleaning, which may have
         # taken a line that looked personal.
@@ -455,7 +464,13 @@ async def afind_company(text: str, cleaned_text: str) -> "PlanReading":
     if reading.answered:
         return reading
     sponsor = await database_sync_to_async(identify_sponsor)(text)
-    return reading._replace(sponsor=sponsor)
+    facts = reading.facts
+    if sponsor is not None and normalize_name(sponsor.name) == normalize_name(
+        facts.insurer_name
+    ):
+        # A self-funded plan's employer is not its insurer.
+        facts = facts._replace(insurer_name="")
+    return reading._replace(sponsor=sponsor, facts=facts)
 
 
 #: The plan facts a reading may fill, each only while it is empty: never
@@ -482,6 +497,97 @@ async def afill_plan_facts(document_id: Any, facts: "PlanFacts") -> list[str]:
     return filled
 
 
+def _letters(s: str) -> str:
+    return re.sub(r"[\W_]+", "", s.casefold())
+
+
+def _names_it(text: str, name: str) -> bool:
+    """Whether ``text`` gives ``name`` as whole words, however it spaces
+    them ("BlueCross" for "Blue Cross")."""
+    spelled = r"[\W_]*".join(map(re.escape, _letters(name)))
+    return bool(
+        spelled and re.search(rf"(?<![^\W_]){spelled}(?![^\W_])", text, re.IGNORECASE)
+    )
+
+
+#: What settled_insurer did with an insurer copied from the appeal.
+KEPT, REPLACED, DROPPED = "kept", "replaced", "dropped"
+
+#: A person's own papers and a file with no plan words have no plan insurer.
+NOT_PLANS = (PolicyDocument.PROCESSING_PERSONAL, PolicyDocument.PROCESSING_NOT_A_PLAN)
+NO_INSURER: dict[str, Any] = {
+    "insurer_name": "",
+    "insurer_name_source": "",
+    "insurance_company_obj": None,
+    "insurance_plan_obj": None,
+}
+
+
+def not_plans_with_appeal_insurer():
+    """Shared rows that are not plans and still hold an insurer copied from
+    the appeal, unchecked: it is the denial's, so it goes (NO_INSURER)."""
+    return _shared_rows().filter(
+        processing_status__in=NOT_PLANS,
+        insurer_name_source=PolicyDocument.INSURER_FROM_APPEAL,
+    )
+
+
+def settled_insurer(
+    carried: str, reading: "PlanReading", cleaned_text: str
+) -> Optional[tuple[str, str, str]]:
+    """What becomes of ``carried``, an insurer copied from the appeal, once
+    the file is read: (the insurer, who gave it, what was done), or None
+    to leave it unchecked for the next lookup.
+
+    The denial's insurer is not always the plan's, and can be a clipped or
+    misread name. So the file decides: the insurer our model read in it
+    replaces the carried one, unless they are one company and the carried
+    name is the fuller and the text gives it. With none read, the carried
+    one is kept when the text names it and dropped when it never does.
+    When no model answered, one the text names waits: a mention alone is
+    not the plan's insurer."""
+    read = reading.facts.insurer_name
+    named = _names_it(cleaned_text, carried)
+    if read:
+        a, b = _letters(carried), _letters(read)
+        if named and b in a:
+            return carried, PolicyDocument.INSURER_APPEAL_CHECKED, KEPT
+        return read, SOURCE_MODEL, REPLACED
+    if not named:
+        return "", "", DROPPED
+    if reading.answered:
+        return carried, PolicyDocument.INSURER_APPEAL_CHECKED, KEPT
+    return None
+
+
+async def asettle_carried_insurer(
+    document_id: Any, reading: "PlanReading", cleaned_text: str
+) -> str:
+    """Settle the row's insurer when it was copied from the appeal and not
+    checked yet (settled_insurer). One replaced by another company, or
+    dropped, loses the appeal's catalog company and plan with it. Returns
+    what was done, "" when nothing."""
+    from fighthealthinsurance.shared_plan_documents import match_insurer
+
+    unchecked = ready_row(document_id).filter(
+        insurer_name_source=PolicyDocument.INSURER_FROM_APPEAL
+    )
+    carried = await unchecked.values_list("insurer_name", flat=True).afirst()
+    if carried is None:
+        return ""
+    settled = settled_insurer(carried, reading, cleaned_text)
+    if settled is None:
+        return ""
+    name, source, done = settled
+    changes: dict[str, Any] = {"insurer_name": name, "insurer_name_source": source}
+    if done == DROPPED or (done == REPLACED and not _names_it(name, carried)):
+        company = await database_sync_to_async(match_insurer)(name) if name else None
+        changes.update(insurance_company_obj=company, insurance_plan_obj=None)
+    # Only the value that was judged.
+    updated = await unchecked.filter(insurer_name=carried).aupdate(**changes)
+    return done if updated else ""
+
+
 #: A company lookup that does not finish (lookup_finished) is counted on the
 #: row, and the hourly sweep looks again (aretry_company_lookups) until
 #: MAX_COMPANY_LOOKUPS have not finished, about seven hours; the row is then
@@ -501,7 +607,8 @@ def lookup_finished(reading: "PlanReading") -> bool:
 
 async def alink_company(document_id: str, text: str, cleaned_text: str) -> bool:
     """Link the shared row to the company its text names as plan sponsor,
-    adding the company to the list if it's new, and fill the insurer, plan
+    adding the company to the list if it's new, settle an insurer copied
+    from the appeal (asettle_carried_insurer), and fill the insurer, plan
     year and plan type our model found where the row has none
     (afill_plan_facts), checked against ``cleaned_text``, the text as
     stored. True when the lookup finished. One that did not (an
@@ -513,6 +620,7 @@ async def alink_company(document_id: str, text: str, cleaned_text: str) -> bool:
         found = await afind_company(text, cleaned_text)
         if found.sponsor is not None:
             await database_sync_to_async(link_sponsor)(document_id, found.sponsor)
+        await asettle_carried_insurer(document_id, found, cleaned_text)
         await afill_plan_facts(document_id, found.facts)
     except Exception as e:
         # The class only: an error's message can quote the document.

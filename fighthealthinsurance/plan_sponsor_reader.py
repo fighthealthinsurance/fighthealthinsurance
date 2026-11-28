@@ -19,12 +19,18 @@ Nothing it says is taken on trust. A sponsor is used only when:
 
 An answer whose sponsor fails a check counts as no answer and the next
 model is asked; when none passes, the fixed patterns get their turn. The
-insurer, year and type come from the answer used, each checked on its own
-and dropped alone (checked_facts): its line must be in the document and,
-with personal details taken out, still give it; the insurer's name in
-full, the year as four digits from EARLIEST_PLAN_YEAR to next year, the
-type as one of PolicyDocument.PLAN_CATEGORY_CHOICES with a word that names
-that kind of plan.
+insurer, year and type come from the answer used, or, when none was, from
+the answers whose sponsor failed (a benefit summary names no employer, and
+a model may give its insurer as one), each checked on its own and dropped
+alone (checked_facts): its line must be in the document and, with personal
+details taken out, still give it. The insurer's name must be in its line in
+full; the fuller name of a catalog insurer is taken when the line gives one
+(_fullest_name), and a name the line gives only part of passes when the
+text gives it whole or the part is a catalog insurer. The year is four
+digits from EARLIEST_PLAN_YEAR to next year, in a line with plan-year words
+or in a heading near the top (_is_a_title). The type is one of
+PolicyDocument.PLAN_CATEGORY_CHOICES with a word that names that kind of
+plan.
 
 When a model finds no sponsor in a document longer than its excerpt, it
 reads once more: the passages around party words the excerpt left out
@@ -51,6 +57,7 @@ from fighthealthinsurance.models import PolicyDocument
 from fighthealthinsurance.plan_sponsors import (
     _OTHER_PARTY,
     EIN_WINDOW_CHARS,
+    _is_insurer,
     SOURCE_MODEL,
     Sponsor,
     good_name,
@@ -81,6 +88,12 @@ _PARTY_WORDS = re.compile(
     r"|provided\s+by\s+your\s+employer|offered\s+by",
     re.IGNORECASE,
 )
+#: Words near which an insurer is named.
+_INSURER_WORDS = re.compile(
+    r"insured\s+by|underwritten|insurance\s+company|insurer|issued\s+by"
+    r"|administered\s+by|claims\s+administrator|third[\s-]+party\s+administrator",
+    re.IGNORECASE,
+)
 #: The party words that name the sponsor itself, read first the second time.
 _SPONSOR_WORDS = re.compile(r"sponsor|employer\s+identification|\bEIN\b", re.IGNORECASE)
 _NOT_UNDER_ERISA = (
@@ -99,7 +112,11 @@ _OFF_EXCHANGE = re.compile(
 #: but "unknown"): a type is kept only when its quoted line holds one.
 _PLAN_TYPE_WORDS = {
     "employer_erisa": re.compile(
-        r"\berisa\b|employee\s+retirement\s+income\s+security\s+act", re.IGNORECASE
+        r"\berisa\b|employee\s+retirement\s+income\s+security\s+act"
+        # What only an ERISA plan has: its summary plan description, and
+        # the agency its notice of rights names.
+        r"|summary\s+plan\s+description|employee\s+benefits\s+security\s+administration",
+        re.IGNORECASE,
     ),
     "employer_non_erisa": re.compile(
         _NOT_UNDER_ERISA + r"|governmental\s+plan|church\s+plan|government\s+employer",
@@ -156,6 +173,25 @@ _PLAN_YEAR_WORDS = re.compile(
     r"|per[ií]odo\s+de\s+cobertura|a[ñn]o\s+del\s+plan|vigen(?:te|cia)",
     re.IGNORECASE,
 )
+#: A heading near the top can give the plan's year with none of those words
+#: ("Crumpler Cooperative 2026 Medical Plan"): a short line, this far into
+#: the text at most, that names a plan and holds one year, not in a date...
+TITLE_CHARS = 3_000
+TITLE_LINE_CHARS = 80
+_TITLE_WORDS = re.compile(
+    r"\b(?:plans?|benefits?|coverage|health|medical|dental|vision|handbook"
+    r"|booklet|guide|summary|certificate|enrollment|spd"
+    r"|beneficios|cobertura|salud|m[eé]dico|gu[ií]a|resumen|certificado)\b",
+    re.IGNORECASE,
+)
+#: ...and nothing that makes a year a revision or print date, or a drug
+#: list's year.
+_NOT_THE_PLAN_YEAR = re.compile(
+    r"revis|\brev\b|updat|print|copyright|\u00a9|\(c\)|version|\bform\b|as\s+of"
+    r"|publish|issued|dated|formular|drug\s+list|prescription|\bedition\b"
+    r"|actualiz|impres|formulario|medicamentos",
+    re.IGNORECASE,
+)
 #: A type's words right after "not" ("not an ERISA plan", "not Original
 #: Medicare") deny it.
 _NEGATED = re.compile(
@@ -198,7 +234,7 @@ Rules:
 - An insurer's medical policy, a coverage booklet that names no employer, or a page of test text has no sponsor: answer null.
 - "evidence" is one sentence or line copied word for word from the excerpts that names the sponsor.
 - "ein" is the sponsor's Employer Identification Number (12-3456789) only when the excerpts give it as the sponsor's; otherwise null.
-- "insurer" is the insurance company or claims administrator that runs the plan, never a person; "insurer_evidence" is the line copied word for word that names it.
+- "insurer" is the insurance company or claims administrator that runs the plan, never a person, by its name in full as the excerpts give it (with its state or region when they name one); "insurer_evidence" is the line copied word for word that names it.
 - "plan_year" is the year the plan's coverage period or plan year begins, as a number (2026); "plan_year_evidence" is the line copied word for word that gives it.
 - "plan_type" is one of these keys: """
     + _PLAN_TYPES
@@ -233,13 +269,14 @@ class PlanReading(NamedTuple):
     #: the fixed patterns should try; True when a model read it, even if it
     #: found no sponsor.
     answered: bool
+    #: From the answer used; with none used, from answers whose sponsor
+    #: failed its checks.
     facts: PlanFacts = PlanFacts()
 
 
 def excerpt(text: str) -> str:
     """The parts of ``text`` the model reads, in document order, joined by
-    "..." where something was left out: the head and the tail always, then
-    the passages around party words in between, as far as the budget goes."""
+    "..." where something was left out (_excerpt_spans)."""
     if len(text) <= MAX_EXCERPT_CHARS:
         return text
     return "\n...\n".join(
@@ -249,26 +286,47 @@ def excerpt(text: str) -> str:
 
 def _excerpt_spans(text: str) -> list[tuple[int, int]]:
     """Where excerpt() reads a ``text`` longer than MAX_EXCERPT_CHARS, as
-    sorted spans that don't overlap."""
+    sorted spans that don't overlap: the head and the tail, then, as far as
+    the budget goes, the passages around party words, those around the
+    words that name an insurer, and what follows the head."""
     head_end, tail_start = HEAD_CHARS, len(text) - TAIL_CHARS
     room = MAX_EXCERPT_CHARS - HEAD_CHARS - TAIL_CHARS
-    windows: list[list[int]] = []
-    for match in _PARTY_WORDS.finditer(text, head_end, tail_start):
-        start = max(head_end, match.start() - WINDOW_CHARS)
-        end = min(tail_start, match.end() + WINDOW_CHARS)
-        if windows and start <= windows[-1][1]:
-            windows[-1][1] = max(windows[-1][1], end)
-        else:
-            windows.append([start, end])
-    keep = [(0, head_end)]
-    for start, end in windows:
-        if room <= 0:
-            break
-        end = min(end, start + room)
-        keep.append((start, end))
-        room -= end - start
-    keep.append((tail_start, len(text)))
+    keep = [(0, head_end), (tail_start, len(text))]
+    for words in (_PARTY_WORDS, _INSURER_WORDS):
+        for match in words.finditer(text, head_end, tail_start):
+            if room <= 0:
+                break
+            start = max(head_end, match.start() - WINDOW_CHARS)
+            end = min(tail_start, match.end() + WINDOW_CHARS)
+            room -= _add_span(keep, start, end, room)
+    # A mid-length document names its insurer anywhere: read on from the head.
+    _add_span(keep, head_end, tail_start, room)
     return keep
+
+
+def _add_span(spans: list[tuple[int, int]], start: int, end: int, room: int) -> int:
+    """Add to ``spans`` (sorted, apart) what they don't hold of start..end,
+    earliest first, ``room`` characters at most. Returns how many it added."""
+    added = 0
+    at = start
+    for held_start, held_end in list(spans) + [(end, end)]:
+        gap_end = min(held_start, end)
+        if at < gap_end and added < room:
+            piece = (at, min(gap_end, at + room - added))
+            spans.append(piece)
+            added += piece[1] - piece[0]
+        at = max(at, held_end)
+        if at >= end:
+            break
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for span in spans:
+        if merged and span[0] <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], span[1]))
+        else:
+            merged.append(span)
+    spans[:] = merged
+    return added
 
 
 def second_excerpt(text: str) -> str:
@@ -424,18 +482,21 @@ def _scrubbed(line: str) -> str:
     return scrub(re.sub(r"\s+", " ", line).strip())
 
 
-def checked_facts(answer: str, cleaned_text: str) -> PlanFacts:
+def checked_facts(
+    answer: str, cleaned_text: str, insurers: frozenset[str] = frozenset()
+) -> PlanFacts:
     """The insurer, plan year and plan type in a model's ``answer``, each
     kept only when it passes its checks against ``cleaned_text``, the
     document as it is stored, personal details taken out
     (plan_documents_processing.clean): a quoted line must be there, so a
-    detail the cleaning takes out never becomes a fact."""
+    detail the cleaning takes out never becomes a fact. ``insurers`` is
+    plan_sponsors.known_insurers()."""
     data = _parse(answer)
     if data is None:
         return PlanFacts()
     squashed = _squash(cleaned_text)
     return PlanFacts(
-        insurer_name=_checked_insurer(data, squashed),
+        insurer_name=_checked_insurer(data, squashed, insurers),
         plan_year=_checked_year(data, squashed),
         plan_category=_checked_plan_type(data, squashed),
     )
@@ -454,23 +515,100 @@ def _quoted_line(data: dict, key: str, squashed_text: str) -> str:
     return scrubbed
 
 
-def _checked_insurer(data: dict, squashed_text: str) -> str:
+def _checked_insurer(data: dict, squashed_text: str, insurers: frozenset[str]) -> str:
     raw = data.get("insurer")
     if not isinstance(raw, str):
         return ""
     name = organization_name(raw)
     if not name:
         return ""
+    line = _quoted_line(data, "insurer_evidence", squashed_text)
     # A name the cleaning takes out of its line was a person's detail.
-    if _words(name) not in _words(
-        _quoted_line(data, "insurer_evidence", squashed_text)
-    ):
-        return ""
+    if _words(name) not in _words(line):
+        name = _name_its_line_shortens(name, line, squashed_text, insurers)
+        if not name:
+            return ""
     sponsor = data.get("sponsor")
-    if isinstance(sponsor, str) and normalize_name(sponsor) == normalize_name(name):
-        # A self-funded plan's employer is not its insurer.
+    if (
+        isinstance(sponsor, str)
+        and normalize_name(sponsor) == normalize_name(name)
+        and not _is_insurer(normalize_name(name), insurers)
+    ):
+        # A self-funded plan's employer is not its insurer. An insurer we
+        # know, given as the sponsor too, is still the insurer.
         return ""
-    return name[:200]
+    return _fullest_name(name, line, insurers)[:200]
+
+
+def _name_its_line_shortens(
+    name: str, line: str, squashed_text: str, insurers: frozenset[str]
+) -> str:
+    """For a ``name`` its quoted ``line`` gives only part of (a model may
+    write out "Crumpler Health Mutual" where the line says "Crumpler
+    Health"): the name, when the stored text gives it whole elsewhere; or
+    the part the line gives, in the line's words, when that is an insurer
+    in the catalog, or is the name less only words any insurer's name may
+    end in (_ENDS_A_NAME); else ""."""
+    words = _letters(name).split()
+    in_line = _words(line)
+    for size in range(len(words) - 1, 0, -1):
+        for at in range(len(words) - size + 1):
+            part = " ".join(words[at : at + size])
+            if f" {part} " not in in_line:
+                continue
+            if _words(name) in _words(squashed_text):
+                return name
+            only_an_ending_left_off = (
+                at == 0
+                and all(word in _ENDS_A_NAME for word in words[size:])
+                and any(word not in _ENDS_A_NAME for word in words[:size])
+            )
+            if _is_insurer(normalize_name(part), insurers) or only_an_ending_left_off:
+                found = re.search(
+                    r"[\W_]+".join(map(re.escape, part.split())), line, re.IGNORECASE
+                )
+                return (organization_name(found.group()) or "") if found else ""
+    return ""
+
+
+#: Words a model adds to the end of an insurer's name that say nothing
+#: more about which insurer it is.
+_ENDS_A_NAME = frozenset(
+    "health healthcare insurance assurance company companies corporation corp "
+    "inc incorporated llc plan plans services group life benefits".split()
+)
+
+
+def _spaceless(s: str) -> str:
+    return re.sub(r"[\W_]+", "", s.casefold())
+
+
+def _fullest_name(name: str, line: str, insurers: frozenset[str]) -> str:
+    """``name``, or the longer name of a catalog insurer that ``line`` gives
+    where it gives ``name`` ("BlueCross" in a line that reads "BlueCross
+    BlueShield of Tennessee"), in the line's own words."""
+    short = _spaceless(name)
+    at = _spelled(short).search(line)
+    if not short or at is None:
+        return name
+    best = name
+    for known in insurers:
+        letters = _spaceless(known)
+        if len(letters) <= len(short) or short not in letters:
+            continue
+        for found in _spelled(letters).finditer(line):
+            covers = found.start() <= at.start() and at.end() <= found.end()
+            if covers and len(found.group()) > len(best):
+                best = found.group()
+    return best
+
+
+def _spelled(letters: str) -> re.Pattern[str]:
+    # These letters as whole words, however the line spaces or joins them.
+    return re.compile(
+        r"(?<![^\W_])" + r"[\W_]*".join(map(re.escape, letters)) + r"(?![^\W_])",
+        re.IGNORECASE,
+    )
 
 
 def _checked_year(data: dict, squashed_text: str) -> Optional[int]:
@@ -487,7 +625,7 @@ def _checked_year(data: dict, squashed_text: str) -> Optional[int]:
     # The year whole, not part of a longer number; a birth date is cleaned out.
     if not re.search(rf"(?<![0-9]){year}(?![0-9])", line):
         return None
-    if not _PLAN_YEAR_WORDS.search(line):
+    if not _PLAN_YEAR_WORDS.search(line) and not _is_a_title(line, squashed_text):
         return None
     for span in _DATE_RANGE.finditer(line):
         start, end = (
@@ -497,6 +635,19 @@ def _checked_year(data: dict, squashed_text: str) -> Optional[int]:
         if start != end and year == end:
             return None
     return year
+
+
+def _is_a_title(line: str, squashed_text: str) -> bool:
+    """Whether ``line``, which holds a year, is a heading near the top that
+    names a plan (TITLE_CHARS, _TITLE_WORDS), with one year and no date or
+    word that makes it another kind of year (_NOT_THE_PLAN_YEAR)."""
+    if len(line) > TITLE_LINE_CHARS or not _TITLE_WORDS.search(line):
+        return False
+    if _NOT_THE_PLAN_YEAR.search(line) or re.search(_DATE, line, re.IGNORECASE):
+        return False
+    if len(set(re.findall(r"(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])", line))) != 1:
+        return False
+    return 0 <= squashed_text.find(_squash(line)) < TITLE_CHARS
 
 
 def _checked_plan_type(data: dict, squashed_text: str) -> str:
@@ -523,7 +674,8 @@ async def aread_plan(text: str, cleaned_text: str) -> PlanReading:
     When a model finds no sponsor in a document longer than its excerpt, it
     reads the passages the excerpt left out (second_excerpt), once, if
     MODEL_TIMEOUT_SECONDS are still left of TOTAL_TIMEOUT_SECONDS. The
-    insurer, year and type come from the first reading."""
+    insurer, year and type come from the first reading; when no answer in
+    it could be used, from its answers whose sponsor failed the checks."""
     from channels.db import database_sync_to_async
 
     from fighthealthinsurance.plan_sponsors import known_insurers
@@ -534,15 +686,25 @@ async def aread_plan(text: str, cleaned_text: str) -> PlanReading:
     clock = asyncio.get_running_loop().time
     deadline = clock() + TOTAL_TIMEOUT_SECONDS
     first = await _aask(excerpt(text), text, insurers, deadline)
-    if first is None:
-        return PlanReading(None, False)
-    sponsor, answer = first
-    facts = checked_facts(answer, cleaned_text)
+    if first.answer is None:
+        # No answer's sponsor passed. What those answers say of the plan
+        # itself is still checked, fact by fact, the earliest answer first.
+        facts = PlanFacts()
+        for rejected in first.rejected:
+            read = checked_facts(rejected, cleaned_text, insurers)
+            facts = PlanFacts(
+                facts.insurer_name or read.insurer_name,
+                facts.plan_year or read.plan_year,
+                facts.plan_category or read.plan_category,
+            )
+        return PlanReading(None, False, facts)
+    sponsor = first.sponsor
+    facts = checked_facts(first.answer, cleaned_text, insurers)
     if sponsor is None and deadline - clock() >= MODEL_TIMEOUT_SECONDS:
         more = second_excerpt(text)
         second = await _aask(more, text, insurers, deadline) if more else None
-        if second is not None:
-            sponsor = second[0]
+        if second is not None and second.answer is not None:
+            sponsor = second.sponsor
     if sponsor is not None and normalize_name(sponsor.name) == normalize_name(
         facts.insurer_name
     ):
@@ -552,16 +714,25 @@ async def aread_plan(text: str, cleaned_text: str) -> PlanReading:
     return PlanReading(sponsor, True, facts)
 
 
+class _Asked(NamedTuple):
+    """What _aask got: the sponsor in the answer used (None when it says
+    there is none), that answer (None when no model gave a usable one in
+    time), and the answers whose sponsor failed its checks."""
+
+    sponsor: Optional[Sponsor] = None
+    answer: Optional[str] = None
+    rejected: tuple[str, ...] = ()
+
+
 async def _aask(
     part: str, text: str, insurers: frozenset[str], deadline: float
-) -> Optional[tuple[Optional[Sponsor], str]]:
+) -> _Asked:
     """Our models' reading of ``part``, an excerpt of ``text``, by
-    ``deadline`` on the event loop's clock: (the sponsor in the first answer
-    that passes, or None when it says there is none; that answer). None
-    when no model gave a usable answer in time."""
+    ``deadline`` on the event loop's clock."""
     from fighthealthinsurance.ml.ml_inference import infer_with_fallback
 
     found: dict[str, Sponsor] = {}
+    rejected: list[str] = []
 
     def usable(answer: str) -> bool:
         try:
@@ -569,6 +740,8 @@ async def _aask(
         except _NoSponsor:
             return True
         if sponsor is None:
+            if _parse(answer) is not None:
+                rejected.append(answer)
             return False
         found["sponsor"] = sponsor
         return True
@@ -588,11 +761,11 @@ async def _aask(
         )
     except asyncio.TimeoutError:
         logger.warning("Plan sponsor model read ran out of time")
-        return None
+        return _Asked(rejected=tuple(rejected))
     except Exception as e:
         # The class only: a model error's message can quote the document.
         logger.warning(f"Plan sponsor model read failed: {type(e).__name__}")
-        return None
+        return _Asked(rejected=tuple(rejected))
     if answer is None:
-        return None
-    return found.get("sponsor"), answer
+        return _Asked(rejected=tuple(rejected))
+    return _Asked(found.get("sponsor"), answer, tuple(rejected))
