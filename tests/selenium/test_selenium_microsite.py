@@ -5,13 +5,40 @@ from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from fighthealthinsurance.models import Denial, OngoingChat
 from seleniumbase import BaseCase
 from loguru import logger
+from selenium.webdriver.support.ui import WebDriverWait
 
 from .fhi_selenium_base import FHISeleniumBase
 
 BaseCase.main(__name__, __file__)
 
 
-class SeleniumTestMicrositeIntegration(FHISeleniumBase, StaticLiveServerTestCase):
+class _MicrositeChatSteps:
+    """The steps from a microsite to the chat, each waiting for what it
+    needs: html scrolls smoothly, so a click is sent only once the page has
+    stopped moving, and a box counts only once it is ticked."""
+
+    def agree_and_continue(self):
+        """Tick the two required boxes, each really ticked, and send the
+        consent form. They sit below the address fields: the page scrolls
+        smoothly to them, and a click sent mid-scroll misses."""
+        self.tick("input#tos")
+        self.tick("input#privacy")
+        self.click_when_still("button[type='submit']")
+
+    def open_chat_from_microsite(self, slug="mri-denial"):
+        """Follow the microsite's chat link, then wait until the page it
+        leads to is the one open: the old page reads as ready until then."""
+        self.open(f"{self.live_server_url}/microsite/{slug}")
+        self.click_when_still("a.secondary-cta")
+        WebDriverWait(self.driver, 15).until(
+            lambda d: "/microsite/" not in d.current_url
+        )
+        self.wait_for_page_ready()
+
+
+class SeleniumTestMicrositeIntegration(
+    _MicrositeChatSteps, FHISeleniumBase, StaticLiveServerTestCase
+):
     """Test microsite integration with appeal flow and chat interface."""
 
     fixtures = [
@@ -52,13 +79,14 @@ class SeleniumTestMicrositeIntegration(FHISeleniumBase, StaticLiveServerTestCase
             "textarea#denial_text", "My MRI scan was denied as not medically necessary."
         )
         self.type("input#store_zip", "12345")
-        self.click("input#pii")
-        self.click("input#tos")
-        self.click("input#privacy")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        for box in ("input#pii", "input#tos", "input#privacy", "input#personalonly"):
+            self.tick(box)
+        scan_page = self.driver.current_url
+        self.click_when_still("button#submit")
 
-        # Wait for redirect
+        # The form posts to another page: once that page is the one open,
+        # the server has handled the post and saved the denial.
+        WebDriverWait(self.driver, 30).until(lambda d: d.current_url != scan_page)
         self.wait_for_page_ready()
 
         # Check that a denial was created with the microsite_slug
@@ -78,25 +106,15 @@ class SeleniumTestMicrositeIntegration(FHISeleniumBase, StaticLiveServerTestCase
 
     def test_microsite_chat_flow_stores_slug(self):
         """Test that coming from a microsite stores the microsite_slug in OngoingChat."""
-        # Visit the MRI denial microsite
-        self.open(f"{self.live_server_url}/microsite/mri-denial")
-
-        # Check that the page loads
-        self.assert_element("a.secondary-cta")
-
-        # Click "AI Chat" button
-        self.click("a.secondary-cta")
-
-        # Should redirect to chat consent page
-        self.wait_for_page_ready()
+        # Visit the MRI denial microsite and follow its "AI Chat" link to
+        # the chat consent page
+        self.open_chat_from_microsite()
 
         # Fill out the consent form
         self.type("input#store_fname", "Chat")
         self.type("input#store_lname", "Test")
         self.type("input#email", "chat-microsite-test@example.com")
-        self.click("input#tos")
-        self.click("input#privacy")
-        self.click("button[type='submit']")
+        self.agree_and_continue()
 
         # Wait for redirect to chat interface
         self.wait_for_chat_interface()
@@ -106,25 +124,15 @@ class SeleniumTestMicrositeIntegration(FHISeleniumBase, StaticLiveServerTestCase
 
     def test_microsite_chat_triggers_pubmed_search(self):
         """Test that chat from microsite triggers PubMed searches with status messages."""
-        # Visit the MRI denial microsite
-        self.open(f"{self.live_server_url}/microsite/mri-denial")
-
-        # Check that the page loads
-        self.assert_element("a.secondary-cta")
-
-        # Click "AI Chat" button
-        self.click("a.secondary-cta")
-
-        # Should redirect to chat consent page
-        self.wait_for_page_ready()
+        # Visit the MRI denial microsite and follow its "AI Chat" link to
+        # the chat consent page
+        self.open_chat_from_microsite()
 
         # Fill out the consent form
         self.type("input#store_fname", "PubMed")
         self.type("input#store_lname", "SearchTest")
         self.type("input#email", "pubmed-search-test@example.com")
-        self.click("input#tos")
-        self.click("input#privacy")
-        self.click("button[type='submit']")
+        self.agree_and_continue()
 
         # Wait for redirect to chat interface
         self.wait_for_chat_interface()
@@ -190,7 +198,9 @@ class SeleniumTestMicrositeIntegration(FHISeleniumBase, StaticLiveServerTestCase
         self.assertIn("default_procedure=", chat_link)
 
 
-class SeleniumTestMicrositeExistingUser(FHISeleniumBase, StaticLiveServerTestCase):
+class SeleniumTestMicrositeExistingUser(
+    _MicrositeChatSteps, FHISeleniumBase, StaticLiveServerTestCase
+):
     """Test microsite integration for users with existing chat sessions."""
 
     fixtures = [
@@ -215,9 +225,7 @@ class SeleniumTestMicrositeExistingUser(FHISeleniumBase, StaticLiveServerTestCas
         self.type("input#store_fname", "Existing")
         self.type("input#store_lname", "MicrositeUser")
         self.type("input#email", email)
-        self.click("input#tos")
-        self.click("input#privacy")
-        self.click("button[type='submit']")
+        self.agree_and_continue()
         self.wait_for_chat_interface()
         self.assert_element("#chat-interface-root")
 
@@ -233,10 +241,7 @@ class SeleniumTestMicrositeExistingUser(FHISeleniumBase, StaticLiveServerTestCas
         self.assertIsNotNone(user_info)
 
         # Now visit microsite and click chat
-        self.open(f"{self.live_server_url}/microsite/mri-denial")
-        self.assert_element("a.secondary-cta")
-        self.click("a.secondary-cta")
-        self.wait_for_page_ready()
+        self.open_chat_from_microsite()
 
         # Should skip consent (already consented) or have pre-filled form
         # Check if we're on consent page with pre-filled info or directly on chat
@@ -250,9 +255,7 @@ class SeleniumTestMicrositeExistingUser(FHISeleniumBase, StaticLiveServerTestCas
             self.assertEqual(fname, "Existing", "First name should be pre-filled")
 
             # Just submit (fields are pre-filled, checkboxes need re-checking)
-            self.click("input#tos")
-            self.click("input#privacy")
-            self.click("button[type='submit']")
+            self.agree_and_continue()
             self.wait_for_chat_interface()
 
         # Should be on chat now
@@ -272,15 +275,11 @@ class SeleniumTestMicrositeExistingUser(FHISeleniumBase, StaticLiveServerTestCas
         self.setup_existing_session(email)
 
         # Now visit a different microsite
-        self.open(f"{self.live_server_url}/microsite/mri-denial")
-        self.click("a.secondary-cta")
-        self.wait_for_page_ready()
+        self.open_chat_from_microsite()
 
         # Complete consent if needed
         if "chat-consent" in self.driver.current_url:
-            self.click("input#tos")
-            self.click("input#privacy")
-            self.click("button[type='submit']")
+            self.agree_and_continue()
             self.wait_for_chat_interface()
 
         # Should be on chat with MRI context
@@ -301,18 +300,14 @@ class SeleniumTestMicrositeExistingUser(FHISeleniumBase, StaticLiveServerTestCas
         email = f"microsite_external_{int(time.time())}@example.com"
 
         # Visit microsite and go to chat
-        self.open(f"{self.live_server_url}/microsite/mri-denial")
-        self.click("a.secondary-cta")
-        self.wait_for_page_ready()
+        self.open_chat_from_microsite()
 
         # Fill consent with external models enabled
         self.type("input#store_fname", "Microsite")
         self.type("input#store_lname", "External")
         self.type("input#email", email)
-        self.click("input#tos")
-        self.click("input#privacy")
         # External models defaults to on; no need to click
-        self.click("button[type='submit']")
+        self.agree_and_continue()
         self.wait_for_chat_interface()
 
         # Verify external models preference saved

@@ -128,15 +128,10 @@ class FHISeleniumBase(BaseCase, TestCase):
                 is not None
             )
 
-    def hover_when_still(self, selector, timeout=15):
-        """Hover over an element once the page has stopped scrolling to it.
-
-        custom.css gives html smooth scrolling, so BaseCase.hover's scroll is
-        an animation it waits only 50ms for: the pointer goes down at where
-        the element was, the page keeps moving, and it rests over a
-        neighbour, which gets the mouseover. Wait until the element's
-        position holds between two polls, then move the pointer onto it.
-        """
+    def wait_until_still(self, selector, timeout=15):
+        """Scroll to an element and wait until its position holds between
+        two polls: custom.css gives html smooth scrolling, so the page keeps
+        moving after a scroll returns."""
         self.scroll_to(selector)
         tops = []
 
@@ -150,9 +145,38 @@ class FHISeleniumBase(BaseCase, TestCase):
             return len(tops) > 1 and tops[-1] == tops[-2]
 
         WebDriverWait(self.driver, timeout, poll_frequency=0.1).until(still)
+
+    def hover_when_still(self, selector, timeout=15):
+        """Hover over an element once the page has stopped scrolling to it.
+
+        custom.css gives html smooth scrolling, so BaseCase.hover's scroll is
+        an animation it waits only 50ms for: the pointer goes down at where
+        the element was, the page keeps moving, and it rests over a
+        neighbour, which gets the mouseover. Wait until the element's
+        position holds between two polls, then move the pointer onto it.
+        """
+        self.wait_until_still(selector, timeout)
         ActionChains(self.driver).move_to_element(
             self.find_element(selector)
         ).perform()
+
+    def click_when_still(self, selector, timeout=15):
+        """Click an element once the page has stopped scrolling to it.
+
+        The same smooth scrolling as hover_when_still: a click sent while the
+        page still glides lands where the element was. On a checkbox below
+        the fold that leaves it unticked, so a form with a required box is
+        never sent, and the wait for the next page has nothing to wait for.
+        """
+        self.wait_until_still(selector, timeout)
+        self.find_element(selector).click()
+
+    def tick(self, selector, timeout=5):
+        """Tick a checkbox and wait until it really is ticked."""
+        self.click_when_still(selector)
+        WebDriverWait(self.driver, timeout).until(
+            EC.element_located_to_be_selected((By.CSS_SELECTOR, selector))
+        )
 
     def wait_for_clickable(self, selector, timeout=15):
         """Wait for element to be clickable."""
