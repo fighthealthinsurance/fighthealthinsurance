@@ -39,6 +39,7 @@ from fighthealthinsurance.plan_documents_processing import (
     KEPT,
     REPLACED,
     alink_company,
+    lookup_finished,
     clean,
     settled_insurer,
 )
@@ -685,15 +686,19 @@ class AnAnswerWhoseCompanyFailsStillGivesThePlanFactsTest(TestCase):
             (facts.insurer_name, facts.plan_year), ("Crumpler Health Mutual", 2026)
         )
 
-    def test_the_lookup_still_counts_as_unfinished(self):
+    def test_it_is_no_answer_used(self):
         self.assertFalse(self.read(self.INSURER_AS_SPONSOR).answered)
+
+    def test_the_lookup_is_finished_all_the_same(self):
+        # The same answer would come back on every retry.
+        self.assertTrue(lookup_finished(self.read(self.INSURER_AS_SPONSOR)))
 
     def test_the_row_gets_the_facts(self):
         doc = appeal_copy("", insurer_name_source="")
         link(doc, self.INSURER_AS_SPONSOR)
         self.assertEqual(
             (insurer(doc), doc.plan_year, doc.company_lookup_failures),
-            (("Crumpler Health Mutual", "model"), 2026, 1),
+            (("Crumpler Health Mutual", "model"), 2026, 0),
         )
 
     def test_each_fact_comes_from_the_earliest_answer_that_gives_it(self):
