@@ -227,10 +227,7 @@ def coverage_kind(text: str) -> CoverageKind:
         if federal_cover or any(_FEDERAL.search(title) for title in titles)
         else ""
     )
-    if any(
-        _DRUG_LIST.search(title) and not _PLAN_TITLE.search(title)
-        for title, _ in leading
-    ):
+    if _names_drug_list(leading):
         # A federal plan's drug list is both.
         return CoverageKind(document_type=FORMULARY, plan_category=federal)
     if federal:
@@ -266,15 +263,34 @@ def _leading(cover: list[tuple[str, int]], lines: list[str]) -> list[tuple[str, 
     return leading
 
 
+def _names_drug_list(leading: list[tuple[str, int]]) -> bool:
+    """A leading title that names a drug list and is not a plan document's
+    own title."""
+    return any(
+        _DRUG_LIST.search(title) and not _PLAN_TITLE.search(title)
+        for title, _ in leading
+    )
+
+
+def titled_drug_list(text: str) -> bool:
+    """Whether the first page of ``text`` leads with a drug list's title,
+    as coverage_kind reads one, even on a page that is through work: a plan
+    sponsor's drug list is still a drug list."""
+    lines = [line for line in _page_lines(first_page(text)) if line]
+    return _names_drug_list(_leading(_cover(lines), lines))
+
+
 def names_medicare_plan(text: str) -> bool:
     """Whether the first page of ``text`` names a Medicare plan: Medicare
-    Advantage, Part C or MA-PD, a group Medicare plan (EGWP), or Part D.
+    Advantage, Part C or MA-PD, a group Medicare plan (EGWP), Part D, or
+    the model Medicare Advantage cover's words or contract number.
     Medicare's appeal rules apply to such a plan, even an employer's."""
     squashed = " ".join(first_page(text).split())
     return bool(
         _MEDICARE_ADVANTAGE.search(squashed)
         or re.search(_GROUP_MEDICARE, squashed, _FLAGS)
         or _MEDICARE_PART_D.search(squashed)
+        or _MEDICARE_ADVANTAGE_COVER.search(squashed)
     )
 
 

@@ -183,6 +183,18 @@ class OnlyWhenTheFileNamesAPrivateEmployerTest(TestCase):
                 doc = named(EMPLOYER + "\n" + words + "\n")
                 self.assertEqual(guessed(doc), ("unknown", ""))
 
+    def test_a_contracted_exemption_wins(self):
+        for words in (
+            "ERISA doesn't apply to this plan.",
+            "ERISA doesn\u2019t apply to this plan.",
+            "This plan isn't subject to ERISA.",
+            "This plan isn\u2019t subject to ERISA.",
+            "The Employee Retirement Income Security Act doesn't apply to this plan.",
+        ):
+            with self.subTest(words):
+                doc = named(EMPLOYER + "\n" + words + "\n")
+                self.assertEqual(guessed(doc), ("unknown", ""))
+
     def test_a_public_body_with_a_short_name_is_not_guessed(self):
         text = "Summary Plan Description\nPlan Sponsor: Metro\nMetro is a municipal corporation.\n" + BODY
         self.assertEqual(guessed(named(text, name="Metro")), ("unknown", ""))
@@ -226,6 +238,15 @@ class OnlyWhenTheFileNamesAPrivateEmployerTest(TestCase):
                 doc = named(text + "Plan Sponsor: Crumpler Cooperative\n" + BODY)
                 self.assertEqual(guessed(doc), ("unknown", ""))
 
+    def test_the_model_medicare_cover_wins_beside_a_plan_sponsor(self):
+        for cover in (
+            "Evidence of Coverage\nYour Medicare Health Benefits and Services\n",
+            "Evidence of Coverage\nH1234_EOC26_C\n",
+        ):
+            with self.subTest(cover):
+                doc = named(cover + "Plan Sponsor: Crumpler Cooperative\n" + BODY)
+                self.assertEqual(guessed(doc), ("unknown", ""))
+
     def test_a_plain_private_employers_spd_is_still_guessed(self):
         text = (
             "Summary Plan Description\nPlan Sponsor: Crumpler Cooperative\n"
@@ -252,6 +273,19 @@ class OnlyWhenTheFileNamesAPrivateEmployerTest(TestCase):
         self.assertEqual(guessed(named(DRUG_LIST)), ("unknown", ""))
         doc = named(document_type="formulary")
         self.assertEqual(guessed(doc), ("unknown", ""))
+
+    def test_a_plan_sponsors_drug_list_is_never_guessed(self):
+        # The sponsor's line makes the page through work, so no kind is labelled.
+        text = "2026 Formulary\nPlan Sponsor: Crumpler Cooperative\n" + BODY
+        doc = named(text, document_type="other")
+        self.assertEqual(guessed(doc), ("unknown", ""))
+
+    def test_an_spd_that_mentions_its_drug_list_is_still_guessed(self):
+        text = (
+            "Summary Plan Description\nPlan Sponsor: Crumpler Cooperative\n"
+            "Your prescription drug list is on the plan's website.\n" + BODY
+        )
+        self.assertEqual(guessed(named(text)), GUESS)
 
     def test_the_other_kinds_already_labelled_are_never_guessed(self):
         for category in ("medicare_advantage", "aca_marketplace", "federal_employee"):

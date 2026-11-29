@@ -55,6 +55,7 @@ from fighthealthinsurance.plan_coverage_kind import (
     CoverageKind,
     coverage_kind,
     names_medicare_plan,
+    titled_drug_list,
 )
 from fighthealthinsurance.plan_document_kind import OTHER, PERSONAL, PLAN, document_kind
 from fighthealthinsurance.plan_sponsors import (
@@ -620,8 +621,12 @@ _ERISA = r"(?:erisa|employee\s+retirement\s+income\s+security\s+act(?:\s+of\s+19
 #: Words anywhere in a file that say its plan may not be under ERISA, wider
 #: than the ones a stated plan type is checked by: here a miss is a wrong guess.
 _MAY_NOT_BE_ERISA = re.compile(
-    r"non[\s-]*erisa|\b(?:not|exempt|excluded)\b[^.\n]{0,40}\b" + _ERISA + r"\b"
-    r"|\b" + _ERISA + r"\b[^.\n]{0,30}\b(?:not|n't)\s+appl"
+    # "Not" or a contraction ("isn't", "doesn't"), with either apostrophe.
+    r"non[\s-]*erisa|(?:\b(?:not|exempt|excluded)\b|n['\u2019]t\b)[^.\n]{0,40}\b"
+    + _ERISA
+    + r"\b|\b"
+    + _ERISA
+    + r"\b[^.\n]{0,30}(?:\bnot|n['\u2019]t)\s+appl"
     r"|\bgovernment(?:al)?\b[^.\n]{0,30}\b(?:plan|employer)"
     r"|\bchurch\b[^.\n]{0,30}\bplan"
     r"|federal\s+employee|\bfehbp?\b|postal\s+service\s+health|\bpshbp?\b"
@@ -644,12 +649,13 @@ def may_guess_erisa(
     text: str,
 ) -> bool:
     """Whether a shared file with no plan type may be taken as an employer
-    plan under ERISA: its own text names the company (our model or the
-    fixed patterns found it), the name reads as a private employer's, and
-    nothing in the text says another kind of coverage or a governmental or
-    church plan, a public body, or a Medicare plan on its first page. Most
-    plans a private employer sponsors are under ERISA; a wrong guess is why
-    it is marked as one."""
+    plan under ERISA: it is not a drug list by its type or its first page's
+    title, its own text names the company (our model or the fixed patterns
+    found it), the name reads as a private employer's, and nothing in the
+    text says another kind of coverage or a governmental or church plan, a
+    public body, or a Medicare plan on its first page. Most plans a private
+    employer sponsors are under ERISA; a wrong guess is why it is marked as
+    one."""
     if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY:
         return False
     if plan_category not in ("", "unknown") or plan_category_source == SOURCE_STAFF:
@@ -664,6 +670,9 @@ def may_guess_erisa(
     # A group Medicare plan reads as through work, but Medicare's rules
     # apply to it, not ERISA's.
     if names_medicare_plan(text):
+        return False
+    # coverage_kind gives no kind on a page through work, so this is read alone.
+    if titled_drug_list(text):
         return False
     kind = coverage_kind(text)
     return not kind.plan_category and not kind.document_type
