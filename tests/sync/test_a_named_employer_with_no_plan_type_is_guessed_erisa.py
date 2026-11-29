@@ -172,6 +172,75 @@ class OnlyWhenTheFileNamesAPrivateEmployerTest(TestCase):
                 doc = named(EMPLOYER + "\n" + words + "\n")
                 self.assertEqual(guessed(doc), ("unknown", ""))
 
+    def test_erisas_full_name_in_an_exemption_wins(self):
+        for words in (
+            "This plan is exempt from the Employee Retirement Income Security Act of 1974.",
+            "This plan is not subject to the Employee Retirement Income Security Act.",
+            "This plan is excluded from the Employee Retirement Income Security Act.",
+            "The Employee Retirement Income Security Act does not apply to this plan.",
+        ):
+            with self.subTest(words):
+                doc = named(EMPLOYER + "\n" + words + "\n")
+                self.assertEqual(guessed(doc), ("unknown", ""))
+
+    def test_a_public_body_with_a_short_name_is_not_guessed(self):
+        text = "Summary Plan Description\nPlan Sponsor: Metro\nMetro is a municipal corporation.\n" + BODY
+        self.assertEqual(guessed(named(text, name="Metro")), ("unknown", ""))
+
+    def test_words_only_a_public_body_uses_win(self):
+        for words in (
+            "Crumpler is a municipal corporation.",
+            "Crumpler is a public employer.",
+            "Crumpler is a public entity.",
+            "Crumpler is one of the public agencies of the region.",
+            "Crumpler is a political subdivision of the state.",
+            "Crumpler is a governmental entity.",
+            "Crumpler is a governmental unit.",
+            "Crumpler is a state agency.",
+            "Crumpler serves the school districts of the county.",
+        ):
+            with self.subTest(words):
+                doc = named(EMPLOYER + "\n" + words + "\n")
+                self.assertEqual(guessed(doc), ("unknown", ""))
+
+    def test_a_group_medicare_plan_is_not_guessed(self):
+        text = (
+            "Evidence of Coverage\nGroup Medicare Advantage PPO\n"
+            "Plan Sponsor: Crumpler Manufacturing\n"
+            "Coverage for retirees of Crumpler Manufacturing.\n" + BODY
+        )
+        self.assertEqual(
+            guessed(named(text, name="Crumpler Manufacturing")), ("unknown", "")
+        )
+
+    def test_medicare_wording_on_the_first_page_wins(self):
+        for words in (
+            "Your Medicare Advantage plan through work.",
+            "An EGWP for former staff.",
+            "Your Medicare Part D drug coverage.",
+            "A Part D prescription drug plan.",
+            "An MA-PD plan.",
+        ):
+            with self.subTest(words):
+                text = "Summary of Benefits and Coverage\n" + words + "\n"
+                doc = named(text + "Plan Sponsor: Crumpler Cooperative\n" + BODY)
+                self.assertEqual(guessed(doc), ("unknown", ""))
+
+    def test_a_plain_private_employers_spd_is_still_guessed(self):
+        text = (
+            "Summary Plan Description\nPlan Sponsor: Crumpler Cooperative\n"
+            "As a participant you have rights under the Employee Retirement Income "
+            "Security Act of 1974 (ERISA).\n" + BODY
+        )
+        self.assertEqual(guessed(named(text)), GUESS)
+
+    def test_an_sbc_with_an_employer_group_number_is_still_guessed(self):
+        text = (
+            "Summary of Benefits and Coverage\nPlan Sponsor: Crumpler Cooperative\n"
+            "Employer Group Number: 12345\n" + BODY
+        )
+        self.assertEqual(guessed(named(text)), GUESS)
+
     def test_a_federal_employee_file_is_never_guessed(self):
         self.assertEqual(guessed(named(FEDERAL)), ("unknown", ""))
 

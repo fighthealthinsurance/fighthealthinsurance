@@ -51,7 +51,11 @@ from django.utils import timezone
 from loguru import logger
 
 from fighthealthinsurance.models import PolicyDocument
-from fighthealthinsurance.plan_coverage_kind import CoverageKind, coverage_kind
+from fighthealthinsurance.plan_coverage_kind import (
+    CoverageKind,
+    coverage_kind,
+    names_medicare_plan,
+)
 from fighthealthinsurance.plan_document_kind import OTHER, PERSONAL, PLAN, document_kind
 from fighthealthinsurance.plan_sponsors import (
     SOURCE_MODEL,
@@ -611,14 +615,21 @@ _MAY_NOT_BE_PRIVATE = re.compile(
     r"|sacred)s?(?![\w'])",
     re.IGNORECASE,
 )
+#: ERISA, by its acronym or its full name.
+_ERISA = r"(?:erisa|employee\s+retirement\s+income\s+security\s+act(?:\s+of\s+1974)?)"
 #: Words anywhere in a file that say its plan may not be under ERISA, wider
 #: than the ones a stated plan type is checked by: here a miss is a wrong guess.
 _MAY_NOT_BE_ERISA = re.compile(
-    r"non[\s-]*erisa|\b(?:not|exempt|excluded)\b[^.\n]{0,40}\berisa\b"
-    r"|\berisa\b[^.\n]{0,30}\b(?:not|n't)\s+appl"
+    r"non[\s-]*erisa|\b(?:not|exempt|excluded)\b[^.\n]{0,40}\b" + _ERISA + r"\b"
+    r"|\b" + _ERISA + r"\b[^.\n]{0,30}\b(?:not|n't)\s+appl"
     r"|\bgovernment(?:al)?\b[^.\n]{0,30}\b(?:plan|employer)"
     r"|\bchurch\b[^.\n]{0,30}\bplan"
-    r"|federal\s+employee|\bfehbp?\b|postal\s+service\s+health|\bpshbp?\b",
+    r"|federal\s+employee|\bfehbp?\b|postal\s+service\s+health|\bpshbp?\b"
+    # A public body, in words a private plan rarely uses.
+    r"|\bmunicipal\s+corporations?\b|\bpublic\s+(?:employers?|entit(?:y|ies)"
+    r"|agenc(?:y|ies))\b|\bpolitical\s+subdivisions?\b"
+    r"|\bgovernmental\s+(?:entit(?:y|ies)|units?)\b|\bstate\s+agenc(?:y|ies)\b"
+    r"|\bschool\s+districts?\b",
     re.IGNORECASE,
 )
 
@@ -636,8 +647,9 @@ def may_guess_erisa(
     plan under ERISA: its own text names the company (our model or the
     fixed patterns found it), the name reads as a private employer's, and
     nothing in the text says another kind of coverage or a governmental or
-    church plan. Most plans a private employer sponsors are under ERISA; a
-    wrong guess is why it is marked as one."""
+    church plan, a public body, or a Medicare plan on its first page. Most
+    plans a private employer sponsors are under ERISA; a wrong guess is why
+    it is marked as one."""
     if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY:
         return False
     if plan_category not in ("", "unknown") or plan_category_source == SOURCE_STAFF:
@@ -648,6 +660,10 @@ def may_guess_erisa(
         return False
     text = text or ""
     if _MAY_NOT_BE_ERISA.search(text):
+        return False
+    # A group Medicare plan reads as through work, but Medicare's rules
+    # apply to it, not ERISA's.
+    if names_medicare_plan(text):
         return False
     kind = coverage_kind(text)
     return not kind.plan_category and not kind.document_type
