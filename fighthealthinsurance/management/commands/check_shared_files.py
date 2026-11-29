@@ -1,5 +1,6 @@
-"""Check now that each shared plan document still has its file, whole, in
-the object store (shared_file_check), as the nightly sweep does. Prints the
+"""Check now that each shared plan document, and each recent appeal's plan
+file, still has its file, whole, in the object store (shared_file_check),
+as the nightly sweep does. Prints the
 counts by verdict; reads each copy's size and last bytes, decrypts nothing,
 changes no row and keeps nothing::
 

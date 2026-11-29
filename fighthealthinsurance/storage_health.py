@@ -306,6 +306,125 @@ def has_bucket_copy(name: str, storage: Optional[CombinedStorage] = None) -> boo
     return False
 
 
+#: What bucket_copy_state says of a file.
+COPY_HELD = "held"
+COPY_MISSING = "missing"
+COPY_UNKNOWN = "unknown"  # a store could not answer in time
+NO_OBJECT_STORE = "no object store"  # none is in the write path
+
+
+class _ProbePool:
+    """Slots of its own for one kind of look at a backend, so that a slow
+    store never costs _probe's callers (has_bucket_copy, the shared files'
+    nightly check, the health page) one of theirs."""
+
+    def __init__(self, per_backend: int, thread_name: str):
+        self.per_backend = per_backend
+        self.thread_name = thread_name
+        self._slots: Dict[int, threading.BoundedSemaphore] = {}
+        self._lock = threading.Lock()
+
+    def run(self, backend: Storage, seconds: float, fn: Callable[[], T]) -> T:
+        """``fn``'s answer, from a thread of its own, waited for ``seconds``
+        at most. TimeoutError with no slot free or no answer in time; a
+        thread that cannot start gives its slot back and raises."""
+        with self._lock:
+            slots = self._slots.setdefault(
+                id(backend), threading.BoundedSemaphore(self.per_backend)
+            )
+        if not slots.acquire(blocking=False):
+            raise TimeoutError("still waiting on earlier looks at this backend")
+        outcome: Dict[str, Any] = {}
+        finished = threading.Event()
+
+        def run() -> None:
+            try:
+                outcome["value"] = fn()
+            except BaseException as e:  # handed back to the caller below
+                outcome["error"] = e
+            finally:
+                slots.release()
+                finished.set()
+
+        try:
+            threading.Thread(target=run, name=self.thread_name, daemon=True).start()
+        except BaseException:
+            slots.release()
+            raise
+        if not finished.wait(seconds):
+            raise TimeoutError(f"no answer within {seconds:g}s")
+        if "error" in outcome:
+            raise outcome["error"]
+        return cast(T, outcome["value"])
+
+
+#: bucket_copy_state's own slots, and the nightly check's for its looks at
+#: appeal plan files: two pools, apart from each other and from _probe's.
+COPY_STATE_PROBES_PER_BACKEND = 2
+APPEAL_LOOKS_PER_BACKEND = 2
+_copy_state_pool = _ProbePool(COPY_STATE_PROBES_PER_BACKEND, "copy-state-probe")
+_appeal_look_pool = _ProbePool(APPEAL_LOOKS_PER_BACKEND, "appeal-file-look")
+
+
+def appeal_file_look(backend: Storage, seconds: float, fn: Callable[[], T]) -> T:
+    """A read-only look at ``backend`` for the nightly check of appeal plan
+    files, on that check's own slots. Raises as _ProbePool.run does."""
+    return _appeal_look_pool.run(backend, seconds, fn)
+
+
+def _copy_state_probe(backend: Storage, seconds: float, name: str) -> Optional[bool]:
+    """Whether ``backend`` holds ``name``, asked on a thread of its own and
+    waited for ``seconds`` at most. None when it cannot tell: no slot free,
+    no thread to be had, no answer in time, or an error."""
+    try:
+        return bool(
+            _copy_state_pool.run(
+                backend, seconds, functools.partial(_has_copy, backend, name)
+            )
+        )
+    except TimeoutError:
+        return None
+    except Exception as e:
+        logger.warning(
+            f"Could not check {file_tag(name)} on {backend}: {error_text(e)}"
+        )
+        return None
+
+
+def bucket_copy_state(
+    name: str,
+    storage: Optional[CombinedStorage] = None,
+    seconds: Optional[float] = None,
+) -> str:
+    """Whether an object store holds ``name``, telling "no" (COPY_MISSING)
+    from "could not tell" (COPY_UNKNOWN). The stores are picked by type
+    alone (not a filesystem, as placement has it), with no look at any
+    disk, and together get ``seconds`` (EXISTS_TIMEOUT_S unless given).
+    Never raises."""
+    try:
+        storage = storage or stored_file_storage()
+        backends = [
+            b
+            for b in (storage.backends if storage is not None else [])
+            if not isinstance(b, FileSystemStorage)
+        ]
+        if not backends:
+            return NO_OBJECT_STORE
+        deadline = time.monotonic() + (EXISTS_TIMEOUT_S if seconds is None else seconds)
+        unsure = False
+        for backend in backends:
+            left = deadline - time.monotonic()
+            found = _copy_state_probe(backend, left, name) if left > 0 else None
+            if found:
+                return COPY_HELD
+            if found is None:
+                unsure = True
+        return COPY_UNKNOWN if unsure else COPY_MISSING
+    except Exception as e:
+        logger.warning(f"Could not look for a bucket copy: {type(e).__name__}")
+        return COPY_UNKNOWN
+
+
 def stored_length_and_tail(
     backend: Storage, name: str, tail_bytes: int = 4
 ) -> Optional[Tuple[int, bytes]]:

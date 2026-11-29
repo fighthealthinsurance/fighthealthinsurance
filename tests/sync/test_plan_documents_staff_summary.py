@@ -497,6 +497,31 @@ class AQuietWeekWithStorageTroubleStillSendsTest(TestCase):
         )
         self.assertTrue(summary.send_summary_if_due(WEDNESDAY))
 
+    def test_an_appeal_plan_file_storage_lacked_sends_the_summary(self):
+        for name in (
+            SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN,
+            SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN,
+        ):
+            with self.subTest(name=name):
+                SharedPlanDocumentsDay.objects.all().delete()
+                mail.outbox.clear()
+                dropped(WEDNESDAY - datetime.timedelta(days=2), name, 1)
+                self.assertTrue(summary.send_summary_if_due(WEDNESDAY))
+                (message,) = mail.outbox
+                self.assertIn("Appeal plan files kept", message.body)
+
+    def test_a_missing_appeal_plan_file_makes_a_quiet_monday_the_whole_summary(self):
+        day = MONDAY - datetime.timedelta(days=1)
+        dropped(day, SharedPlanDocumentsDay.FILE_CHECK_WHOLE, 3)
+        dropped(day, SharedPlanDocumentsDay.FILE_CHECK_APPEAL_WHOLE, 18)
+        dropped(day, SharedPlanDocumentsDay.FILE_CHECK_APPEAL_MISSING, 1)
+        self.assertTrue(summary.send_summary_if_due(MONDAY))
+        (message,) = mail.outbox
+        self.assertEqual(message.subject, summary.SUBJECT)
+        block = message.body.split("Appeal plan files, appeals of the last 30 days:")[1]
+        self.assertEqual(block.splitlines()[1].split(), ["Whole", "18"])
+        self.assertEqual(block.splitlines()[3].split(), ["Missing", "1"])
+
     def test_copies_waiting_send_the_summary(self):
         with mock.patch(
             "fighthealthinsurance.shared_copy_retries.copies_waiting", return_value=1

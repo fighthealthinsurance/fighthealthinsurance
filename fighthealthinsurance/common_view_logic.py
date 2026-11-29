@@ -5561,10 +5561,14 @@ class DenialCreatorHelper:
         the same upload, is skipped. Two saves of the same file at once meet
         PlanDocuments' constraint: the second is skipped and its stored file
         deleted, since the row it was written for never was."""
-        from fighthealthinsurance.shared_plan_documents import file_fingerprint
+        from fighthealthinsurance.shared_plan_documents import (
+            file_fingerprint,
+            note_appeal_plan_file_copies,
+        )
 
         held = cls._held_plan_document_fingerprints(denial)
         added = skipped = 0
+        stored: list[tuple[typing.Any, str]] = []
         for upload in files:
             if not upload:
                 continue
@@ -5591,6 +5595,15 @@ class DenialCreatorHelper:
                     )
                 continue
             added += 1
+            stored.append((row.pk, row.plan_document_enc.name))
+        if stored:
+            # Kept either way; staff hear of files the bucket lacks. After
+            # the commit: the check and its count are never in this
+            # transaction. A plain function: a robust hook is named in logs.
+            def note_bucket_copies() -> None:
+                note_appeal_plan_file_copies(stored)
+
+            transaction.on_commit(note_bucket_copies, robust=True)
         if skipped:
             logger.info(
                 f"Denial {denial.denial_id}: kept {added} plan document(s), "

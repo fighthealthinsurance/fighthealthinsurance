@@ -12,8 +12,9 @@ yesterday or before has outlived many hourly sweeps); waiting to be read
 again after a failed reading; read as a document; received but not readable,
 and why (unreadable_reason); a person's own papers; read but not a plan; read
 but naming no company; read with only the company the person typed (not
-confirmed); opted-in copies left out (dropped); and files refused because
-the object store did not hold them. Then, as they stand now: copies waiting
+confirmed); opted-in copies left out (dropped); files refused because
+the object store did not hold them; and appeal plan files kept while it did
+not hold them, or could not say. Then, as they stand now: copies waiting
 to be made again (shared_copy_retries.copies_waiting) and the last nightly
 file check (shared_file_check). Counts only: never a file name, its text, a
 company or an address.
@@ -35,6 +36,7 @@ from django.utils import timezone
 from loguru import logger
 
 from fighthealthinsurance.models import PolicyDocument, SharedPlanDocumentsDay
+from fighthealthinsurance.shared_file_check import APPEAL_FILE_DAYS
 from fighthealthinsurance.shared_plan_documents import (
     is_document,
     SOURCE_PERSON,
@@ -71,6 +73,11 @@ FIELDS = (
         ),
         ("no_bucket_share_page", "Refused on the share page: storage lacked the file"),
         ("no_bucket_opt_in", "Opted-in copies refused: storage lacked the file"),
+        ("no_bucket_appeal_plan", "Appeal plan files kept, but not in storage"),
+        (
+            "bucket_unknown_appeal_plan",
+            "Appeal plan files kept, storage could not say",
+        ),
     )
 )
 
@@ -84,16 +91,33 @@ FILE_CHECK_FIELDS = (
     (SharedPlanDocumentsDay.FILE_CHECK_UNKNOWN, "Could not tell"),
     (SharedPlanDocumentsDay.FILE_CHECK_NOT_CHECKED, "Not checked (past the bound)"),
 )
+#: What it found for recent appeal plan files, in the same order.
+APPEAL_FILE_CHECK_FIELDS = (
+    (SharedPlanDocumentsDay.FILE_CHECK_APPEAL_WHOLE, "Whole"),
+    (SharedPlanDocumentsDay.FILE_CHECK_APPEAL_CUT_SHORT, "Cut short"),
+    (SharedPlanDocumentsDay.FILE_CHECK_APPEAL_MISSING, "Missing"),
+    (SharedPlanDocumentsDay.FILE_CHECK_APPEAL_UNKNOWN, "Could not tell"),
+    (
+        SharedPlanDocumentsDay.FILE_CHECK_APPEAL_NOT_CHECKED,
+        "Not checked (past the bound)",
+    ),
+)
 #: A file the check found in one of these is a problem worth an email.
 FILE_CHECK_PROBLEMS = (
     SharedPlanDocumentsDay.FILE_CHECK_CUT_SHORT,
     SharedPlanDocumentsDay.FILE_CHECK_WRONG_SIZE,
     SharedPlanDocumentsDay.FILE_CHECK_MISSING,
 )
+APPEAL_FILE_CHECK_PROBLEMS = (
+    SharedPlanDocumentsDay.FILE_CHECK_APPEAL_CUT_SHORT,
+    SharedPlanDocumentsDay.FILE_CHECK_APPEAL_MISSING,
+)
 #: The day counters summed into a window's field of the same name.
 _DAY_FIELDS = {
     "no_bucket_share_page": SharedPlanDocumentsDay.NO_BUCKET_SHARE_PAGE,
     "no_bucket_opt_in": SharedPlanDocumentsDay.NO_BUCKET_OPT_IN,
+    "no_bucket_appeal_plan": SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN,
+    "bucket_unknown_appeal_plan": SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN,
 }
 
 SUBJECT = "Shared plan documents: daily summary"
@@ -185,12 +209,19 @@ def last_file_check(today: datetime.date) -> Optional[dict[str, Any]]:
         return None
     found = dict(
         SharedPlanDocumentsDay.objects.filter(
-            day=latest, name__in=SharedPlanDocumentsDay.FILE_CHECK_COUNTS
+            day=latest,
+            name__in=(
+                *SharedPlanDocumentsDay.FILE_CHECK_COUNTS,
+                *SharedPlanDocumentsDay.FILE_CHECK_APPEAL_COUNTS,
+            ),
         ).values_list("name", "count")
     )
     return {
         "day": latest,
         "counts": {name: found.get(name, 0) for name, _ in FILE_CHECK_FIELDS},
+        "appeal_counts": {
+            name: found.get(name, 0) for name, _ in APPEAL_FILE_CHECK_FIELDS
+        },
     }
 
 
@@ -237,6 +268,9 @@ def summary_text(today: datetime.date, counts: dict[str, Any]) -> str:
         width = max(len(label) for _, label in FILE_CHECK_FIELDS)
         for name, label in FILE_CHECK_FIELDS:
             lines.append(f"  {label:{width}}  {found[name]:>6}")
+        lines.append(f"Appeal plan files, appeals of the last {APPEAL_FILE_DAYS} days:")
+        for name, label in APPEAL_FILE_CHECK_FIELDS:
+            lines.append(f"  {label:{width}}  {check['appeal_counts'][name]:>6}")
     lines += [
         "",
         "Files are counted on the day they arrived, by where their reading is now.",
@@ -255,14 +289,17 @@ def _quiet(counts: dict[str, Any]) -> bool:
         and week["dropped"] == 0
         and week["no_bucket_share_page"] == 0
         and week["no_bucket_opt_in"] == 0
+        and week["no_bucket_appeal_plan"] == 0
+        and week["bucket_unknown_appeal_plan"] == 0
         and now["copies_waiting"] == 0
     )
 
 
 def _file_check_problems(counts: dict[str, Any]) -> bool:
     check = counts["now"]["file_check"]
-    return check is not None and any(
-        check["counts"][name] for name in FILE_CHECK_PROBLEMS
+    return check is not None and (
+        any(check["counts"][name] for name in FILE_CHECK_PROBLEMS)
+        or any(check["appeal_counts"][name] for name in APPEAL_FILE_CHECK_PROBLEMS)
     )
 
 
