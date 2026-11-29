@@ -106,7 +106,10 @@ class TheModelsAnswerIsCheckedTest(TestCase):
         # The model would give the same answer again: looking again later
         # finds nothing new, so it is not a lookup that did not finish.
         with model_answers(
-            answer("Google LLC", "Google LLC is the plan sponsor and administrator.")
+            answer(
+                "Crumpler Cooperative",
+                "Crumpler Cooperative is the plan sponsor and administrator.",
+            )
         ):
             reading = async_to_sync(aread_plan)(BOOKLET, BOOKLET)
         self.assertTrue(lookup_finished(reading))

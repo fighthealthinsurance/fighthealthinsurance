@@ -859,7 +859,8 @@ async def aread_plan(text: str, cleaned_text: str) -> PlanReading:
     insurers = await database_sync_to_async(known_insurers)()
     clock = asyncio.get_running_loop().time
     deadline = clock() + TOTAL_TIMEOUT_SECONDS
-    first = await _aask(excerpt(text), text, insurers, deadline)
+    seen: dict[str, bool] = {}
+    first = await _aask(excerpt(text), text, insurers, deadline, seen)
     if first.answer is None:
         # No answer's sponsor passed. What those answers say of the plan
         # itself is still checked, fact by fact, the earliest answer first.
@@ -871,12 +872,12 @@ async def aread_plan(text: str, cleaned_text: str) -> PlanReading:
                 facts.plan_year or read.plan_year,
                 facts.plan_category or read.plan_category,
             )
-        return PlanReading(None, False, facts)
+        return PlanReading(None, False, facts, responded=bool(seen))
     sponsor = first.sponsor
     facts = checked_facts(first.answer, cleaned_text, insurers)
     if sponsor is None and deadline - clock() >= MODEL_TIMEOUT_SECONDS:
         more = second_excerpt(text)
-        second = await _aask(more, text, insurers, deadline) if more else None
+        second = await _aask(more, text, insurers, deadline, seen) if more else None
         if second is not None and second.answer is not None:
             sponsor = second.sponsor
     if sponsor is not None and normalize_name(sponsor.name) == normalize_name(
@@ -899,16 +900,25 @@ class _Asked(NamedTuple):
 
 
 async def _aask(
-    part: str, text: str, insurers: frozenset[str], deadline: float
+    part: str,
+    text: str,
+    insurers: frozenset[str],
+    deadline: float,
+    seen: Optional[dict[str, bool]] = None,
 ) -> _Asked:
     """Our models' reading of ``part``, an excerpt of ``text``, by
-    ``deadline`` on the event loop's clock."""
+    ``deadline`` on the event loop's clock. ``seen["responded"]`` is set
+    when a model gave an answer with a sponsor field, even one the checks
+    turned down."""
     from fighthealthinsurance.ml.ml_inference import infer_with_fallback
 
     found: dict[str, Sponsor] = {}
     rejected: list[str] = []
 
     def usable(answer: str) -> bool:
+        data = _parse(answer)
+        if seen is not None and data is not None and "sponsor" in data:
+            seen["responded"] = True
         try:
             sponsor = checked_sponsor(answer, text, insurers)
         except _NoSponsor:
