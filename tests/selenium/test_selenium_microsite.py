@@ -81,9 +81,12 @@ class SeleniumTestMicrositeIntegration(
         self.type("input#store_zip", "12345")
         for box in ("input#pii", "input#tos", "input#privacy", "input#personalonly"):
             self.tick(box)
+        scan_page = self.driver.current_url
         self.click_when_still("button#submit")
 
-        # Wait for redirect
+        # The form posts to another page: once that page is the one open,
+        # the server has handled the post and saved the denial.
+        WebDriverWait(self.driver, 30).until(lambda d: d.current_url != scan_page)
         self.wait_for_page_ready()
 
         # Check that a denial was created with the microsite_slug
