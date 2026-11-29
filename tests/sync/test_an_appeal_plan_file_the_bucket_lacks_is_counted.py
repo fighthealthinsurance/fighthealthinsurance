@@ -532,6 +532,45 @@ class TheNightlyCheckCountsAppealPlanFilesTest(_AppealTest):
             (1, 1, 2),
         )
 
+    def test_looks_stuck_from_earlier_nights_take_no_slot_from_a_shared_file(self):
+        self.upload(b"one " * 50, b"two " * 50, b"three " * 50)
+        (shared,) = save_shared_documents(
+            [SimpleUploadedFile("plan.txt", PLAN_TEXT.encode())],
+            source=PolicyDocument.SOURCE_SHARED,
+            details={},
+            hashed_email=Denial.get_hashed_email(EMAIL),
+        )
+        release = threading.Event()
+        self.addCleanup(release.set)
+        looked = []
+        length_and_tail = storage_health.stored_length_and_tail
+
+        def stall_on_appeal_files(backend, name):
+            if name == shared.document_enc.name:
+                return length_and_tail(backend, name)
+            looked.append(name)
+            release.wait(30)
+
+        with patch.object(shared_file_check, "SECONDS_PER_FILE", 0.2), patch.object(
+            storage_health, "stored_length_and_tail", stall_on_appeal_files
+        ):
+            # Each night one more look sticks, until its slots are all held.
+            nights = [
+                self.counts()
+                for _ in range(storage_health.APPEAL_LOOKS_PER_BACKEND + 2)
+            ]
+        self.assertEqual(len(looked), storage_health.APPEAL_LOOKS_PER_BACKEND)
+        for counts in nights:
+            self.assertEqual(
+                (
+                    counts[Day.FILE_CHECK_WHOLE],
+                    counts[Day.FILE_CHECK_UNKNOWN],
+                    counts[Day.FILE_CHECK_APPEAL_UNKNOWN],
+                    counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED],
+                ),
+                (1, 0, 1, 2),
+            )
+
     def test_a_files_stores_share_its_time(self):
         release = threading.Event()
         self.addCleanup(release.set)

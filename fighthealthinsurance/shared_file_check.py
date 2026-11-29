@@ -22,8 +22,9 @@ After the shared files, the plan files of appeals from the last
 APPEAL_FILE_DAYS days (PlanDocuments, by the appeal's date, newest first)
 are looked for the same way, inside the same bounds, and counted apart:
 whole, cut short, missing, unknown or not checked. The first of these
-looks that stalls ends them, the rest counted not checked, so they never
-hold more than one of a store's two slots for looks. They record no upload
+looks that stalls ends them, the rest counted not checked. They wait on
+slots of their own (storage_health.appeal_file_look), so a stalled one
+never takes a slot from a shared file's check. They record no upload
 size, so none is counted as the wrong size.
 
 The counts are kept for the day in SharedPlanDocumentsDay, for staff, and
@@ -105,7 +106,11 @@ def _verdict(
         encrypted_shape_is_whole,
         encrypted_size,
     )
-    from fighthealthinsurance.storage_health import _probe, stored_length_and_tail
+    from fighthealthinsurance.storage_health import (
+        _probe,
+        appeal_file_look,
+        stored_length_and_tail,
+    )
 
     unsure = False
     deadline = time.monotonic() + seconds
@@ -116,12 +121,13 @@ def _verdict(
         if left <= 0:
             unsure = True
             break
+        read = functools.partial(stored_length_and_tail, backend, name)
         try:
-            found, _ = _probe(
-                backend,
-                left,
-                functools.partial(stored_length_and_tail, backend, name),
-            )
+            if stalled is None:
+                found, _ = _probe(backend, left, read)
+            else:
+                # Slots of its own: a stalled one never takes a shared file's.
+                found = appeal_file_look(backend, left, read)
         except Exception as e:
             logger.warning(f"File check could not read a copy: {type(e).__name__}")
             unsure = True
@@ -186,8 +192,8 @@ def check_shared_files() -> dict[str, int]:
         verdict = _verdict(backends, name, None, seconds, stalled=stalled)
         counts[_APPEAL_COUNT[verdict]] += 1
         if stalled:
-            # A look that stalls keeps its slot (storage_health._probe), and
-            # the shared copies' own checks need the other: stop here.
+            # A look that stalls keeps its thread and its slot: stop here,
+            # so one night leaves one stuck thread at most.
             counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED] = (
                 _appeal_files_to_check().exclude(pk__in=appeal_checked).count()
             )
