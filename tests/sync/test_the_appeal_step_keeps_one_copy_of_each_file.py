@@ -179,19 +179,20 @@ class TheFingerprintIsKeyedTest(_OneCopyTestCase):
             1,
         )
 
-    def test_a_shared_copy_that_could_not_be_read_is_shared_again(self):
+    def test_a_shared_copy_that_could_not_be_read_is_read_again(self):
         """Unreadable can mean the reads ran out of retries, so the same file
-        again is worth a second try."""
+        again is worth a second try: as a copy of its own, to be read, while
+        the one that could not be read keeps its file (no path deletes one),
+        and the counts take the file once."""
         self.post([pdf()], share_for_research="on")
-        PolicyDocument.objects.filter(
+        copies = PolicyDocument.objects.filter(
             source=PolicyDocument.SOURCE_SHARED_APPEAL
-        ).update(processing_status=PolicyDocument.PROCESSING_UNREADABLE)
+        )
+        copies.update(processing_status=PolicyDocument.PROCESSING_UNREADABLE)
         self.post([pdf()], share_for_research="on")
         self.assertEqual(
-            PolicyDocument.objects.filter(
-                source=PolicyDocument.SOURCE_SHARED_APPEAL
-            ).count(),
-            2,
+            sorted(copy.processing_status for copy in copies),
+            [PolicyDocument.PROCESSING_RECEIVED, PolicyDocument.PROCESSING_UNREADABLE],
         )
 
     def test_a_copy_that_fails_the_closer_look_does_not_stand_in_for_one_that_passes(
