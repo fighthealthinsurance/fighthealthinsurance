@@ -139,6 +139,36 @@ CONFIRM_DELETE_KEYS = ("email", "token")
 FILTERED = "[Filtered]"
 
 
+# Request headers that give a visitor's address or where they are. With
+# send_default_pii off the SDK leaves out X-Forwarded-For and X-Real-IP, but
+# not Cloudflare's own, which every request carries (client_network), nor
+# the rest; every event and transaction loses them here.
+CLIENT_ADDRESS_HEADERS = frozenset(
+    (
+        "cf-connecting-ip",
+        "cf-connecting-ipv6",
+        "cf-pseudo-ipv4",
+        "true-client-ip",
+        "x-forwarded-for",
+        "x-original-forwarded-for",
+        "x-real-ip",
+        "x-client-ip",
+        "x-cluster-client-ip",
+        "forwarded",
+        "cf-ipcountry",
+        "cf-ipcity",
+        "cf-ipcontinent",
+        "cf-iplatitude",
+        "cf-iplongitude",
+        "cf-region",
+        "cf-region-code",
+        "cf-metro-code",
+        "cf-postal-code",
+        "cf-timezone",
+    )
+)
+
+
 # sentry's logentry/Message interface renders text into "formatted" and keeps
 # the pre-substitution template in "message". Everything else it carries --
 # "params" above all -- is metadata, not message text.
@@ -287,6 +317,37 @@ def is_letter_review_event(event: Any) -> bool:
     if not isinstance(request, dict):
         return False
     return _url_path(request.get("url")).startswith(LETTER_REVIEW_PATH_PREFIX)
+
+
+def _is_client_address_header(name: Any) -> bool:
+    return str(name).strip().lower().replace("_", "-") in CLIENT_ADDRESS_HEADERS
+
+
+def strip_client_address_headers(event: Any) -> Any:
+    """Drop the request headers that give the visitor's address or where
+    they are (CLIENT_ADDRESS_HEADERS), whatever their case, from a header
+    dict or a list of pairs. The other headers stay. Never raises."""
+    try:
+        request = event.get("request") if isinstance(event, dict) else None
+        if not isinstance(request, dict):
+            return event
+        headers = request.get("headers")
+        if isinstance(headers, dict):
+            for name in [n for n in headers if _is_client_address_header(n)]:
+                del headers[name]
+        elif isinstance(headers, list):
+            request["headers"] = [
+                pair
+                for pair in headers
+                if not (
+                    isinstance(pair, (list, tuple))
+                    and pair
+                    and _is_client_address_header(pair[0])
+                )
+            ]
+    except Exception:
+        pass
+    return event
 
 
 def strip_letter_review_details(event: Any) -> Any:
@@ -735,6 +796,8 @@ def before_breadcrumb_filter(crumb: Any, hint: Any) -> Any:
 
 def before_send_filter(event: Any, hint: Any) -> Any:
     """Drop known-noise error events. Returns the event, or None to discard.
+    Every event kept loses the visitor's address headers
+    (strip_client_address_headers).
 
     ``event``/``hint`` are ``Any`` on purpose. sentry-sdk types these hooks
     against its own ``Event`` TypedDict, which lives behind ``TYPE_CHECKING``
@@ -746,6 +809,8 @@ def before_send_filter(event: Any, hint: Any) -> Any:
 
     if not isinstance(event, dict):
         return event
+    # First, so no path that keeps the event keeps them.
+    event = strip_client_address_headers(event)
 
     message = as_text(event.get("message"))
     for marker, description in RAY_MESSAGE_MARKERS:
@@ -827,7 +892,8 @@ def before_send_transaction_filter(event: Any, hint: Any) -> Any:
     """Drop transactions for requests that matched no URL route, and every
     transaction from a letter review page (see LETTER_REVIEW_PATH_PREFIX).
     A delete confirmation transaction is kept without the email and token
-    its link carried (see strip_confirm_delete_details).
+    its link carried (see strip_confirm_delete_details). Every transaction
+    kept loses the visitor's address headers (strip_client_address_headers).
 
     This is the half of the scanner-noise problem that ``before_send`` cannot
     reach: sentry-sdk calls ``before_send`` only for error events, so at
@@ -843,6 +909,7 @@ def before_send_transaction_filter(event: Any, hint: Any) -> Any:
     """
     if not isinstance(event, dict):
         return event
+    event = strip_client_address_headers(event)
     if is_letter_review_event(event):
         return None
     transaction_info = event.get("transaction_info")
