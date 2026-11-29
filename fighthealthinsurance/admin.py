@@ -2541,6 +2541,12 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         # never written back from what this request read.
         if change:
             obj.save(update_fields=fields)
+            if "plan_sponsor" in fields:
+                # A plan type guessed from the old company goes with it:
+                # judged on the row as stored, not as this request read it.
+                PolicyDocument.objects.filter(
+                    pk=obj.pk, plan_category_source=PolicyDocument.PLAN_TYPE_GUESSED
+                ).update(plan_category="unknown", plan_category_source="")
             return
         super().save_model(request, obj, form, change)
 
