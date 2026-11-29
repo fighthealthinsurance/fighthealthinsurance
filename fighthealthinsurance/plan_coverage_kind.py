@@ -7,36 +7,41 @@ that sponsors them. These kinds never have one. They are still documents we
 keep and read; they are just not counted as a plan through work
 (PolicyDocument.through_work) and are not looked up for a company.
 
-Rules only, no model, on the first TITLE_CHARS characters, and on titles
-there, not sentences: a booklet that mentions Medicare, its formulary, the
-Marketplace or federal coverage is not relabelled. A title is one stored
-line, or two that follow each other (a wrapped title), short, starting
-with a capital or a digit, with no full stop at its end and none of the
-words a sentence about something uses ("if you", "see", "is available",
-"coordination"), and never a piece of a sentence wrapped over lines.
+Rules only, no model, and empty is better than wrong: a rule fires only on
+the first page's own cover or its leading title, and anything less leaves
+the file a plan through work. The first page ends at the PDF reader's next
+page marker, or after TITLE_CHARS characters. A title is one stored line,
+or two that follow each other (a wrapped title), short, starting with a
+capital or a digit, with no full stop at its end and none of the words a
+sentence uses ("if you", "see", "is available"). The page's cover is the
+run of titles it opens with, before its first line that is not one; its
+leading title is the first of them, alone or wrapped with the next.
 
-- A drug list: a title that names one ("2026 Formulary", "Your
-  Prescription Drug List"), with no plan document's own title before it.
-- A federal employee plan: the program's name in full ("Federal Employees
-  Health Benefits", "Postal Service Health Benefits") or a federal brochure
-  number (RI 71-005) on a line that is not about other coverage, or its
-  short name ("FEHB", "FEHBP") in a title. Judged first: a federal
-  brochure's "sponsored and administered by" names its carrier.
-- Medicare Advantage: a Medicare plan's title ("Evidence of Coverage",
-  "Annual Notice of Changes", "Summary of Benefits" but not "... and
-  Coverage") and "Medicare Advantage", "Part C" or "MA-PD" in a title, the
-  page saying the plan "is a ... Medicare Advantage" plan, or the model
-  cover's own words ("Your Medicare Health Benefits and Services ...") or
-  a material ID that starts with an H or R contract number. A stand-alone
-  drug plan's cover has neither. A Medicare title that does not say which kind
-  is left alone.
-- An individual policy: a title that names an individual or family policy,
-  on the Marketplace when a title or short line says so, off it when one
-  says that; left alone when they say neither.
+First, a page that is through work is never relabelled: one that names an
+employer or plan sponsor, a summary plan description, an employee benefits
+title, a contribution tier, the employer's Marketplace notice, or a group
+or retiree Medicare plan. Group words ("group number") rule out every kind
+but a federal brochure's cover, which carries them.
 
-A first page that reads as a plan through work rules the rest out: a
-named plan sponsor or employer, a summary plan description, or "your
-employer".
+- A drug list: its leading title names one ("2026 Formulary", "Your
+  Prescription Drug List") and is not a plan document's own title.
+- A federal employee plan: a federal brochure's cover, its brochure number
+  (RI 71-005) with its "sponsored and administered by" carrier line; or the
+  program's name ("Federal Employees Health Benefits", "FEHB", "Postal
+  Service Health Benefits", "Federal Employee Program") in a cover title.
+  The name in a sentence is never enough.
+- Medicare Advantage: a Medicare plan's title on the cover ("Evidence of
+  Coverage", "Annual Notice of Changes", "Summary of Benefits" but not
+  "... and Coverage") and "Medicare Advantage", "Part C" or "MA-PD" in a
+  cover title, the page stating the plan "is a ... Medicare Advantage"
+  plan (never a question or an "if"), or the model cover's own words ("Your
+  Medicare Health Benefits and Services ...") or a material ID that starts
+  with an H or R contract number. A stand-alone drug plan's cover has
+  neither.
+- An individual policy: its leading title names an individual or family
+  policy, and that title or the line after it says it is on the
+  Marketplace or off it. A contribution tier ("Individual Coverage") never
+  does.
 
 Nothing here changes a value a person or staff gave (label_kind's caller
 fills only what is empty).
@@ -89,26 +94,16 @@ _PLAN_TITLE = re.compile(
     r"|\bresumen\s+de\s+(?:los\s+)?beneficios\b|\bevidencia\s+de\s+cobertura\b",
     _FLAGS,
 )
+# The program's own names, read from a cover title only.
 _FEDERAL = re.compile(
     r"\bfederal\s+employees?\s+health\s+benefits\b|\bFEHBP?\b"
     r"|\bfederal\s+employee\s+program\b"
-    r"|\bpostal\s+service\s+health\s+benefits\b|\bPSHBP?\b"
-    r"|\bRI\s?7[0-9]-[0-9]{3}\b",
+    r"|\bpostal\s+service\s+health\s+benefits\b|\bPSHBP?\b",
     _FLAGS,
 )
-# What only a federal plan's own cover has: the program's name in full, or
-# its brochure number. Read from any line that is not about other coverage.
-_FEDERAL_COVER = re.compile(
-    r"\bfederal\s+employees?\s+health\s+benefits\b"
-    r"|\bpostal\s+service\s+health\s+benefits\b|\bRI\s?7[0-9]-[0-9]{3}\b",
-    _FLAGS,
-)
-_ABOUT_OTHER_COVERAGE = re.compile(
-    r"\bnot\b|\bif\s+you\b|\bwhen\s+you\b|\balso\b|\bcoordinat\w*"
-    r"|\b(?:primary|secondary)\b|\beligible\b|\bother\s+coverage\b"
-    r"|\benroll(?:ed|s|ing)?\s+in\b|\bcovered\s+(?:by|under)\b|\bpays?\b",
-    _FLAGS,
-)
+# A federal brochure's cover: its number and the line naming its carrier.
+_BROCHURE_NUMBER = re.compile(r"\bRI\s?7[0-9]-[0-9]{3}\b", _FLAGS)
+_CARRIER_LINE = re.compile(r"\bsponsored\s+and\s+administered\s+by\b", _FLAGS)
 # The government's model cover for a Medicare Advantage plan: its second
 # title line, or a material ID that starts with an H or R contract number.
 # A stand-alone drug plan's cover says "Your Medicare Prescription Drug
@@ -131,14 +126,21 @@ _MEDICARE_ADVANTAGE = re.compile(
 _IS_MEDICARE_ADVANTAGE = re.compile(
     r"\bis\s+an?\s+(?:[\w()-]+\s+){0,4}?(?:medicare\s+advantage|MA-?PD)\b", _FLAGS
 )
+# A sentence that asks, or says what would be: never a statement about this plan.
+_ASKS_OR_IF = re.compile(
+    r"^(?:what|which|how|why|when|who|whether|is|are|can|could|do|does|should"
+    r"|if|unless)\b|\b(?:if|whether|unless)\b"
+    # A question heading, run into the next sentence when it has no mark.
+    r"|\b(?:what|which|who|how|why|where|when)\s+(?:is|are)\b",
+    _FLAGS,
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# An individual or family policy's own title. "Individual Coverage" and
+# "Family Coverage" are an employer's contribution tiers: a policy says so.
 _INDIVIDUAL = re.compile(
-    r"\bindividual(?:\s+(?:and|&|or)\s+famil(?:y|ies))?\s+"
+    r"\b(?:individual(?:\s+(?:and|&|or)\s+famil(?:y|ies))?|family)\s+"
     r"(?:(?:health|medical|major\s+medical)\s+)?(?:insurance\s+)?"
-    r"(?:policy|plan|contract|coverage|certificate|evidence\s+of\s+coverage)\b"
-    # "Family Coverage" is a row of an employer's premium table; a family
-    # policy says policy.
-    r"|\bfamily\s+(?:(?:health|medical)\s+)?(?:insurance\s+)?"
-    r"(?:policy|contract|certificate)\b",
+    r"(?:policy|contract|certificate|evidence\s+of\s+coverage)\b",
     _FLAGS,
 )
 _ON_MARKETPLACE = re.compile(
@@ -161,18 +163,32 @@ _ELSEWHERE = re.compile(
     r"|\bfor\s+(?:more\s+)?information\b|\bvisit\b|\blearn\s+more\b|\bother\s+coverage\b",
     _FLAGS,
 )
+# A page that is through work, read on the page with its spaces squashed.
+# None of these is ever on a federal brochure's cover; "Federal Employees
+# Health Benefits" is the program's name, not an employee benefits title.
 _THROUGH_WORK = re.compile(
     r"\bplan\s+sponsor\b|\bsummary\s+plan\s+description\b|\byour\s+employer\b"
-    r"|\bemployer\s+identification\b|\bgroup\s+(?:health\s+)?plan\b"
-    r"|\bgroup\s+(?:number|no\.?|policy)\b|\bpatrocinador\s+del\s+plan\b",
+    r"|\bemployer\s+identification\b|\bpatrocinador\s+del\s+plan\b"
+    r"|\bemployer\s*:|\bsponsored\s+by\b|\bemployees?\s+of\b"
+    # An employee benefits title.
+    r"|(?<!federal\s)\bemployees?\s+(?:medical\s+|health\s+|welfare\s+)?benefits?\b"
+    r"|\bemployee\s+handbook\b"
+    # A contribution tier, or what an employee pays from their pay.
+    r"|\bemployee\s+only\b"
+    r"|\bemployee\s*(?:\+|plus|and)\s*(?:spouse|partner|child(?:ren)?|family|one)\b"
+    r"|\b(?:monthly|weekly|bi-?weekly|semi-?monthly)\s+contributions?\b"
+    r"|\bper\s+pay(?:check|\s+period)\b|\bpayroll\b"
+    # The notice an employer must give about the Marketplace.
+    r"|\bmarketplace\s+(?:coverage\s+options|notice)\b"
+    # A group or retiree Medicare plan, an employer's.
+    r"|\bgroup\s+medicare\b|\bemployer\s+group\b|\bgroup\s+retiree\b"
+    r"|\bretirees?\s+of\b|\bformer\s+employer\b|\bEGWP\b"
+    r"|\bretiree\s+(?:medical|health|plan|coverage|benefits?)\b",
     _FLAGS,
 )
-# The strongest of those: a federal brochure can say "group", never these.
-_NAMES_AN_EMPLOYER = re.compile(
-    r"\bplan\s+sponsor\b|\bsummary\s+plan\s+description\b|\byour\s+employer\b"
-    r"|\bemployer\s+identification\b|\bpatrocinador\s+del\s+plan\b"
-    r"|\bemployer\s*:|\bsponsored\s+by\b|\bemployees?\s+of\b",
-    _FLAGS,
+# Group words: through work, unless the page is a federal brochure's cover.
+_GROUP_WORDS = re.compile(
+    r"\bgroup\s+(?:health\s+)?plan\b|\bgroup\s+(?:number|no\.?|policy)\b", _FLAGS
 )
 
 
@@ -187,28 +203,45 @@ class CoverageKind(NamedTuple):
 def coverage_kind(text: str) -> CoverageKind:
     """The kind of coverage ``text`` plainly is (module docstring); empty
     where its first page does not say."""
-    top = text[:TITLE_CHARS]
-    titles = _titles(top)
-    # Before the employer words: a federal brochure's cover says who it is
-    # "sponsored and administered by", and that is its carrier.
-    federal = FEDERAL_EMPLOYEE if _is_federal(top, titles) else ""
-    if not federal and (_NAMES_AN_EMPLOYER.search(top) or _THROUGH_WORK.search(top)):
+    page = first_page(text)
+    squashed = " ".join(page.split())
+    federal_cover = bool(_BROCHURE_NUMBER.search(page) and _CARRIER_LINE.search(page))
+    if _THROUGH_WORK.search(squashed) or (
+        _GROUP_WORDS.search(squashed) and not federal_cover
+    ):
         return CoverageKind()
-    if _is_drug_list(top):
+    lines = [line for line in _page_lines(page) if line]
+    cover = _cover(lines)
+    titles = [title for title, _ in cover]
+    leading = _leading(cover, lines)
+    federal = (
+        FEDERAL_EMPLOYEE
+        if federal_cover or any(_FEDERAL.search(title) for title in titles)
+        else ""
+    )
+    if any(
+        _DRUG_LIST.search(title) and not _PLAN_TITLE.search(title)
+        for title, _ in leading
+    ):
         # A federal plan's drug list is both.
         return CoverageKind(document_type=FORMULARY, plan_category=federal)
     if federal:
         return CoverageKind(plan_category=federal)
-    squashed = " ".join(top.split())
-    if _MEDICARE_TITLE.search(top) and (
+    if any(_MEDICARE_TITLE.search(title) for title in titles) and (
         any(_MEDICARE_ADVANTAGE.search(title) for title in titles)
-        or _IS_MEDICARE_ADVANTAGE.search(squashed)
+        or _says_it_is_medicare_advantage(squashed)
         or _MEDICARE_ADVANTAGE_COVER.search(squashed)
     ):
         return CoverageKind(plan_category=MEDICARE_ADVANTAGE)
-    if any(_INDIVIDUAL.search(title) for title in titles):
-        # Said of this policy, not as somewhere else a person may shop.
-        said = [line for line in top.splitlines() if not _ELSEWHERE.search(line)]
+    # The policy's title is the first line when it names one, else the
+    # first two read as one: never one line and the next title after it.
+    named = [(title, end) for title, end in leading if _INDIVIDUAL.search(title)]
+    if named:
+        title, end = named[0]
+        # Said in its title, or in the line after it, of this policy: not
+        # as somewhere else a person may shop.
+        said = [title] + lines[end + 1 : end + 2]
+        said = [line for line in said if not _ELSEWHERE.search(line)]
         if any(_OFF_MARKETPLACE.search(line) for line in said):
             return CoverageKind(plan_category=OFF_EXCHANGE)
         if any(_ON_MARKETPLACE.search(line) for line in said):
@@ -216,12 +249,34 @@ def coverage_kind(text: str) -> CoverageKind:
     return CoverageKind()
 
 
-def _is_federal(top: str, titles: list[str]) -> bool:
-    """The program's short name in a title, or what only its own cover has
-    (_FEDERAL_COVER) on a line that is not about other coverage."""
-    return any(_FEDERAL.search(title) for title in titles) or any(
-        _FEDERAL_COVER.search(line) and not _ABOUT_OTHER_COVERAGE.search(line)
-        for line in top.splitlines()
+def _leading(cover: list[tuple[str, int]], lines: list[str]) -> list[tuple[str, int]]:
+    """The page's leading title: its first line when that is a title, and
+    that line wrapped with the next when the two read as one."""
+    leading = cover[:1]
+    if len(cover) > 1 and cover[1][1] == 1 and cover[1][0] != lines[1]:
+        leading.append(cover[1])
+    return leading
+
+
+def first_page(text: str) -> str:
+    """The first page of ``text``: up to the PDF reader's next page marker,
+    and never past TITLE_CHARS characters. A marker with nothing before it
+    opens the first page."""
+    top = text[:TITLE_CHARS]
+    for marker in _PAGE_MARKER_LINE.finditer(top):
+        if top[: marker.start()].strip():
+            return top[: marker.start()]
+    return top
+
+
+def _says_it_is_medicare_advantage(squashed: str) -> bool:
+    """A statement that this plan is a Medicare Advantage plan: never a
+    question, and never what would be if something were so."""
+    return any(
+        _IS_MEDICARE_ADVANTAGE.search(sentence)
+        and not sentence.rstrip().endswith("?")
+        and not _ASKS_OR_IF.search(sentence)
+        for sentence in _SENTENCE_END.split(squashed)
     )
 
 
@@ -230,7 +285,7 @@ def _is_title(line: str) -> bool:
         0 < len(line) <= TITLE_LINE_CHARS
         and len(line.split()) <= TITLE_WORDS
         and (line[0].isupper() or line[0].isdigit())
-        and not line.endswith((".", ",", ";"))
+        and not line.endswith((".", ",", ";", "?"))
         and "$" not in line
         # A contents line ends in its page number.
         and not re.search(r"[^\W\d]\W*\s[0-9]{1,3}$", line)
@@ -241,42 +296,33 @@ def _is_title(line: str) -> bool:
 
 # A page's own marker from the PDF reader, which is no line of the page.
 _PAGE_MARKER = re.compile(r"\[Page [0-9]+\]")
+_PAGE_MARKER_LINE = re.compile(r"^[ \t]*\[Page [0-9]+\][ \t]*$", re.MULTILINE)
 
 
-def _titles(top: str) -> list[str]:
-    """The titles in ``top``: each stored line that reads as one, and each
-    two that follow one another and read as one together (a wrapped title).
-    Never a piece of a sentence wrapped over lines: the line before a title
-    is blank, a title itself, or ends its sentence, and the line after does
-    not carry on in lower case."""
-    lines = [
+def _page_lines(page: str) -> list[str]:
+    return [
         "" if _PAGE_MARKER.fullmatch(line.strip()) else line.strip()
-        for line in top.splitlines()
+        for line in page.splitlines()
     ]
 
-    def starts_fresh(at: int) -> bool:
-        before = lines[at - 1] if at else ""
-        return not before or _is_title(before) or before.endswith((".", ":", "!", "?"))
 
-    def ends_there(at: int) -> bool:
-        after = lines[at + 1] if at + 1 < len(lines) else ""
-        return not after or not after[0].islower()
+def _cover(lines: list[str]) -> list[tuple[str, int]]:
+    """The titles the page opens with, before its first line that is not a
+    title, each with the index of its last line: each line, and each two
+    that follow one another and read as one together (a wrapped title).
+    Never a piece of a sentence wrapped over lines: a title is not followed
+    by a line that carries on in lower case."""
 
-    found = []
+    def carries_on(at: int) -> bool:
+        return at < len(lines) and lines[at][:1].islower()
+
+    found: list[tuple[str, int]] = []
     for at, line in enumerate(lines):
-        if not line or not starts_fresh(at):
-            continue
-        if _is_title(line) and ends_there(at):
-            found.append(line)
-        if at + 1 < len(lines) and lines[at + 1]:
+        if not _is_title(line) or carries_on(at + 1):
+            break
+        found.append((line, at))
+        if at + 1 < len(lines):
             pair = f"{line} {lines[at + 1]}"
-            if _is_title(pair) and ends_there(at + 1):
-                found.append(pair)
+            if _is_title(pair) and not carries_on(at + 2):
+                found.append((pair, at + 1))
     return found
-
-
-def _is_drug_list(top: str) -> bool:
-    """A title names a drug list, before any plan document's own title."""
-    title = _PLAN_TITLE.search(top)
-    before_title = top[: title.start()] if title else top
-    return any(_DRUG_LIST.search(line) for line in _titles(before_title))

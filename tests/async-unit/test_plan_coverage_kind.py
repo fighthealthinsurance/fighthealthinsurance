@@ -1,6 +1,8 @@
 """The kind of coverage a shared plan file's first page plainly gives
 (plan_coverage_kind): a drug list, a federal employee plan, Medicare
-Advantage, or an individual policy on or off the Marketplace. Rules only.
+Advantage, or an individual policy on or off the Marketplace. Rules only,
+and empty is better than wrong: only the first page's own cover or leading
+title counts, and a page that is through work is never relabelled.
 
 An employer's booklet that mentions Medicare or its formulary is none of
 these, and a Medicare title that does not say which kind is left alone.
@@ -12,6 +14,7 @@ from fighthealthinsurance.plan_coverage_kind import (
     TITLE_CHARS,
     CoverageKind,
     coverage_kind,
+    first_page,
 )
 
 BODY = "Covered services and what the plan pays for them. " * 200
@@ -66,7 +69,6 @@ class TestAFederalEmployeePlan:
             "Federal Employees Health Benefits Program",
             "A fee-for-service plan in the FEHB Program",
             "Postal Service Health Benefits Program",
-            "RI 71-005",
         ],
     )
     def test_its_first_page_says_so(self, line):
@@ -74,9 +76,12 @@ class TestAFederalEmployeePlan:
             plan_category="federal_employee"
         )
 
-    def test_it_is_one_even_with_group_words_on_the_page(self):
+    def test_a_brochure_number_without_its_carrier_line_is_not_enough(self):
+        assert coverage_kind(page("2026 Plan Brochure", "RI 71-005")) == CoverageKind()
+
+    def test_group_words_leave_a_page_with_the_programs_name_alone(self):
         text = page("Federal Employees Health Benefits Program", "Group number 12")
-        assert coverage_kind(text).plan_category == "federal_employee"
+        assert coverage_kind(text) == CoverageKind()
 
 
 class TestMedicareAdvantage:
@@ -390,9 +395,17 @@ class TestTheStandardCovers:
             plan_category="federal_employee"
         )
 
-    def test_its_brochure_number_alone_is_enough(self):
+    def test_its_brochure_number_and_carrier_line_are_enough(self):
         cover = [line for line in self.FEDERAL_COVER if "Federal" not in line]
         assert coverage_kind(page(*cover)).plan_category == "federal_employee"
+
+    def test_its_cover_is_one_even_with_group_words_on_it(self):
+        text = page(*self.FEDERAL_COVER, "Group number 12")
+        assert coverage_kind(text).plan_category == "federal_employee"
+
+    def test_its_cover_that_names_an_employer_is_left_alone(self):
+        text = page(*self.FEDERAL_COVER, "Plan Sponsor: Crumpler Cooperative")
+        assert coverage_kind(text) == CoverageKind()
 
     @pytest.mark.parametrize(
         "line",
@@ -453,3 +466,112 @@ def test_a_plain_plan_document_has_no_kind():
 
 def test_text_with_nothing_in_it_has_no_kind():
     assert coverage_kind("") == CoverageKind()
+
+
+class TestTheFirstPageEndsAtItsMarker:
+    def test_a_short_cover_does_not_borrow_the_next_pages_heading(self):
+        text = (
+            "\n\n[Page 1]\nCrumpler Cooperative Gold Plan\n\n"
+            "[Page 2]\nPrescription Drug List\n" + BODY
+        )
+        assert coverage_kind(text) == CoverageKind()
+
+    def test_a_drug_list_on_page_two_does_not_count(self):
+        text = "\n\n[Page 1]\nWelcome\n\n[Page 2]\n2026 Formulary\n" + BODY
+        assert coverage_kind(text) == CoverageKind()
+
+    def test_the_first_pages_own_title_still_counts(self):
+        text = "\n\n[Page 1]\n2026 Formulary\n\n[Page 2]\nCrumpler Gold\n" + BODY
+        assert coverage_kind(text) == CoverageKind(document_type="formulary")
+
+    def test_the_first_page_is_the_text_before_the_second_marker(self):
+        text = "\n\n[Page 1]\nWelcome\n\n[Page 2]\nFormulary\n"
+        assert first_page(text) == "\n\n[Page 1]\nWelcome\n\n"
+
+    def test_text_with_no_markers_is_read_to_the_bound(self):
+        assert first_page(BODY) == BODY[:TITLE_CHARS]
+
+
+class TestWhatOnceRelabelledAPlanThroughWork:
+    """Each of these gave a kind before the rules were kept to the cover
+    and the leading title; each must give none."""
+
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            # An employer's plan that points at the federal program.
+            (
+                "Summary Plan Description",
+                "Plan Sponsor: Crumpler Cooperative",
+                "For information about the Federal Employees Health Benefits Program,",
+                "visit OPM.",
+            ),
+            # A drug list as a section heading, not the leading title.
+            (
+                "Crumpler Cooperative",
+                "2026 Employee Medical Benefits",
+                "Formulary Changes",
+            ),
+            ("Crumpler Cooperative", "Gold PPO", "Formulary Changes"),
+            # Medicare Advantage asked about, or as a group or retiree plan.
+            ("Summary of Benefits", "What is a Medicare Advantage plan?"),
+            (
+                "Crumpler Gold (HMO)",
+                "2026 Summary of Benefits",
+                "What is a Medicare Advantage plan",
+            ),
+            (
+                "Evidence of Coverage",
+                "If your plan is a Medicare Advantage plan, it pays first.",
+            ),
+            (
+                "Crumpler Cooperative Group Medicare Advantage (PPO)",
+                "Evidence of Coverage",
+            ),
+            ("Employer Group Medicare Advantage (PPO)", "Evidence of Coverage"),
+            (
+                "Evidence of Coverage",
+                "For retirees of Crumpler Cooperative",
+                "Crumpler Gold (HMO) is a Medicare Advantage plan.",
+            ),
+            (
+                "Evidence of Coverage",
+                "Coverage through your former employer",
+                "Crumpler Gold (HMO) is a Medicare Advantage plan.",
+            ),
+            # A contribution tier and the employer's Marketplace notice.
+            (
+                "2026 Employee Benefits Guide",
+                "Monthly Contributions",
+                "Individual Coverage",
+                "$120/month",
+                "Health Insurance Marketplace Notice",
+            ),
+            (
+                "Monthly Contributions",
+                "Individual Coverage",
+                "Sold on the Health Insurance Marketplace.",
+            ),
+            ("Individual Coverage", "Sold on the Health Insurance Marketplace."),
+            (
+                "Health Insurance Marketplace Coverage Options",
+                "Individual Health Policy",
+                "Sold on the Health Insurance Marketplace.",
+            ),
+            # Marketplace words that are not beside the policy's title.
+            (
+                "Individual Health Policy",
+                "Crumpler Health Mutual",
+                "Sold on the Health Insurance Marketplace.",
+            ),
+            # An employee benefits title rules out every kind.
+            ("Employee Benefits Guide", "Federal Employees Health Benefits Program"),
+            ("2026 Employee Benefits", "Prescription Drug List"),
+        ],
+    )
+    def test_it_gives_no_kind(self, lines):
+        assert coverage_kind(page(*lines)) == CoverageKind()
+
+    def test_the_federal_programs_name_is_no_employee_benefits_title(self):
+        text = page("Federal Employees Health Benefits Program", "2026 Plan Brochure")
+        assert coverage_kind(text) == CoverageKind(plan_category="federal_employee")
