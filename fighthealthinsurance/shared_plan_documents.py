@@ -1265,6 +1265,15 @@ def plan_shares() -> list[Share]:
         found["link_count" if is_link else "file_count"] += 1
         if not is_link and not is_document(status, cleaned_text):
             continue
+        if not found.get("category_counted"):
+            # From the first row counted: an unreadable file first says
+            # nothing of what the batch is.
+            found["category_counted"] = True
+            found["category"] = (
+                FORMULARY_KIND
+                if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY
+                else category
+            )
         # A company the person typed counts once a reading or staff confirms
         # it; one on a drug list, or on coverage that is not through work,
         # never (PolicyDocument.through_work).

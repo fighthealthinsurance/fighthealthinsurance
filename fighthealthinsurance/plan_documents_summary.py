@@ -193,7 +193,7 @@ def window_counts(first: datetime.date, last: datetime.date) -> dict[str, int]:
             counts["not_a_plan"] += 1
         elif is_document(status, text):
             counts["read"] += 1
-            group = PolicyDocument.kind_group(document_type, category)
+            group = PolicyDocument.kind_group(document_type, category, category_source)
             counts[f"read_{group}"] += 1
             # Only a plan through work has a company to find.
             through_work = PolicyDocument.through_work(

@@ -26,7 +26,12 @@ from django.utils import timezone
 from fighthealthinsurance.chat_forms import UnderstandPolicyForm
 from fighthealthinsurance.models import PlanSponsor, PolicyDocument
 from fighthealthinsurance.plan_coverage_kind import coverage_kind
-from fighthealthinsurance.plan_documents_processing import alink_company, label_kind
+from fighthealthinsurance.plan_documents_processing import (
+    alink_company,
+    aprocess_document,
+    kind_changes,
+    label_kind,
+)
 from fighthealthinsurance.plan_documents_summary import window_counts
 from fighthealthinsurance.shared_plan_documents import employer_plan_count, share_counts
 
@@ -81,6 +86,55 @@ def company(name="Crumpler Cooperative"):
     return PlanSponsor.objects.create(name=name, normalized_name=name.lower())
 
 
+async def _sponsor_said(system_prompts, prompt, validator=None, **kwargs):
+    # Our models, faked: the sponsor's answer wherever it fits the question.
+    return SPONSOR_ANSWER if validator is None or validator(SPONSOR_ANSWER) else None
+
+
+def received_row(**fields):
+    return shared_row(
+        "",
+        processing_status=PolicyDocument.PROCESSING_RECEIVED,
+        filename="plan.txt",
+        **fields,
+    )
+
+
+def read_through(doc, text):
+    """The real reading of a received row whose stored file holds ``text``."""
+    with patch(
+        "fighthealthinsurance.plan_documents_processing._read_stored",
+        return_value=text.encode(),
+    ), patch("fighthealthinsurance.ml.ml_inference.infer_with_fallback", _sponsor_said):
+        async_to_sync(aprocess_document)(str(doc.pk))
+    doc.refresh_from_db()
+    return doc
+
+
+def staff_user():
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.create_superuser(
+        username="mary_fraser", password="pw-for-tests", email=""
+    )
+
+
+def staff_changed(doc, fields):
+    """An admin history entry from before document_type_source, as the
+    admin writes one when staff change ``fields`` (their labels)."""
+    from django.contrib.admin.models import CHANGE, LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    LogEntry.objects.create(
+        user=staff_user(),
+        content_type=ContentType.objects.get_for_model(PolicyDocument),
+        object_id=str(doc.pk),
+        object_repr=str(doc.pk),
+        action_flag=CHANGE,
+        change_message=json.dumps([{"changed": {"fields": fields}}]),
+    )
+
+
 class AReadingLabelsTheKindTest(TestCase):
     def test_a_drug_list_is_one_by_its_document_type(self):
         self.assertEqual(kind(labelled(DRUG_LIST)), ("formulary", "unknown", ""))
@@ -126,6 +180,118 @@ class AReadingLabelsTheKindTest(TestCase):
         self.assertEqual(doc.document_type, "other")
 
 
+class TheReadingItselfLabelsTheKindTest(TestCase):
+    def test_a_drug_list_read_from_its_file_is_labelled_and_not_linked(self):
+        # The sponsor line is past the first page, where only the model reads it.
+        text = DRUG_LIST + BODY * 2 + "\nPlan Sponsor: Crumpler Cooperative\n"
+        doc = read_through(received_row(), text)
+        self.assertEqual(
+            (doc.processing_status, type_source(doc), doc.plan_sponsor),
+            (PolicyDocument.PROCESSING_READY, ("formulary", "rules"), None),
+        )
+
+    def test_a_plan_through_work_read_from_its_file_is_linked(self):
+        doc = read_through(received_row(), EMPLOYER)
+        self.assertEqual(
+            (type_source(doc), doc.plan_sponsor.name),
+            (("other", ""), "Crumpler Cooperative"),
+        )
+
+    def test_a_labelling_error_still_looks_the_company_up(self):
+        with patch(
+            "fighthealthinsurance.plan_documents_processing.label_kind",
+            side_effect=RuntimeError("Crumpler Cooperative's own words"),
+        ), patch(
+            "fighthealthinsurance.plan_documents_processing.logger.warning"
+        ) as warn:
+            doc = read_through(received_row(), EMPLOYER)
+        self.assertEqual(
+            (doc.processing_status, doc.plan_sponsor.name, doc.company_lookup_failures),
+            (PolicyDocument.PROCESSING_READY, "Crumpler Cooperative", 0),
+        )
+        said = " ".join(str(call.args) for call in warn.call_args_list)
+        self.assertIn("RuntimeError", said)
+        self.assertNotIn("own words", said)
+
+
+class WhoseKindWinsTest(TestCase):
+    def test_a_drug_list_never_takes_out_a_plan_type_staff_set(self):
+        doc = labelled(
+            DRUG_LIST, plan_category="employer_erisa", plan_category_source="staff"
+        )
+        self.assertEqual(
+            (type_source(doc), kind(doc)),
+            (("other", ""), ("other", "employer_erisa", "staff")),
+        )
+
+    def test_nor_one_the_person_gave(self):
+        doc = labelled(DRUG_LIST, plan_category="employer_erisa")
+        self.assertEqual(kind(doc), ("other", "employer_erisa", ""))
+
+    def test_the_cover_replaces_a_plan_type_only_our_model_read(self):
+        doc = labelled(
+            MEDICARE, plan_category="employer_erisa", plan_category_source="model"
+        )
+        self.assertEqual(kind(doc), ("other", "medicare_advantage", "rules"))
+
+    def test_a_drug_list_is_labelled_over_a_plan_type_our_model_read(self):
+        doc = labelled(
+            DRUG_LIST, plan_category="employer_erisa", plan_category_source="model"
+        )
+        self.assertEqual(type_source(doc), ("formulary", "rules"))
+
+
+class StaffChoicesFromBeforeTheyWereMarkedTest(TestCase):
+    def test_a_document_type_staff_changed_in_the_admin_is_not_relabelled(self):
+        doc = shared_row(DRUG_LIST)
+        staff_changed(doc, ["Document type"])
+        label_kind(doc.pk, coverage_kind(DRUG_LIST))
+        doc.refresh_from_db()
+        self.assertEqual(type_source(doc), ("other", ""))
+
+    def test_a_change_to_another_field_does_not_count(self):
+        doc = shared_row(DRUG_LIST)
+        staff_changed(doc, ["Insurer name"])
+        self.assertEqual(
+            kind_changes(doc, coverage_kind(DRUG_LIST)),
+            {"document_type": "formulary", "document_type_source": "rules"},
+        )
+
+    def test_the_command_skips_them_and_says_how_many(self):
+        doc = shared_row(DRUG_LIST)
+        staff_changed(doc, ["Document type"])
+        out = StringIO()
+        call_command("check_shared_plan_kinds", "--apply", stdout=out)
+        doc.refresh_from_db()
+        self.assertEqual(type_source(doc), ("other", ""))
+        self.assertIn("1 skipped: staff changed their document type", out.getvalue())
+
+
+class StaffChangingTheDocumentTypeTest(TestCase):
+    def test_the_admin_form_marks_it_as_staffs(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.test import RequestFactory
+
+        from fighthealthinsurance.admin import PolicyDocumentAdmin
+
+        doc = labelled(DRUG_LIST)
+        request = RequestFactory().post("/")
+        request.user = staff_user()
+        model_admin = PolicyDocumentAdmin(PolicyDocument, AdminSite())
+        Form = model_admin.get_form(request, doc, change=True)
+        data = {
+            name: value
+            for name, value in Form(instance=doc).initial.items()
+            if value is not None
+        }
+        data["document_type"] = "other"
+        form = Form(data, instance=doc)
+        self.assertTrue(form.is_valid(), form.errors)
+        model_admin.save_model(request, form.save(commit=False), form, change=True)
+        doc.refresh_from_db()
+        self.assertEqual(type_source(doc), ("other", "staff"))
+
+
 class OnlyAPlanThroughWorkGetsACompanyTest(TestCase):
     def link(self, doc):
         async def says(system_prompts, prompt, validator=None, **kwargs):
@@ -164,6 +330,19 @@ class OnlyAPlanThroughWorkGetsACompanyTest(TestCase):
     def test_their_lookup_still_counts_as_finished(self):
         doc = self.link(labelled(self.with_sponsor_line(FEDERAL)))
         self.assertEqual(doc.company_lookup_failures, 0)
+
+    def test_settling_or_filling_that_fails_still_leaves_the_company(self):
+        for step in ("asettle_carried_insurer", "afill_plan_facts"):
+            with self.subTest(step):
+                with patch(
+                    f"fighthealthinsurance.plan_documents_processing.{step}",
+                    side_effect=RuntimeError,
+                ):
+                    doc = self.link(shared_row(EMPLOYER))
+                self.assertEqual(
+                    (doc.plan_sponsor.name, doc.company_lookup_failures),
+                    ("Crumpler Cooperative", 1),
+                )
 
 
 class TheCountsLeaveThemOutOfPlansThroughWorkTest(TestCase):
@@ -249,6 +428,18 @@ class TheCountsLeaveThemOutOfPlansThroughWorkTest(TestCase):
         )
         self.assertEqual(employer_plan_count(), 0)
 
+    def test_a_batch_takes_its_kind_from_its_first_row_counted(self):
+        batch = uuid.uuid4()
+        shared_row(
+            "",
+            share_batch=batch,
+            processing_status=PolicyDocument.PROCESSING_UNREADABLE,
+            plan_category="employer_erisa",
+        )
+        shared_row(DRUG_LIST, share_batch=batch, document_type="formulary")
+        kinds = {row["kind"]: row["plans"] for row in share_counts(TODAY)["kinds"]}
+        self.assertEqual(kinds, {"Drug List (Formulary)": 1})
+
     def test_the_staff_counts_show_a_drug_list_as_its_own_kind(self):
         shared_row(DRUG_LIST, document_type="formulary", plan_category="employer_erisa")
         kinds = {row["kind"]: row["plans"] for row in share_counts(TODAY)["kinds"]}
@@ -281,6 +472,13 @@ class TheStaffSummarySplitsByKindTest(TestCase):
                 "read_other_coverage": 1,
             },
         )
+
+    def test_a_plan_type_only_our_model_read_counts_as_through_work(self):
+        shared_row(
+            MEDICARE, plan_category="medicare_advantage", plan_category_source="model"
+        )
+        counts = self.counts()
+        self.assertEqual((counts["read_through_work"], counts["read_medicare"]), (1, 0))
 
     def test_only_a_plan_through_work_is_naming_no_company(self):
         shared_row(EMPLOYER)
@@ -318,6 +516,12 @@ class LabellingRowsAlreadyReadTest(TestCase):
         self.run_command()
         self.drug_list.refresh_from_db()
         self.assertEqual(self.drug_list.document_type, "other")
+
+    def test_counting_leaves_every_field_of_every_row_as_it_was(self):
+        rows = PolicyDocument.objects.order_by("pk")
+        before = list(rows.values())
+        self.run_command()
+        self.assertEqual(list(rows.values()), before)
 
     def test_it_prints_no_text_from_a_file(self):
         out = self.run_command()
@@ -386,6 +590,16 @@ class EveryPlanTypeHasWhatItNeedsTest(TestCase):
             and category not in MLPolicyDocHelper.PLAN_REGULATOR_CONTEXT
         ]
         self.assertEqual(missing, [])
+
+    def test_a_federal_employee_plans_context_gives_its_appeal_steps(self):
+        from fighthealthinsurance.ml.ml_policy_doc_helper import MLPolicyDocHelper
+
+        context = MLPolicyDocHelper.PLAN_REGULATOR_CONTEXT["federal_employee"]
+        self.assertIn("U.S. Office of Personnel Management (OPM)", context)
+        self.assertIn(
+            "goes to the plan for reconsideration first, then to OPM for review",
+            context,
+        )
 
     def test_the_form_and_the_model_offer_the_same_plan_types(self):
         self.assertEqual(

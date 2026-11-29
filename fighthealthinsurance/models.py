@@ -5489,12 +5489,15 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
     )
 
     @classmethod
-    def kind_group(cls, document_type: str, plan_category: str) -> str:
+    def kind_group(
+        cls, document_type: str, plan_category: str, plan_category_source: str = ""
+    ) -> str:
         """Which of KIND_GROUP_LABELS a document of this type and plan
-        category is counted under."""
+        category is counted under, by through_work's rule: a plan type only
+        our model read is still through work."""
         if document_type == cls.DOCUMENT_TYPE_FORMULARY:
             return "formulary"
-        if (plan_category or "") in cls.THROUGH_WORK_CATEGORIES:
+        if cls.through_work(document_type, plan_category, plan_category_source):
             return "through_work"
         return cls.KIND_GROUPS.get(plan_category, "other_coverage")
 
