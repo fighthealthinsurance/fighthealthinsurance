@@ -1234,6 +1234,121 @@ def test_crd_probes_do_not_read_an_api_error_as_a_missing_operator():
     assert "not found" in fn and "exit 1" in fn
 
 
+_CRD = "podmonitors.monitoring.coreos.com"
+_CRD_FOUND = f'echo "customresourcedefinition.apiextensions.k8s.io/{_CRD}"; exit 0'
+_CRD_NOT_FOUND = (
+    "echo 'Error from server (NotFound): customresourcedefinitions.apiextensions.k8s.io"
+    f' "{_CRD}" not found\' >&2; exit 1'
+)
+_CRD_FORBIDDEN = (
+    "echo 'Error from server (Forbidden): customresourcedefinitions.apiextensions.k8s.io"
+    f' "{_CRD}" is forbidden: User "deployer" cannot get resource'
+    ' "customresourcedefinitions" in API group "apiextensions.k8s.io" at the'
+    " cluster scope' >&2; exit 1"
+)
+
+
+def _run_crd_present(get_crd: str, discovery: str = "exit 0"):
+    """crd_present from build.sh, under its own set -e and pipefail, against
+    a stub kubectl whose `get crd` and `api-resources` run the given shell.
+    Returns the result and the kubectl calls made."""
+    import os
+    import pathlib
+    import subprocess
+    import tempfile
+
+    fn = _extract_shell_function(_build_script(), "crd_present")
+    with tempfile.TemporaryDirectory() as tmp:
+        calls = pathlib.Path(tmp) / "calls"
+        shim = pathlib.Path(tmp) / "kubectl"
+        shim.write_text(
+            "#!/bin/bash\n"
+            f'echo "$*" >> "{calls}"\n'
+            'case " $* " in\n'
+            f"  *' get crd '*) {get_crd} ;;\n"
+            f"  *' api-resources '*) {discovery} ;;\n"
+            "esac\n"
+            "exit 3\n"
+        )
+        shim.chmod(0o755)
+        env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
+        script = (
+            "set -e -o pipefail\n"
+            + fn
+            + f"\nif crd_present {_CRD}; then echo PRESENT; else echo ABSENT; fi\n"
+        )
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+        return result, calls.read_text() if calls.exists() else ""
+
+
+def test_crd_presence_takes_get_crds_answer_when_it_has_one():
+    found, calls = _run_crd_present(_CRD_FOUND)
+    assert found.returncode == 0 and "PRESENT" in found.stdout, found.stderr
+    assert "api-resources" not in calls
+
+    missing, calls = _run_crd_present(_CRD_NOT_FOUND)
+    assert missing.returncode == 0 and "ABSENT" in missing.stdout, missing.stderr
+    assert "api-resources" not in calls
+
+
+def test_crd_presence_asks_discovery_when_get_crd_is_refused():
+    """Reading a CRD takes a cluster-wide grant that a namespaced login
+    lacks, so `get crd` answers Forbidden even where the CRD is installed.
+    API discovery, which every logged-in user may read, lists the resource
+    as <plural>.<group> under the group after the CRD name's first dot."""
+    listed, calls = _run_crd_present(
+        _CRD_FORBIDDEN,
+        f"printf '%s\\n' servicemonitors.monitoring.coreos.com {_CRD}; exit 0",
+    )
+    assert listed.returncode == 0 and "PRESENT" in listed.stdout, listed.stderr
+    assert "api-resources --api-group=monitoring.coreos.com -o name" in calls
+
+    not_listed, _ = _run_crd_present(
+        _CRD_FORBIDDEN, "printf '%s\\n' servicemonitors.monitoring.coreos.com; exit 0"
+    )
+    assert not_listed.returncode == 0 and "ABSENT" in not_listed.stdout
+
+    no_group, _ = _run_crd_present(_CRD_FORBIDDEN, "exit 0")
+    assert no_group.returncode == 0 and "ABSENT" in no_group.stdout
+
+
+def test_crd_presence_asks_discovery_on_any_other_get_crd_failure():
+    timed_out = "echo 'error: context deadline exceeded' >&2; exit 1"
+    result, calls = _run_crd_present(timed_out, f"echo {_CRD}; exit 0")
+    assert result.returncode == 0 and "PRESENT" in result.stdout, result.stderr
+    assert "api-resources" in calls
+
+
+def test_crd_presence_takes_a_listing_from_a_partly_failed_discovery():
+    """One aggregated API being down fails all of discovery, but the groups
+    it could read are still listed."""
+    result, _ = _run_crd_present(
+        _CRD_FORBIDDEN,
+        f"echo {_CRD}; echo 'error: unable to retrieve the complete list of"
+        " server APIs: metrics.k8s.io/v1beta1: the server is currently unable"
+        " to handle the request' >&2; exit 1",
+    )
+    assert result.returncode == 0 and "PRESENT" in result.stdout, result.stderr
+
+
+def test_crd_presence_refuses_to_guess_when_discovery_fails_too():
+    for discovery in (
+        "echo 'error: You must be logged in to the server (Unauthorized)' >&2; exit 1",
+        # The name inside an error is not a listing.
+        f"echo 'error: {_CRD} could not be listed' >&2; exit 1",
+    ):
+        result, _ = _run_crd_present(_CRD_FORBIDDEN, discovery)
+        assert result.returncode != 0, result.stdout
+        assert "PRESENT" not in result.stdout and "ABSENT" not in result.stdout
+        assert "refusing to guess" in result.stderr
+
+
 def test_deploy_script_enables_pipefail():
     """Every pipe here is `envsubst < manifest | kubectl apply -f -`. Without
     pipefail only kubectl's status counts, so an envsubst that died partway

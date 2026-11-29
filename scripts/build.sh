@@ -214,15 +214,29 @@ deployment_present() {
 # installed", silently skipping the PodMonitors and alert rules and printing a
 # message that says the cluster does not have the operator. That is the same
 # no-metrics gap the apply ordering above exists to close (external review).
+# Reading a CRD takes a cluster-wide grant that a namespaced login lacks, so
+# any other failure asks API discovery, which every logged-in user may read.
 crd_present() {
-    local out
-    if out=$(kubectl --request-timeout=30s get crd "$1" -o name 2>&1); then
+    local crd="$1" out listed
+    if out=$(kubectl --request-timeout=30s get crd "$crd" -o name 2>&1); then
         return 0
     fi
     if printf '%s' "$out" | grep -qi "not found"; then
         return 1
     fi
-    echo "kubectl get crd $1 failed, refusing to guess whether it exists: $out" >&2
+    # Discovery lists the resource as <plural>.<group>, the CRD's own name;
+    # its group is that name after the first dot.
+    if listed=$(kubectl --request-timeout=30s api-resources --api-group="${crd#*.}" -o name 2>&1); then
+        if printf '%s\n' "$listed" | grep -qxF "$crd"; then
+            return 0
+        fi
+        return 1
+    fi
+    # A failure elsewhere in discovery still lists the groups it could read.
+    if printf '%s\n' "$listed" | grep -qxF "$crd"; then
+        return 0
+    fi
+    echo "kubectl get crd $crd failed ($out), and API discovery did too, refusing to guess whether it exists: $listed" >&2
     exit 1
 }
 
