@@ -2525,6 +2525,12 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
             if fact in form.changed_data:
                 setattr(obj, f"{fact}_source", "staff")
                 fields.append(f"{fact}_source")
+        # The insurer's catalog company or plan, set by staff, settles the
+        # insurer too: a reading never drops it with one from the appeal.
+        if {"insurance_company_obj", "insurance_plan_obj"} & set(form.changed_data):
+            if "insurer_name_source" not in fields:
+                obj.insurer_name_source = "staff"
+                fields.append("insurer_name_source")
         # Only what the form changed: the encrypted fields it excludes are
         # never written back from what this request read.
         if change:
@@ -2571,7 +2577,11 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         # A shared file read as a plan, or as not a plan, that is a person's
         # own papers: its text goes, the encrypted file stays, and it is
         # never counted. Removed rows, spam and rows waiting are left alone.
+        # The rows by id: a changelist filtered by status no longer holds
+        # them once their status changes.
+        selected = list(queryset.values_list("pk", flat=True))
         updated = queryset.filter(
+            pk__in=selected,
             source__in=PolicyDocument.SHARED_FILE_SOURCES,
             processing_status__in=(
                 PolicyDocument.PROCESSING_READY,
@@ -2583,6 +2593,14 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
             plan_sponsor_evidence="",
             staff_says_plan=False,
         )
+        # A person's own papers have no plan insurer: one copied from the
+        # appeal, never checked, is the denial's.
+        from fighthealthinsurance.plan_documents_processing import (
+            NO_INSURER,
+            not_plans_with_appeal_insurer,
+        )
+
+        not_plans_with_appeal_insurer().filter(pk__in=selected).update(**NO_INSURER)
         logger.info(
             f"Staff user {request.user.pk} marked {updated} policy document(s) "
             "as personal papers"
@@ -2590,7 +2608,7 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         self.message_user(
             request,
             f"{updated} marked as personal papers: text cleared, file kept; "
-            f"{queryset.count() - updated} were not shared files read as a plan "
+            f"{len(selected) - updated} were not shared files read as a plan "
             "or as not a plan.",
         )
 

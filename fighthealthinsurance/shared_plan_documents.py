@@ -23,6 +23,7 @@ files and links and keeps what they told us about the plan
 import datetime
 import hashlib
 import hmac
+import re
 import time
 import uuid
 from collections import Counter
@@ -422,7 +423,7 @@ def save_shared_documents(
     away from the request. Links count against a budget of their own.
 
     ``details`` holds what is known about the plan: plan_category,
-    plan_year, state, insurer_name, employer_name, premium_amount,
+    plan_year, state, insurer_name, insurer_name_source, employer_name, premium_amount,
     premium_period, who_is_covered, insurance_company_obj and
     insurance_plan_obj, each optional. Raises OverDailyBudget, storing
     nothing, when today's budget for everyone from ``source`` has no room
@@ -451,6 +452,7 @@ def save_shared_documents(
         "plan_year": details.get("plan_year"),
         "state": details.get("state") or "",
         "insurer_name": (details.get("insurer_name") or "").strip()[:200],
+        "insurer_name_source": details.get("insurer_name_source") or "",
         "employer_name": (details.get("employer_name") or "").strip()[:200],
         "premium_amount": details.get("premium_amount"),
         "premium_period": details.get("premium_period") or "",
@@ -832,7 +834,8 @@ _PLAN_SOURCE_CATEGORIES = {
 def details_from_denial(denial: Any) -> dict[str, Any]:
     """What an appeal already knows about the plan, for its shared copies:
     insurer, plan, employer, state and kind of plan. Nothing about the
-    person or the claim."""
+    person or the claim. The insurer is the denial's, marked as unchecked
+    (PolicyDocument.INSURER_FROM_APPEAL)."""
     from fighthealthinsurance.state_help import get_states_sorted_by_name
 
     names = {
@@ -850,7 +853,8 @@ def details_from_denial(denial: Any) -> dict[str, Any]:
             break
 
     company = denial.insurance_company_obj
-    insurer_name = (denial.insurance_company or "").strip()
+    # "Crumpler Health's" in a letter's sentence is Crumpler Health.
+    insurer_name = re.sub(r"['\u2019]s$", "", (denial.insurance_company or "").strip())
     if not insurer_name and company is not None:
         insurer_name = company.name
     if company is None:
@@ -859,6 +863,10 @@ def details_from_denial(denial: Any) -> dict[str, Any]:
         "plan_category": plan_category,
         "state": state,
         "insurer_name": insurer_name,
+        # The denial's insurer, until the file's reading settles it.
+        "insurer_name_source": (
+            PolicyDocument.INSURER_FROM_APPEAL if insurer_name else ""
+        ),
         "employer_name": (denial.employer_name or "").strip(),
         "insurance_company_obj": company,
         "insurance_plan_obj": denial.insurance_plan_obj,

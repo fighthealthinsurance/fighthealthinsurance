@@ -5563,12 +5563,21 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
     # shared file ("model"), or staff ("staff"); blank when the person gave
     # it or nobody has. A reading fills only an empty fact, never staff's.
     PLAN_FACT_SOURCE_CHOICES = (("model", "Our model"), ("staff", "Staff"))
+    # An insurer copied from the appeal describes the denial, not this file:
+    # the file's reading keeps it, replaces it or drops it
+    # (plan_documents_processing.settled_insurer).
+    INSURER_FROM_APPEAL = "appeal"
+    INSURER_APPEAL_CHECKED = "appeal_ok"
+    INSURER_SOURCE_CHOICES = PLAN_FACT_SOURCE_CHOICES + (
+        (INSURER_FROM_APPEAL, "The appeal, not checked against the file"),
+        (INSURER_APPEAL_CHECKED, "The appeal, and the file names it"),
+    )
     insurer_name_source = models.CharField(
         max_length=10,
         blank=True,
         default="",
         db_default="",
-        choices=PLAN_FACT_SOURCE_CHOICES,
+        choices=INSURER_SOURCE_CHOICES,
         verbose_name="insurer found by",
     )
     plan_year_source = models.CharField(
