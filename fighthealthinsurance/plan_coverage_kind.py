@@ -19,9 +19,10 @@ leading title is the first of them, alone or wrapped with the next.
 
 First, a page that is through work is never relabelled: one that names an
 employer or plan sponsor, a summary plan description, an employee benefits
-title, a contribution tier, the employer's Marketplace notice, or a group
-or retiree Medicare plan. Group words ("group number") rule out every kind
-but a federal brochure's cover, which carries them.
+title, a contribution tier, the employer's Marketplace notice, a group
+Medicare plan, or retiree wording anywhere ("retirees", "retired
+employees", "retirement system"). Group words ("group number") rule out
+every kind but a federal brochure's cover, which carries them.
 
 - A drug list: its leading title names one ("2026 Formulary", "Your
   Prescription Drug List") and is not a plan document's own title.
@@ -180,10 +181,9 @@ _THROUGH_WORK = re.compile(
     r"|\bper\s+pay(?:check|\s+period)\b|\bpayroll\b"
     # The notice an employer must give about the Marketplace.
     r"|\bmarketplace\s+(?:coverage\s+options|notice)\b"
-    # A group or retiree Medicare plan, an employer's.
-    r"|\bgroup\s+medicare\b|\bemployer\s+group\b|\bgroup\s+retiree\b"
-    r"|\bretirees?\s+of\b|\bformer\s+employer\b|\bEGWP\b"
-    r"|\bretiree\s+(?:medical|health|plan|coverage|benefits?)\b",
+    # A group or retiree plan, an employer's: any retiree wording.
+    r"|\bgroup\s+medicare\b|\bemployer\s+group\b|\bformer\s+employer\b|\bEGWP\b"
+    r"|\bretirees?\b|\bretired\s+employees?\b|\bretirement\s+system\b",
     _FLAGS,
 )
 # Group words: through work, unless the page is a federal brochure's cover.

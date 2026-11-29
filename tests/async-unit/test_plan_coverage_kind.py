@@ -539,6 +539,23 @@ class TestWhatOnceRelabelledAPlanThroughWork:
                 "Coverage through your former employer",
                 "Crumpler Gold (HMO) is a Medicare Advantage plan.",
             ),
+            # Retiree wording anywhere on the page.
+            (
+                "2026 Summary of Benefits",
+                "Medicare Advantage (PPO)",
+                "For Retired Employees and Their Dependents",
+            ),
+            (
+                "Retired Employees Health Program",
+                "2026 Evidence of Coverage",
+                "Crumpler Gold (HMO) is a Medicare Advantage plan.",
+            ),
+            ("2026 Retiree Medicare Advantage (PPO)", "Evidence of Coverage"),
+            (
+                "Crumpler County Employees' Retirement System",
+                "Evidence of Coverage",
+                "Medicare Advantage (PPO)",
+            ),
             # A contribution tier and the employer's Marketplace notice.
             (
                 "2026 Employee Benefits Guide",
