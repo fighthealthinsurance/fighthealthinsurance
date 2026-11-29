@@ -415,6 +415,7 @@ class MLPolicyDocHelper:
     PLAN_REGULATOR_CONTEXT: ClassVar[Dict[str, str]] = {
         "employer_erisa": "This is an ERISA employer-sponsored plan regulated by the U.S. Department of Labor. Appeals go through the DOL/EBSA.",
         "employer_non_erisa": "This is a non-ERISA employer plan (government or church employer). Appeals are typically handled by the state insurance department.",
+        "federal_employee": "This is a Federal Employees Health Benefits (FEHB) plan overseen by the U.S. Office of Personnel Management (OPM). A disputed claim goes to the plan for reconsideration first, then to OPM for review.",
         "aca_marketplace": "This is an ACA Marketplace plan. Appeals may go through HHS or the state insurance department/exchange.",
         "medicare_traditional": "This is a Traditional Medicare plan regulated by CMS. Appeals follow the Medicare appeals process (redetermination, reconsideration, ALJ, etc.).",
         "medicare_advantage": "This is a Medicare Advantage (Part C) plan regulated by CMS. Appeals go through the plan first, then to an Independent Review Entity (IRE).",

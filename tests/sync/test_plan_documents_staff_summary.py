@@ -83,6 +83,7 @@ class TheCountsTest(TestCase):
                 "received": 4,
                 "waiting": 1,
                 "read": 2,
+                "read_through_work": 2,
                 "unreadable": 1,
                 "unreadable_no_reason": 1,
                 "no_company": 1,

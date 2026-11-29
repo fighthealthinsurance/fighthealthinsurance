@@ -9,7 +9,9 @@ to the staff list the professional signup notifications use
 It covers yesterday and the 7 days up to and including yesterday, UTC: files
 received; still waiting for a first reading (a stuck reading: anything from
 yesterday or before has outlived many hourly sweeps); waiting to be read
-again after a failed reading; read as a document; received but not readable,
+again after a failed reading; read as a document, and of those how many
+are each kind (a plan through work, a drug list, an individual policy, a
+Medicare plan, a federal employee plan, another kind); received but not readable,
 and why (unreadable_reason); a person's own papers; read but not a plan; read
 but naming no company; read with only the company the person typed (not
 confirmed); opted-in copies left out (dropped); files refused because
@@ -52,6 +54,13 @@ REASON_FIELDS = tuple(
     for reason, label in PolicyDocument.UNREADABLE_REASON_CHOICES
 ) + (("unreadable_no_reason", "Not readable: no reason recorded"),)
 
+#: The documents read, by kind (PolicyDocument.kind_group): only a plan
+#: through work is looked up for a company or counted toward the goal.
+KIND_FIELDS = tuple(
+    (f"read_{group}", f"Of those read: {label[0].lower()}{label[1:]}")
+    for group, label in PolicyDocument.KIND_GROUP_LABELS
+)
+
 #: The fields each window reports, in the order the email shows them.
 FIELDS = (
     (
@@ -59,13 +68,14 @@ FIELDS = (
         ("waiting", "Waiting for a first reading (should be 0: reading is stuck)"),
         ("waiting_again", "Waiting to be read again after a failed reading"),
         ("read", "Read as a document"),
-        ("unreadable", "Received but not readable"),
     )
+    + KIND_FIELDS
+    + (("unreadable", "Received but not readable"),)
     + REASON_FIELDS
     + (
         ("personal", "A person's own papers (file kept, no text)"),
         ("not_a_plan", "Read, but not a plan"),
-        ("no_company", "Read, but naming no company"),
+        ("no_company", "Read, a plan through work, but naming no company"),
         ("company_typed", "Read, company typed by the person, not confirmed"),
         (
             "dropped",
@@ -156,9 +166,22 @@ def window_counts(first: datetime.date, last: datetime.date) -> dict[str, int]:
             "plan_sponsor_source",
             "unreadable_reason",
             "read_attempts",
+            "document_type",
+            "plan_category",
+            "plan_category_source",
         )
     )
-    for status, text, sponsor_id, sponsor_source, reason, attempts in rows:
+    for (
+        status,
+        text,
+        sponsor_id,
+        sponsor_source,
+        reason,
+        attempts,
+        document_type,
+        category,
+        category_source,
+    ) in rows:
         counts["received"] += 1
         if status == PolicyDocument.PROCESSING_RECEIVED:
             # From yesterday or before, so many hourly sweeps have passed it,
@@ -170,9 +193,15 @@ def window_counts(first: datetime.date, last: datetime.date) -> dict[str, int]:
             counts["not_a_plan"] += 1
         elif is_document(status, text):
             counts["read"] += 1
-            if sponsor_id is None:
+            group = PolicyDocument.kind_group(document_type, category, category_source)
+            counts[f"read_{group}"] += 1
+            # Only a plan through work has a company to find.
+            through_work = PolicyDocument.through_work(
+                document_type, category, category_source
+            )
+            if through_work and sponsor_id is None:
                 counts["no_company"] += 1
-            elif sponsor_source == SOURCE_PERSON:
+            elif through_work and sponsor_source == SOURCE_PERSON:
                 counts["company_typed"] += 1
         elif is_unreadable(status, text):
             counts["unreadable"] += 1

@@ -327,7 +327,9 @@ def link_sponsor(doc_id: Union[str, uuid.UUID], sponsor: Sponsor) -> PlanSponsor
                 PolicyDocument.PROCESSING_SPAM,
                 PolicyDocument.PROCESSING_NOT_A_PLAN,
             )
-        ).update(
+            # Nor does a drug list, or coverage that is not through work,
+            # as the row stands at this write.
+        ).exclude(PolicyDocument.not_through_work()).update(
             plan_sponsor=company,
             plan_sponsor_source=sponsor.source,
             plan_sponsor_evidence=sponsor.evidence,

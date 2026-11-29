@@ -377,6 +377,7 @@ class UnderstandPolicyForm(BaseConsentForm):
             "employer_non_erisa",
             "Employer Plan (Non-ERISA, e.g. government/church employer)",
         ),
+        ("federal_employee", "Federal Employee Plan (FEHB)"),
         ("aca_marketplace", "ACA Marketplace (Healthcare.gov / State Exchange)"),
         ("medicare_traditional", "Medicare (Traditional/Original)"),
         ("medicare_advantage", "Medicare Advantage (Part C)"),

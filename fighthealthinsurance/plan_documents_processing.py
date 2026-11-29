@@ -51,6 +51,7 @@ from django.utils import timezone
 from loguru import logger
 
 from fighthealthinsurance.models import PolicyDocument
+from fighthealthinsurance.plan_coverage_kind import CoverageKind, coverage_kind
 from fighthealthinsurance.plan_document_kind import OTHER, PERSONAL, PLAN, document_kind
 from fighthealthinsurance.plan_sponsors import (
     SOURCE_MODEL,
@@ -444,6 +445,16 @@ async def aprocess_document(document_id: str) -> str:
             **NO_INSURER
         )
     if stored == PolicyDocument.PROCESSING_READY and text:
+        try:
+            await database_sync_to_async(label_kind)(document_id, coverage_kind(text))
+        except Exception as e:
+            # The row is READY, so a retry would not come back here: the
+            # company is looked up all the same, and check_shared_plan_kinds
+            # labels the row later. The class only: a message can quote it.
+            logger.warning(
+                f"Could not label policy document {document_id}'s kind: "
+                f"{type(e).__name__}"
+            )
         # The company is read from the text before cleaning, which may have
         # taken a line that looked personal.
         await alink_company(document_id, text, cleaned)
@@ -471,6 +482,96 @@ async def afind_company(text: str, cleaned_text: str) -> "PlanReading":
         # A self-funded plan's employer is not its insurer.
         facts = facts._replace(insurer_name="")
     return reading._replace(sponsor=sponsor, facts=facts)
+
+
+#: Why the first page's rules leave a row's kind alone (kind_left_alone).
+CATEGORY_THEIRS = "category_theirs"
+STAFF_CHANGED_TYPE = "staff_changed_type"
+
+
+def kind_left_alone(doc: PolicyDocument) -> str:
+    """Why the first page's rules change nothing on ``doc``, or "":
+    CATEGORY_THEIRS when the person gave its plan category or staff set or
+    cleared it, since a drug list label would take such a row out of plans
+    through work too; STAFF_CHANGED_TYPE when staff changed its document
+    type in the admin before such changes were marked as theirs."""
+    if doc.plan_category_source == SOURCE_STAFF or (
+        doc.plan_category not in ("", "unknown") and not doc.plan_category_source
+    ):
+        return CATEGORY_THEIRS
+    if not doc.document_type_source and staff_changed_document_type(doc.pk):
+        return STAFF_CHANGED_TYPE
+    return ""
+
+
+def staff_changed_document_type(document_id: Any) -> bool:
+    """Whether the admin's history shows staff changing the row's document
+    type: before document_type_source, the only mark such a change left."""
+    from django.contrib.admin.models import CHANGE, LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    return LogEntry.objects.filter(
+        content_type=ContentType.objects.get_for_model(PolicyDocument),
+        object_id=str(document_id),
+        action_flag=CHANGE,
+        change_message__icontains="document type",
+    ).exists()
+
+
+def kind_changes(doc: PolicyDocument, kind: "CoverageKind") -> dict[str, Any]:
+    """What ``kind``, read from a shared file's first page, changes on its
+    row: a document type nobody chose ("other", with no mark of who said
+    so), and a plan category nobody gave or only our model read. Nothing on
+    a row whose kind is the person's or staff's (kind_left_alone)."""
+    if not kind.document_type and not kind.plan_category:
+        return {}
+    if kind_left_alone(doc):
+        return {}
+    changes: dict[str, Any] = {}
+    if (
+        kind.document_type
+        and doc.document_type == "other"
+        and not doc.document_type_source
+    ):
+        changes.update(document_type=kind.document_type, document_type_source="rules")
+    # The rules fire only on a file's cover, so they may replace what our
+    # model read.
+    if kind.plan_category and (
+        doc.plan_category in ("", "unknown") or doc.plan_category_source == SOURCE_MODEL
+    ):
+        changes.update(plan_category=kind.plan_category, plan_category_source="rules")
+    return changes
+
+
+def label_kind(document_id: Any, kind: "CoverageKind") -> dict[str, Any]:
+    """Label the shared row, read as ready, with the kind of coverage its
+    first page gives (plan_coverage_kind), where it has none (kind_changes).
+    Returns what changed."""
+    doc = (
+        ready_row(document_id)
+        .only(
+            "document_type",
+            "document_type_source",
+            "plan_category",
+            "plan_category_source",
+        )
+        .first()
+    )
+    changes = kind_changes(doc, kind) if doc is not None else {}
+    if not changes:
+        return {}
+    # Only a row still as it was judged.
+    updated = (
+        ready_row(document_id)
+        .filter(
+            document_type=doc.document_type,
+            document_type_source=doc.document_type_source,
+            plan_category=doc.plan_category,
+            plan_category_source=doc.plan_category_source,
+        )
+        .update(**changes)
+    )
+    return changes if updated else {}
 
 
 #: The plan facts a reading may fill, each only while it is empty: never
@@ -645,18 +746,28 @@ def lookup_finished(reading: "PlanReading") -> bool:
 
 async def alink_company(document_id: str, text: str, cleaned_text: str) -> bool:
     """Link the shared row to the company its text names as plan sponsor,
-    adding the company to the list if it's new, settle an insurer copied
-    from the appeal (asettle_carried_insurer), and fill the insurer, plan
-    year and plan type our model found where the row has none
-    (afill_plan_facts), checked against ``cleaned_text``, the text as
-    stored. True when the lookup finished. One that did not (an
+    adding the company to the list if it's new (a plan through work only:
+    PolicyDocument.through_work); then settle an insurer copied from the
+    appeal (asettle_carried_insurer), and fill the insurer, plan year and
+    plan type our model found where the row has none (afill_plan_facts),
+    checked against ``cleaned_text``, the text as stored. The order
+    link_plan_sponsors uses: a failure settling or filling never costs the
+    row its company. True when the lookup finished. One that did not (an
     error, or not lookup_finished) is counted on the row
     (company_lookup_failures); the reading itself stands."""
     from fighthealthinsurance.plan_sponsors import link_sponsor
 
     try:
         found = await afind_company(text, cleaned_text)
-        if found.sponsor is not None:
+        # Only a plan through work has a company. A plan type our model reads
+        # below never takes a row out (PolicyDocument.through_work), so the
+        # row's kind is already known here.
+        through_work = (
+            not await ready_row(document_id)
+            .filter(PolicyDocument.not_through_work())
+            .aexists()
+        )
+        if found.sponsor is not None and through_work:
             await database_sync_to_async(link_sponsor)(document_id, found.sponsor)
         await asettle_carried_insurer(document_id, found, cleaned_text)
         await afill_plan_facts(document_id, found.facts)

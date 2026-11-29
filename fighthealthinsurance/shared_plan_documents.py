@@ -889,7 +889,7 @@ _PLAN_SOURCE_CATEGORIES = {
     "veterans affairs": "va",
     "state marketplace / affordable care act": "aca_marketplace",
     "employer -- state government": "employer_non_erisa",
-    "employer -- federal government": "employer_non_erisa",
+    "employer -- federal government": "federal_employee",
     "employer -- other government": "employer_non_erisa",
 }
 
@@ -967,6 +967,7 @@ PLAN_FACT_FIELDS = (
 SHARE_RECORD_FIELDS = (
     "id",
     "document_type",
+    "document_type_source",
     "source",
     "shared_consent_version",
     "shared_at",
@@ -1102,6 +1103,10 @@ PLAN_COUNT_SECONDS = 10 * 60
 _PLAN_COUNT_KEY = "shared-plan-documents-employer-plans"
 
 
+#: A share of drug lists, among the plan categories the staff counts show.
+FORMULARY_KIND = PolicyDocument.DOCUMENT_TYPE_FORMULARY
+
+
 class Share(NamedTuple):
     """One share (a batch of files and links), as the counts see it."""
 
@@ -1206,7 +1211,9 @@ def plan_shares() -> list[Share]:
             "source",
             "fingerprint",
             "shared_link_fingerprint",
+            "document_type",
             "plan_category",
+            "plan_category_source",
             "plan_year",
             "premium_amount",
             "processing_status",
@@ -1224,7 +1231,9 @@ def plan_shares() -> list[Share]:
         source,
         file_hash,
         link_hash,
+        document_type,
         category,
+        category_source,
         year,
         premium,
         status,
@@ -1241,7 +1250,12 @@ def plan_shares() -> list[Share]:
                 "unknown": False,
                 "file_count": 0,
                 "link_count": 0,
-                "category": category,
+                # A drug list is counted as one, whatever plan it goes with.
+                "category": (
+                    FORMULARY_KIND
+                    if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY
+                    else category
+                ),
                 "year": year,
                 "premium": premium is not None,
                 "companies": set(),
@@ -1251,8 +1265,23 @@ def plan_shares() -> list[Share]:
         found["link_count" if is_link else "file_count"] += 1
         if not is_link and not is_document(status, cleaned_text):
             continue
-        # A company the person typed counts once a reading or staff confirms it.
-        if sponsor_id is not None and sponsor_source != SOURCE_PERSON:
+        if not found.get("category_counted"):
+            # From the first row counted: an unreadable file first says
+            # nothing of what the batch is.
+            found["category_counted"] = True
+            found["category"] = (
+                FORMULARY_KIND
+                if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY
+                else category
+            )
+        # A company the person typed counts once a reading or staff confirms
+        # it; one on a drug list, or on coverage that is not through work,
+        # never (PolicyDocument.through_work).
+        if (
+            sponsor_id is not None
+            and sponsor_source != SOURCE_PERSON
+            and PolicyDocument.through_work(document_type, category, category_source)
+        ):
             found["companies"].add(sponsor_id)
         digest = link_hash if is_link else file_hash
         if digest:
@@ -1364,6 +1393,7 @@ def share_counts(today: datetime.date, weeks: int = 12) -> dict[str, Any]:
             )
             week -= datetime.timedelta(days=7)
     labels = dict(PolicyDocument.PLAN_CATEGORY_CHOICES)
+    labels[FORMULARY_KIND] = dict(PolicyDocument.DOCUMENT_TYPE_CHOICES)[FORMULARY_KIND]
     kinds = Counter(share.plan_category for share in plans)
     years = Counter(share.plan_year for share in plans)
     this_year, next_year = today.year, today.year + 1

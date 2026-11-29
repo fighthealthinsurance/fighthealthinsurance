@@ -125,6 +125,12 @@ _PLAN_TYPE_WORDS = {
         _NOT_UNDER_ERISA + r"|governmental\s+plan|church\s+plan|government\s+employer",
         re.IGNORECASE,
     ),
+    "federal_employee": re.compile(
+        r"federal\s+employees?\s+health\s+benefits|\bfehbp?\b"
+        r"|federal\s+employee\s+program"
+        r"|postal\s+service\s+health\s+benefits|\bpshbp?\b",
+        re.IGNORECASE,
+    ),
     "aca_marketplace": re.compile(
         r"marketplace|\bexchange\b|healthcare\.gov", re.IGNORECASE
     ),

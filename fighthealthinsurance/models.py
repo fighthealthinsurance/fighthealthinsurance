@@ -5433,12 +5433,14 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
     DOCUMENT_TYPE_CHOICES = [
         ("summary_of_benefits", "Summary of Benefits"),
         ("medical_policy", "Medical Policy"),
+        ("formulary", "Drug List (Formulary)"),
         ("other", "Other Policy Document"),
     ]
 
     PLAN_CATEGORY_CHOICES = [
         ("employer_erisa", "Employer Plan (ERISA)"),
         ("employer_non_erisa", "Employer Plan (Non-ERISA, e.g. government/church)"),
+        ("federal_employee", "Federal Employee Plan (FEHB)"),
         ("aca_marketplace", "ACA Marketplace (Healthcare.gov / State Exchange)"),
         ("medicare_traditional", "Medicare (Traditional/Original)"),
         ("medicare_advantage", "Medicare Advantage (Part C)"),
@@ -5463,6 +5465,65 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
         ("self_and_children", "You and your children"),
         ("family", "Your whole family"),
     ]
+
+    # A plan through work waits for the company that sponsors it, and the
+    # share page's goal counts those companies. A category nobody knows yet
+    # is taken as one; a drug list, and every other kind of coverage, never.
+    DOCUMENT_TYPE_FORMULARY = "formulary"
+    THROUGH_WORK_CATEGORIES = ("employer_erisa", "employer_non_erisa", "unknown", "")
+    # Each other kind's group in the staff counts, by plan category.
+    KIND_GROUPS = {
+        "federal_employee": "federal",
+        "medicare_traditional": "medicare",
+        "medicare_advantage": "medicare",
+        "aca_marketplace": "individual",
+        "individual_off_exchange": "individual",
+    }
+    KIND_GROUP_LABELS = (
+        ("through_work", "A plan through work, or kind not known yet"),
+        ("formulary", "A drug list"),
+        ("individual", "An individual policy"),
+        ("medicare", "A Medicare plan"),
+        ("federal", "A federal employee plan"),
+        ("other_coverage", "Another kind of coverage"),
+    )
+
+    @classmethod
+    def kind_group(
+        cls, document_type: str, plan_category: str, plan_category_source: str = ""
+    ) -> str:
+        """Which of KIND_GROUP_LABELS a document of this type and plan
+        category is counted under, by through_work's rule: a plan type only
+        our model read is still through work."""
+        if document_type == cls.DOCUMENT_TYPE_FORMULARY:
+            return "formulary"
+        if cls.through_work(document_type, plan_category, plan_category_source):
+            return "through_work"
+        return cls.KIND_GROUPS.get(plan_category, "other_coverage")
+
+    @classmethod
+    def through_work(
+        cls, document_type: str, plan_category: str, plan_category_source: str = ""
+    ) -> bool:
+        """Whether a document of this type and plan category is a plan
+        through work (or may be): the only kind looked up for a company and
+        counted toward the goal. A plan type only our model read does not
+        take a row out: an employer's retiree Medicare plan reads as
+        Medicare and is still that employer's plan. The first page's rules,
+        the person or staff do."""
+        if document_type == cls.DOCUMENT_TYPE_FORMULARY:
+            return False
+        return (
+            plan_category or ""
+        ) in cls.THROUGH_WORK_CATEGORIES or plan_category_source == "model"
+
+    @classmethod
+    def not_through_work(cls) -> models.Q:
+        """Rows that are not plans through work (through_work), as a filter."""
+        return models.Q(document_type=cls.DOCUMENT_TYPE_FORMULARY) | (
+            ~models.Q(plan_category__in=cls.THROUGH_WORK_CATEGORIES)
+            & ~models.Q(plan_category_source="model")
+        )
 
     SOURCE_EXPLAIN_POLICY = "explain_policy"
     SOURCE_SHARED = "shared"
@@ -5540,6 +5601,17 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
     plan_category = models.CharField(
         max_length=50, choices=PLAN_CATEGORY_CHOICES, default="unknown", blank=True
     )
+    # Who said what document_type a shared file is: our rules, reading its
+    # first page ("rules"), or staff ("staff"); blank when the person chose
+    # it or nobody has. The rules label only a blank "other", never staff's.
+    document_type_source = models.CharField(
+        max_length=10,
+        blank=True,
+        default="",
+        db_default="",
+        choices=(("rules", "Its first page (plan_coverage_kind)"), ("staff", "Staff")),
+        verbose_name="document type found by",
+    )
     filename = models.CharField(max_length=255, blank=True)
     hashed_email = models.CharField(max_length=200, null=True, blank=True)
     session_key = models.CharField(max_length=100, null=True, blank=True)
@@ -5562,7 +5634,11 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
     # Who gave the insurer, plan year and plan type: our model, reading a
     # shared file ("model"), or staff ("staff"); blank when the person gave
     # it or nobody has. A reading fills only an empty fact, never staff's.
-    PLAN_FACT_SOURCE_CHOICES = (("model", "Our model"), ("staff", "Staff"))
+    PLAN_FACT_SOURCE_CHOICES = (
+        ("model", "Our model"),
+        ("rules", "Its first page (plan_coverage_kind)"),
+        ("staff", "Staff"),
+    )
     # An insurer copied from the appeal describes the denial, not this file:
     # the file's reading keeps it, replaces it or drops it
     # (plan_documents_processing.settled_insurer).
