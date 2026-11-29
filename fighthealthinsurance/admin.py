@@ -2466,6 +2466,7 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         "shared_at",
         "share_batch",
         "fingerprint",
+        "appeal_copy_key",
         "shared_link_fingerprint",
         "processing_status",
         "processed_at",

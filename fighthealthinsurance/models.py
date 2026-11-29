@@ -5743,6 +5743,13 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
     )
     # Shared uploads only: a keyed SHA-256 of the file, so repeats can be counted.
     fingerprint = models.CharField(db_default="", max_length=64, blank=True)
+    # A copy shared from an appeal only: a hash of the person's scrambled
+    # email and the file's fingerprint, unique, so two requests at once
+    # keep one copy (shared_plan_documents.appeal_copy_key). Blank on every
+    # other row, on a second copy stored before the rule, and after removal.
+    appeal_copy_key = models.CharField(
+        db_default="", default="", max_length=64, blank=True
+    )
     # Shared links only: the page's address, checked on the way in
     # (chat_forms.clean_shared_link) and stored encrypted. Staff open it by
     # hand; nothing fetches it. Its keyed hash finds repeats.
@@ -5793,6 +5800,13 @@ class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model)
             models.Index(fields=["share_batch"]),
             models.Index(fields=["fingerprint"]),
             models.Index(fields=["processing_status", "shared_at"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["appeal_copy_key"],
+                condition=~models.Q(appeal_copy_key=""),
+                name="uniq_policydocument_appeal_copy",
+            ),
         ]
         verbose_name = "Policy Document"
         verbose_name_plural = "Policy Documents"

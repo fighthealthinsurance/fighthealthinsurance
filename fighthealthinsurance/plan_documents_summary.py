@@ -40,6 +40,7 @@ from loguru import logger
 from fighthealthinsurance.models import PolicyDocument, SharedPlanDocumentsDay
 from fighthealthinsurance.shared_file_check import APPEAL_FILE_DAYS
 from fighthealthinsurance.shared_plan_documents import (
+    counted_files,
     is_document,
     SOURCE_PERSON,
     give_back,
@@ -138,20 +139,29 @@ def _empty() -> dict[str, int]:
     return {key: 0 for key, _ in FIELDS}
 
 
-def window_counts(first: datetime.date, last: datetime.date) -> dict[str, int]:
+def window_counts(
+    first: datetime.date,
+    last: datetime.date,
+    files: Optional[dict[Any, datetime.datetime]] = None,
+) -> dict[str, int]:
     """The counts for the UTC days ``first`` through ``last``. Files are
-    counted by the day they were received, by where their reading is now;
-    removed files and potential spam are left out."""
+    counted by the day they were first received, by where their reading is
+    now; removed files and potential spam are left out, and a file stored
+    as two rows is one file (counted_files, which a caller may pass)."""
     counts = _empty()
     start = datetime.datetime.combine(first, datetime.time.min, datetime.timezone.utc)
     end = datetime.datetime.combine(
         last + datetime.timedelta(days=1), datetime.time.min, datetime.timezone.utc
     )
+    files = counted_files() if files is None else files
+    # A file stored as two rows is one file: its reading from the row that
+    # stands for it, its day from the first, the same rows the dashboard
+    # counts. A later copy being read never moves the day it came.
+    came = [pk for pk, at in files.items() if start <= at < end]
     rows = (
         PolicyDocument.objects.filter(
+            pk__in=came,
             source__in=PolicyDocument.SHARED_FILE_SOURCES,
-            created_at__gte=start,
-            created_at__lt=end,
         )
         .exclude(
             processing_status__in=(
@@ -266,9 +276,10 @@ def summary_counts(today: datetime.date) -> dict[str, Any]:
     """Yesterday's counts, the 7 days' up to and including yesterday, and
     what stands now (now_counts)."""
     yesterday = today - datetime.timedelta(days=1)
+    files = counted_files()
     return {
-        "day": window_counts(yesterday, yesterday),
-        "week": window_counts(today - datetime.timedelta(days=7), yesterday),
+        "day": window_counts(yesterday, yesterday, files),
+        "week": window_counts(today - datetime.timedelta(days=7), yesterday, files),
         "now": now_counts(today),
     }
 

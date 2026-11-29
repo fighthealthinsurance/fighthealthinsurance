@@ -34,8 +34,8 @@ from django.conf import settings
 from django.core import signing
 from django.core.cache import cache
 from django.core.files.uploadedfile import UploadedFile
-from django.db import transaction
-from django.db.models import F, PositiveIntegerField, QuerySet
+from django.db import IntegrityError, transaction
+from django.db.models import Case, Count, F, PositiveIntegerField, Q, QuerySet, When
 from django.db.models.functions import Greatest
 from django.http import HttpRequest
 from django.utils import timezone
@@ -324,6 +324,14 @@ def fingerprint(file: UploadedFile) -> str:
     return file_fingerprint(file, _FINGERPRINT_LABEL)
 
 
+def appeal_copy_key(source: str, hashed_email: Optional[str], digest: str) -> str:
+    """The key that lets one address keep one shared copy of one file from
+    its appeals (PolicyDocument.appeal_copy_key); "" for any other row."""
+    if source != PolicyDocument.SOURCE_SHARED_APPEAL or not hashed_email or not digest:
+        return ""
+    return hashlib.sha256(f"{hashed_email}:{digest}".encode()).hexdigest()
+
+
 def link_fingerprint(link: str) -> str:
     """A keyed SHA-256 of a shared link, the same for the same page however
     it was typed: the scheme and site in lower case, with no #part and no
@@ -546,8 +554,24 @@ def save_shared_documents(
     try:
         with transaction.atomic():
             for uploaded in files:
+                digest = fingerprint(uploaded)
+                key = appeal_copy_key(source, hashed_email or None, digest)
+                # Looked up before anything is written: no path here deletes
+                # a file, so none is written that is not kept.
+                standing = _copy_with_key(key)
+                if (
+                    standing is not None
+                    and standing.processing_status
+                    != PolicyDocument.PROCESSING_UNREADABLE
+                ):
+                    # This address shared this file from an appeal already,
+                    # and that copy stands: one is enough.
+                    if day is not None:
+                        give_back(budget, 1, day)
+                    continue
                 doc = PolicyDocument(**shared)
-                doc.fingerprint = fingerprint(uploaded)
+                doc.fingerprint = digest
+                doc.appeal_copy_key = key
                 # A neutral name, since the person's own file name can carry theirs.
                 ext = policy_document_extension(uploaded.name or "")
                 uploaded.name = f"shared-{doc.id.hex}{ext}"
@@ -555,7 +579,7 @@ def save_shared_documents(
                 doc.filename = uploaded.name
                 doc.stored_size = uploaded.size
                 saved.append(doc)
-                doc.save()
+                _store_copy(doc, standing)
                 _require_bucket_copy(doc)
             for link in links:
                 doc = PolicyDocument(
@@ -600,17 +624,64 @@ def save_shared_documents(
                     f"Failed to delete an unsaved shared file for {doc.pk}"
                 )
         raise
+    stored = sum(1 for doc in saved if doc.source != PolicyDocument.SOURCE_SHARED_LINK)
     logger.info(
-        f"Saved {len(files)} shared plan document(s) and {len(links)} link(s) "
+        f"Saved {stored} shared plan document(s) and {len(links)} link(s) "
         f"from {source}"
     )
-    if files:
+    if stored < len(files):
+        logger.info(f"{len(files) - stored} cop(ies) from {source} were there already")
+    if stored:
         share_batch = str(shared["share_batch"])
         # Best effort and never raises; the hourly sweep starts a lost one.
         transaction.on_commit(
             lambda: temporal_client.dispatch_shared_plan_documents(share_batch)
         )
     return saved
+
+
+def _copy_with_key(key: str) -> Optional[PolicyDocument]:
+    """The stored copy that holds ``key`` (appeal_copy_key), if any."""
+    if not key:
+        return None
+    return (
+        PolicyDocument.objects.filter(appeal_copy_key=key)
+        .only("pk", "processing_status")
+        .first()
+    )
+
+
+def _store_copy(doc: PolicyDocument, unreadable: Optional[PolicyDocument]) -> None:
+    """Store ``doc`` (its file and its row), in a savepoint of its own.
+
+    With ``unreadable``, the stored copy of the same file that could not be
+    read: it gives this copy its key first, in the same savepoint, so the
+    insert never meets it, and only while it still could not be read. It
+    keeps its own file and its scrambled email, so a removal request finds
+    both rows, and the counts take the file once (one_row_per_file).
+
+    Another request storing the same copy at the same moment makes the
+    insert meet the key: the file is written by then, so the row is stored
+    without the key, counted once by its fingerprint, and nothing is
+    deleted. Any other refusal raises."""
+    key = doc.appeal_copy_key
+    try:
+        with transaction.atomic():
+            if unreadable is not None:
+                PolicyDocument.objects.filter(
+                    pk=unreadable.pk,
+                    appeal_copy_key=key,
+                    processing_status=PolicyDocument.PROCESSING_UNREADABLE,
+                ).update(appeal_copy_key="")
+            doc.save()
+    except IntegrityError:
+        if not key or not PolicyDocument.objects.filter(appeal_copy_key=key).exists():
+            raise
+        logger.info(f"Shared document {doc.pk} was stored at the same time as another")
+        doc.appeal_copy_key = ""
+        # The file was written by the first try: the row takes it as it is.
+        with transaction.atomic():
+            doc.save()
 
 
 def match_insurer(insurer_name: str) -> Any:
@@ -778,7 +849,10 @@ def share_opt_in_copies(
             held = hold_for_retry(origins, source=source, hashed_email=hashed_email)
             note_dropped(SharedPlanDocumentsDay.DROPPED_NOT_SAVED, pending - held)
             return []
-        note_shared(request, passing)
+        # Only the files stored: each took the name of its new row. A copy
+        # already there was not written and used no room.
+        stored = {doc.filename for doc in saved if doc.filename}
+        note_shared(request, [f for f in passing if f.name in stored])
         return saved
     except OverDailyBudget:
         logger.info(f"Left opted-in files from {source} unshared: over budget")
@@ -828,6 +902,55 @@ def _shared_from_appeal(hashed_email: Optional[str]) -> set[str]:
         )
         .values_list("fingerprint", flat=True)
     )
+
+
+#: Which row stands for a file stored as more than one: the one whose
+#: reading got furthest, then the oldest.
+READ_FURTHEST = Case(
+    When(processing_status=PolicyDocument.PROCESSING_READY, then=0),
+    When(processing_status=PolicyDocument.PROCESSING_RECEIVED, then=2),
+    default=1,
+)
+
+
+def one_row_per_file(rows: QuerySet[PolicyDocument]) -> dict[Any, datetime.datetime]:
+    """The rows that stand for the files in ``rows``, each with when its
+    file first came (its oldest row's created_at): one row for each
+    fingerprint (READ_FURTHEST, then the oldest), and every row with none
+    (a link, a removed row, or a file stored before fingerprints). A file
+    can be stored as two rows: shared twice from one appeal before the key,
+    a copy that could not be read and the one sent after it, or two sent at
+    the same moment."""
+    standing: dict[Any, datetime.datetime] = {}
+    last, current = None, None
+    for pk, digest, created_at in rows.order_by(
+        "fingerprint", READ_FURTHEST, "created_at", "pk"
+    ).values_list("pk", "fingerprint", "created_at"):
+        if digest and digest == last:
+            # The same file: it came when its oldest row did.
+            standing[current] = min(standing[current], created_at)
+            continue
+        last, current = digest, pk
+        standing[pk] = created_at
+    return standing
+
+
+def counted_files() -> dict[Any, datetime.datetime]:
+    """one_row_per_file over every shared row the counts look at (not
+    removed, not spam). Every count of files takes its rows from here, so
+    the dashboard, the weeks and the daily summary agree on which row is
+    the file and when it came. Worked out once per page or summary, and
+    passed to each count."""
+    return one_row_per_file(
+        PolicyDocument.objects.filter(source__in=PolicyDocument.SHARED_SOURCES).exclude(
+            processing_status__in=NOT_COUNTED
+        )
+    )
+
+
+def distinct_files(rows: QuerySet[PolicyDocument]) -> int:
+    """How many different files ``rows`` hold (one_row_per_file)."""
+    return len(one_row_per_file(rows))
 
 
 def share_appeal_plan_documents(
@@ -985,6 +1108,7 @@ REMOVED_VALUES: dict[str, Any] = {
     "hashed_email": None,
     "session_key": None,
     "fingerprint": "",
+    "appeal_copy_key": "",
     "cleaned_text": "",
     "contact_email": "",
     "plan_sponsor_evidence": "",
@@ -1186,12 +1310,14 @@ def typed_employer_disagreements() -> int:
     return sum(1 for typed, found in rows if normalize_name(typed) != found)
 
 
-def unreadable_file_count() -> int:
+def unreadable_file_count(files: Optional[dict[Any, Any]] = None) -> int:
     """How many shared files were received but could not be read."""
-    return unreadable_files().count()
+    files = counted_files() if files is None else files
+    # A file read from one of its two rows is not unreadable.
+    return unreadable_files().filter(pk__in=list(files)).count()
 
 
-def plan_shares() -> list[Share]:
+def plan_shares(files: Optional[dict[Any, Any]] = None) -> list[Share]:
     """Every share still holding a file or link, oldest first, marked with
     whether it is a new plan."""
     # Each share is one plan unless every file and link in it came in an
@@ -1223,6 +1349,7 @@ def plan_shares() -> list[Share]:
         )
     )
     batches: dict[Any, dict[str, Any]] = {}
+    files = counted_files() if files is None else files
     for (
         pk,
         batch,
@@ -1262,7 +1389,10 @@ def plan_shares() -> list[Share]:
             },
         )
         is_link = source == PolicyDocument.SOURCE_SHARED_LINK
-        found["link_count" if is_link else "file_count"] += 1
+        # A file stored as two rows (once possible from one appeal) is one,
+        # counted where the row that stands for it is (counted_files).
+        if pk in files:
+            found["link_count" if is_link else "file_count"] += 1
         if not is_link and not is_document(status, cleaned_text):
             continue
         if not found.get("category_counted"):
@@ -1356,14 +1486,22 @@ def goal_progress(today: datetime.date) -> Optional[dict[str, Any]]:
     }
 
 
-def share_counts(today: datetime.date, weeks: int = 12) -> dict[str, Any]:
+def share_counts(
+    today: datetime.date,
+    weeks: int = 12,
+    *,
+    files: Optional[dict[Any, Any]] = None,
+    shares: Optional[list[Share]] = None,
+) -> dict[str, Any]:
     """The staff counts: shares and new plans each week (the last ``weeks``,
     newest first), the employer plans the goal counts, and the plans of
     every kind by kind, by year and by whether the premium question was
-    answered."""
+    answered. ``files`` (counted_files) and ``shares`` (plan_shares), when
+    a caller has them already."""
     from fighthealthinsurance.client_network import week_start
 
-    shares = plan_shares()
+    files = counted_files() if files is None else files
+    shares = plan_shares(files) if shares is None else shares
     plans = [share for share in shares if share.new_plan]
     # Each week: shares, new plans, new companies, files and links.
     by_week: dict[datetime.date, list[int]] = {}
@@ -1423,7 +1561,7 @@ def share_counts(today: datetime.date, weeks: int = 12) -> dict[str, Any]:
         ],
         "premium_answered": sum(1 for share in plans if share.premium_answered),
         # Received but not readable: shown to staff on its own, never a plan.
-        "unreadable_files": unreadable_file_count(),
+        "unreadable_files": unreadable_file_count(files),
         # The employer the person typed is not the company found.
         "typed_employer_disagreements": typed_employer_disagreements(),
     }
@@ -1501,12 +1639,12 @@ def dashboard_counts(today: datetime.date, weeks: int = 12) -> dict[str, Any]:
     reminders waiting to go, and the uploads that weren't shared, the
     appeal step's (PlanDocuments) and Explain Policy's, each by week. Reads
     only; nothing here opens a file."""
-    from django.db.models import Count
-
     from fighthealthinsurance.models import PlanDocuments, PlanDocumentsReminder
 
-    shares = plan_shares()
-    counts = share_counts(today, weeks=weeks)
+    # Every count below takes its files from this one look at them.
+    files = counted_files()
+    shares = plan_shares(files)
+    counts = share_counts(today, weeks=weeks, files=files, shares=shares)
     counts["goal_pace"] = goal_pace(today, counts["employer_plans"], shares)
 
     source_labels = dict(PolicyDocument.SOURCE_CHOICES)
@@ -1516,7 +1654,8 @@ def dashboard_counts(today: datetime.date, weeks: int = 12) -> dict[str, Any]:
     by_source: dict[str, tuple[int, int]] = {
         row["source"]: (row["shares"], row["rows"])
         for row in kept.values("source").annotate(
-            rows=Count("id"), shares=Count("share_batch", distinct=True)
+            rows=Count("id", filter=Q(pk__in=list(files))),
+            shares=Count("share_batch", distinct=True),
         )
     }
     counts["sources"] = [
@@ -1535,6 +1674,7 @@ def dashboard_counts(today: datetime.date, weeks: int = 12) -> dict[str, Any]:
         for row in PolicyDocument.objects.filter(
             source__in=PolicyDocument.SHARED_FILE_SOURCES
         )
+        .filter(Q(pk__in=list(files)) | Q(processing_status__in=NOT_COUNTED))
         .values("processing_status")
         .annotate(rows=Count("id"))
     }
@@ -1562,6 +1702,7 @@ def dashboard_counts(today: datetime.date, weeks: int = 12) -> dict[str, Any]:
             "status": READ_AGAIN,
             "label": READ_AGAIN_LABEL,
             "files": PolicyDocument.objects.filter(
+                pk__in=list(files),
                 source__in=PolicyDocument.SHARED_FILE_SOURCES,
                 processing_status=PolicyDocument.PROCESSING_RECEIVED,
                 read_attempts__gt=0,

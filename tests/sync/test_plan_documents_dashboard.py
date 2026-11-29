@@ -256,9 +256,9 @@ class SharesAreCountedTest(_DashboardTestCase):
         )
         weeks = self.rows(self.page(), "weeks")
         # This week: two shares, both new plans (the one that repeats "sbc"
-        # brings "spd"), of which one brings a new company; three files, one
-        # link.
-        self.assertEqual(weeks[0][1:], ["2", "2", "1", "3", "1"])
+        # brings "spd"), of which one brings a new company; two files, since
+        # the repeat of "sbc" is a file counted last week; one link.
+        self.assertEqual(weeks[0][1:], ["2", "2", "1", "2", "1"])
         self.assertEqual(weeks[1][1:], ["1", "1", "1", "1", "0"])
 
     def test_shares_are_counted_by_where_they_came_from(self):
