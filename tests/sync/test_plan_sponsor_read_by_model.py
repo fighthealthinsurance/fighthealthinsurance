@@ -1,8 +1,8 @@
 """Our own model reads the company behind a shared plan document.
 
 The fixed patterns misread wording they weren't written for ("plan sponsored
-by Google, any amount paid ..." once came out as a company named "ed by
-Google, any amount paid ..."). So the reading asks our internal model first
+by Mahoney Mills, any amount paid ..." once came out as a company named "ed by
+Mahoney Mills, any amount paid ..."). So the reading asks our internal model first
 and checks what it says against the document: the line it quotes and the
 name must be in the text, the name must be a company and not an insurer, and
 an EIN must be the document's. A company it finds counts at once; staff can
@@ -34,9 +34,9 @@ from fighthealthinsurance.plan_sponsors import identify_sponsor
 BOOKLET = (
     "Your Benefit Booklet\nAnthem Blue Cross PPO\n"
     + ("Covered services and what the plan pays. " * 40)
-    + "\nThis plan is sponsored by Google LLC for its eligible employees.\n"
-    "Employer Identification Number: 77-0493581\n"
-    "If you are enrolled in a plan sponsored by Google, any amount paid during "
+    + "\nThis plan is sponsored by Mahoney Mills LLC for its eligible employees.\n"
+    "Employer Identification Number: 00-0000000\n"
+    "If you are enrolled in a plan sponsored by Mahoney Mills, any amount paid during "
     "the same calendar year toward your calendar year deductible counts.\n"
     + ("Deductibles, copays and coinsurance for each service. " * 40)
 )
@@ -70,30 +70,30 @@ class TheModelsAnswerIsCheckedTest(TestCase):
     def test_a_sponsor_quoted_from_the_document_is_taken(self):
         with model_answers(
             answer(
-                "Google LLC",
-                "This plan is sponsored by Google LLC for its eligible employees.",
-                "77-0493581",
+                "Mahoney Mills LLC",
+                "This plan is sponsored by Mahoney Mills LLC for its eligible employees.",
+                "00-0000000",
             )
         ):
             sponsor, answered = read(BOOKLET)
         self.assertEqual(
             (sponsor.name, sponsor.ein, sponsor.source, answered),
-            ("Google LLC", "77-0493581", "model", True),
+            ("Mahoney Mills LLC", "00-0000000", "model", True),
         )
 
     def test_the_quoted_line_is_kept_as_evidence(self):
         with model_answers(
             answer(
-                "Google LLC",
-                "This plan is sponsored by Google LLC for its eligible employees.",
+                "Mahoney Mills LLC",
+                "This plan is sponsored by Mahoney Mills LLC for its eligible employees.",
             )
         ):
             sponsor, _ = read(BOOKLET)
-        self.assertIn("sponsored by Google LLC", sponsor.evidence)
+        self.assertIn("sponsored by Mahoney Mills LLC", sponsor.evidence)
 
     def test_a_line_that_is_not_in_the_document_is_refused(self):
         with model_answers(
-            answer("Google LLC", "Google LLC is the plan sponsor and administrator.")
+            answer("Mahoney Mills LLC", "Mahoney Mills LLC is the plan sponsor and administrator.")
         ):
             sponsor, answered = read(BOOKLET)
         self.assertEqual((sponsor, answered), (None, False))
@@ -101,8 +101,8 @@ class TheModelsAnswerIsCheckedTest(TestCase):
     def test_a_name_that_is_not_in_the_document_is_refused(self):
         with model_answers(
             answer(
-                "Alphabet Inc.",
-                "This plan is sponsored by Google LLC for its eligible employees.",
+                "Mahoney Holdings Inc.",
+                "This plan is sponsored by Mahoney Mills LLC for its eligible employees.",
             )
         ):
             sponsor, _ = read(BOOKLET)
@@ -117,13 +117,13 @@ class TheModelsAnswerIsCheckedTest(TestCase):
     def test_an_ein_the_document_does_not_give_is_dropped_and_the_company_kept(self):
         with model_answers(
             answer(
-                "Google LLC",
-                "This plan is sponsored by Google LLC for its eligible employees.",
+                "Mahoney Mills LLC",
+                "This plan is sponsored by Mahoney Mills LLC for its eligible employees.",
                 "12-3456789",
             )
         ):
             sponsor, _ = read(BOOKLET)
-        self.assertEqual((sponsor.name, sponsor.ein), ("Google LLC", ""))
+        self.assertEqual((sponsor.name, sponsor.ein), ("Mahoney Mills LLC", ""))
 
     def test_the_plans_own_name_is_cut_to_the_company(self):
         text = (
@@ -148,17 +148,17 @@ class TheModelsAnswerIsCheckedTest(TestCase):
 
     def test_a_refused_answer_lets_the_next_model_answer(self):
         with model_answers(
-            answer("Alphabet Inc.", "made up"),
+            answer("Mahoney Holdings Inc.", "made up"),
             answer(
-                "Google LLC",
-                "This plan is sponsored by Google LLC for its eligible employees.",
+                "Mahoney Mills LLC",
+                "This plan is sponsored by Mahoney Mills LLC for its eligible employees.",
             ),
         ):
             sponsor, _ = read(BOOKLET)
-        self.assertEqual(sponsor.name, "Google LLC")
+        self.assertEqual(sponsor.name, "Mahoney Mills LLC")
 
     def test_an_answer_that_is_not_json_is_refused(self):
-        with model_answers("The sponsor is Google LLC."):
+        with model_answers("The sponsor is Mahoney Mills LLC."):
             sponsor, answered = read(BOOKLET)
         self.assertEqual((sponsor, answered), (None, False))
 
@@ -186,13 +186,13 @@ class TheExcerptTest(TestCase):
         self.assertLessEqual(len(excerpt(BOOKLET * 10)), MAX_EXCERPT_CHARS + 200)
 
     def test_the_passage_naming_the_sponsor_is_in_it(self):
-        self.assertIn("sponsored by Google LLC", excerpt(BOOKLET * 10))
+        self.assertIn("sponsored by Mahoney Mills LLC", excerpt(BOOKLET * 10))
 
 
 class TheFixedPatternsTest(TestCase):
     def test_plan_sponsored_by_in_a_sentence_is_not_a_sponsor_label(self):
         text = (
-            "Summary Plan Description\nIf you are enrolled in a plan sponsored by Google, "
+            "Summary Plan Description\nIf you are enrolled in a plan sponsored by Mahoney Mills, "
             "any amount paid during the same calendar year toward your calendar\n"
             + ("Covered. " * 30)
         )
@@ -215,8 +215,8 @@ class TheReadingUsesTheModelFirstTest(TestCase):
         doc = shared_row(BOOKLET)
         with model_answers(
             answer(
-                "Google LLC",
-                "This plan is sponsored by Google LLC for its eligible employees.",
+                "Mahoney Mills LLC",
+                "This plan is sponsored by Mahoney Mills LLC for its eligible employees.",
             )
         ):
             async_to_sync(alink_company)(str(doc.pk), BOOKLET, BOOKLET)
@@ -227,7 +227,7 @@ class TheReadingUsesTheModelFirstTest(TestCase):
                 doc.plan_sponsor_source,
                 doc.plan_sponsor_checked_at,
             ),
-            ("Google LLC", "model", None),
+            ("Mahoney Mills LLC", "model", None),
         )
 
     def test_with_no_model_the_fixed_patterns_read_it(self):
@@ -262,7 +262,7 @@ class StaffCanCheckWithoutHoldingItUpTest(TestCase):
         self.request.user = self.staff
         self.admin.message_user = lambda *a, **k: None
         self.company = PlanSponsor.objects.create(
-            name="Google LLC", normalized_name="google"
+            name="Mahoney Mills LLC", normalized_name="mahoney mills"
         )
 
     def test_confirming_records_who_checked_it(self):
@@ -367,8 +367,8 @@ class TheReviewFindingsTest(TestCase):
         )
         with model_answers(
             answer(
-                "Google LLC",
-                "This plan is sponsored by Google LLC for its eligible employees.",
+                "Mahoney Mills LLC",
+                "This plan is sponsored by Mahoney Mills LLC for its eligible employees.",
             )
         ):
             async_to_sync(alink_company)(str(doc.pk), BOOKLET, BOOKLET)

@@ -52,7 +52,7 @@ _EIN_RULE = re.compile(
 )
 # The first character is matched case-sensitively, inside patterns that
 # ignore case otherwise: a name starts with a capital or a digit, so a word
-# ending ("...ed by Google") is never taken for one.
+# ending ("...ed by Mahoney Mills") is never taken for one.
 _NAME_CHARS = r"(?-i:[A-Z0-9])[A-Za-z0-9&.,'()/ -]{1,90}?"
 # A line that starts another party's block: an EIN after it is theirs.
 _OTHER_PARTY = re.compile(
