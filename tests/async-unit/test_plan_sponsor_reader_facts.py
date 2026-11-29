@@ -238,6 +238,31 @@ class TestThePlanYear:
         found = facts(PAGE_ONE + line, plan_year=2026, plan_year_evidence=line)
         assert found.plan_year == 2026
 
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Plan Year 2026. Open enrollment period: 11/01/2025 - 01/15/2026",
+            "Plan Year 2026. Annual Enrollment Window 11/01/2025 - 01/15/2026",
+            "Año del plan 2026. Período de inscripción abierta: 11/01/2025 - 01/15/2026",
+        ],
+    )
+    def test_an_enrollment_label_of_more_than_one_word_is_one_label(self, line):
+        found = facts(PAGE_ONE + line, plan_year=2026, plan_year_evidence=line)
+        assert found.plan_year == 2026
+
+    def test_enrolled_members_of_a_coverage_period_name_no_enrollment_window(self):
+        line = "Coverage period for enrolled members: 07/01/2025 - 06/30/2026"
+        found = facts(PAGE_ONE + line, plan_year=2026, plan_year_evidence=line)
+        assert found.plan_year is None
+
+    def test_a_coverage_period_after_an_enrollment_window_is_still_coverage(self):
+        line = (
+            "Open enrollment: 11/01/2025 - 01/15/2026. "
+            "Coverage Period: 07/01/2026 - 06/30/2027"
+        )
+        found = facts(PAGE_ONE + line, plan_year=2027, plan_year_evidence=line)
+        assert found.plan_year is None
+
     def test_a_birth_year_is_dropped(self):
         found = facts(
             plan_year=2001,

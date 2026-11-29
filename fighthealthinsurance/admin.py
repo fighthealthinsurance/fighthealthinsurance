@@ -2549,11 +2549,16 @@ class PolicyDocumentAdmin(admin.ModelAdmin):
         # Records that a person looked at it. A company found by a reading
         # already counts; one the person typed (SOURCE_PERSON) counts only
         # once staff confirm it, so confirming makes it theirs.
-        queryset = queryset.filter(plan_sponsor__isnull=False)
-        queryset.filter(plan_sponsor_source=SOURCE_PERSON).update(
+        # The rows by id: a list filtered by the company's source no longer
+        # holds them once that source changes.
+        selected = list(
+            queryset.filter(plan_sponsor__isnull=False).values_list("pk", flat=True)
+        )
+        rows = PolicyDocument.objects.filter(pk__in=selected)
+        rows.filter(plan_sponsor_source=SOURCE_PERSON).update(
             plan_sponsor_source=SOURCE_STAFF
         )
-        updated = queryset.update(
+        updated = rows.update(
             plan_sponsor_checked_at=timezone.now(),
             plan_sponsor_checked_by=request.user,
         )

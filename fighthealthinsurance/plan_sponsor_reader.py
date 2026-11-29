@@ -232,9 +232,15 @@ _DATE_RANGE = re.compile(
 #: What a date range on a plan-year line is the period of: the last of these
 #: before it. An open-enrollment window ("Plan Year 2026. Open enrollment
 #: 11/01/2025 - 01/15/2026") ends in the year it enrolls for, so it says
-#: nothing against that year.
+#: nothing against that year. Only an enrollment label names one: "enrolled
+#: members" of a coverage period do not, and "Open enrollment period" is one
+#: label, not "period".
 _RANGE_LABEL = re.compile(
-    r"(enrol\w*|inscripci\w*)|plan\s+year|coverage|period|effective|a[ñn]o\s+del\s+plan"
+    r"((?:open|annual)\s+enrol+ment(?:\s+(?:period|window))?"
+    r"|enrol+ment\s+(?:period|window)"
+    r"|per[ií]odo\s+de\s+inscripci[oó]n(?:\s+(?:abierta|anual))?"
+    r"|inscripci[oó]n\s+(?:abierta|anual))"
+    r"|plan\s+year|coverage|period|effective|a[ñn]o\s+del\s+plan"
     r"|vigen(?:te|cia)",
     re.IGNORECASE,
 )

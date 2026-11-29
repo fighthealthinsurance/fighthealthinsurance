@@ -297,6 +297,20 @@ class StaffCanCheckWithoutHoldingItUpTest(TestCase):
         doc.refresh_from_db()
         self.assertEqual(doc.plan_sponsor_checked_by, self.staff)
 
+    def test_confirming_from_a_list_of_typed_employers_still_checks_them(self):
+        doc = shared_row(BOOKLET)
+        PolicyDocument.objects.filter(pk=doc.pk).update(
+            plan_sponsor=self.company, plan_sponsor_source="person"
+        )
+        self.admin.confirm_company(
+            self.request, PolicyDocument.objects.filter(plan_sponsor_source="person")
+        )
+        doc.refresh_from_db()
+        self.assertEqual(
+            (doc.plan_sponsor_source, doc.plan_sponsor_checked_by),
+            ("staff", self.staff),
+        )
+
     def test_confirming_a_typed_employer_makes_it_count(self):
         doc = shared_row(BOOKLET)
         PolicyDocument.objects.filter(pk=doc.pk).update(
