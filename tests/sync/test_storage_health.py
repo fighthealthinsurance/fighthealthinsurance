@@ -210,6 +210,17 @@ def _s3_error(code):
     return minio.error.S3Error(mock.Mock(), code, code, "/docs", "req", "host")
 
 
+class AProbeThatCannotStartTest(TestCase):
+    def test_it_gives_its_slot_back(self):
+        backend = object()
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError):
+            for _ in range(storage_health.STUCK_PROBES_PER_BACKEND + 1):
+                with self.assertRaises(RuntimeError):
+                    storage_health._probe(backend, 1.0, lambda: True)
+        found, _ = storage_health._probe(backend, 1.0, lambda: True)
+        self.assertTrue(found)
+
+
 class ObjectStoreTest(TestCase):
     """The real MinioStorage adapter over a stand-in client.
 
