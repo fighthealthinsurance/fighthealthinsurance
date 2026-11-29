@@ -311,15 +311,15 @@ class TestScoreCandidateSignals:
 
     def test_the_employer_is_matched_in_the_typed_employer(self):
         s = signals_of(
-            candidate(employer_name="Golden Gate Transit"),
-            facts(employer_name="Golden Gate Transit District"),
+            candidate(employer_name="Crumpler County Transit"),
+            facts(employer_name="Crumpler County Transit District"),
         )
         assert s["employer"] == 30
 
     def test_a_multi_word_employer_is_also_looked_for_in_the_letter(self):
         s = signals_of(
-            candidate(employer_name="Golden Gate Transit"),
-            facts(blob=LETTER + " Group: Golden Gate Transit."),
+            candidate(employer_name="Crumpler County Transit"),
+            facts(blob=LETTER + " Group: Crumpler County Transit."),
         )
         assert s["employer"] == 30
 
@@ -331,20 +331,20 @@ class TestScoreCandidateSignals:
 
     def test_a_document_without_an_employer_gives_no_employer_signal(self):
         s = signals_of(
-            candidate(employer_name=""), facts(employer_name="Golden Gate Transit")
+            candidate(employer_name=""), facts(employer_name="Crumpler County Transit")
         )
         assert "employer" not in s
 
     def test_a_denial_without_an_employer_gives_no_employer_signal(self):
         s = signals_of(
-            candidate(employer_name="Golden Gate Transit"), facts(employer_name="")
+            candidate(employer_name="Crumpler County Transit"), facts(employer_name="")
         )
         assert "employer" not in s
 
     def test_the_employer_is_matched_as_whole_words(self):
         s = signals_of(
-            candidate(employer_name="Golden Gate Transit"),
-            facts(employer_name="Golden Gate Transitions LLC"),
+            candidate(employer_name="Crumpler County Transit"),
+            facts(employer_name="Crumpler County Transitions LLC"),
         )
         assert "employer" not in s
 
@@ -434,8 +434,8 @@ class TestScoreCandidateSignals:
         assert signals_of(candidate(), facts())["coverage_kind"] == 3
 
     def test_identifying_counts_only_the_identifying_signals(self):
-        c = candidate(employer_name="Golden Gate Transit")
-        result = score_candidate(c, facts(employer_name="Golden Gate Transit"))
+        c = candidate(employer_name="Crumpler County Transit")
+        result = score_candidate(c, facts(employer_name="Crumpler County Transit"))
         assert result is not None
         assert result.identifying == 2 == result.signals["identifying"]
         # These agree with the document but do not identify it.
@@ -556,8 +556,8 @@ class TestConflicts:
             (dict(region="Northern California"), dict(region="Southern California")),
             (dict(plan_year=2025), dict(plan_year=2024)),
             (
-                dict(employer_name="Golden Gate Transit"),
-                dict(employer_name="City of Oakland"),
+                dict(employer_name="Crumpler County Transit"),
+                dict(employer_name="City of Mahoneyville"),
             ),
             (
                 dict(line_of_business="commercial"),
@@ -576,7 +576,7 @@ class TestConflicts:
             (dict(plan_year=2025), dict(plan_year=None)),
             (dict(line_of_business="commercial"), dict(line_of_business="all")),
             (dict(insurance_plan_id=1), dict(insurance_plan_id=None)),
-            (dict(employer_name="Golden Gate Transit"), dict(employer_name="")),
+            (dict(employer_name="Crumpler County Transit"), dict(employer_name="")),
         ],
     )
     def test_a_blank_or_equal_field_never_conflicts(self, left, right):
@@ -634,7 +634,7 @@ class TestBlobSignals:
         )
         # Even a denial with an employer and a plan id: the answers come
         # from what the document keys on.
-        f = facts(employer_name="Golden Gate Transit", plan_id_text="GRP-12345")
+        f = facts(employer_name="Crumpler County Transit", plan_id_text="GRP-12345")
         assert blob_signals(c, f) == BlobSignals(
             negative_hit=False,
             regex_hit=False,
@@ -671,13 +671,13 @@ class TestBlobSignals:
         assert blob_signals(c, facts(blob="Seen at San Joseph.")).keyword_hits == 0
 
     def test_the_employer_is_found_in_the_typed_employer(self):
-        c = candidate(employer_name="Golden Gate Transit")
-        f = facts(employer_name="Golden Gate Transit District")
+        c = candidate(employer_name="Crumpler County Transit")
+        f = facts(employer_name="Crumpler County Transit District")
         assert blob_signals(c, f).employer_hit is True
 
     def test_a_multi_word_employer_is_found_in_the_letter(self):
-        c = candidate(employer_name="Golden Gate Transit")
-        f = facts(blob=LETTER + " Group: Golden Gate Transit.", employer_name="")
+        c = candidate(employer_name="Crumpler County Transit")
+        f = facts(blob=LETTER + " Group: Crumpler County Transit.", employer_name="")
         assert blob_signals(c, f).employer_hit is True
 
     def test_a_short_one_word_employer_is_not_looked_for_in_the_letter(self):
@@ -686,7 +686,7 @@ class TestBlobSignals:
         assert blob_signals(c, f).employer_hit is False
 
     def test_a_denial_without_an_employer_answers_no_employer_hit(self):
-        c = candidate(employer_name="Golden Gate Transit")
+        c = candidate(employer_name="Crumpler County Transit")
         assert blob_signals(c, facts(employer_name="")).employer_hit is False
 
     def test_the_plan_id_prefix_hit_is_answered_case_insensitively(self):
@@ -703,7 +703,7 @@ class TestBlobSignals:
             match_keywords=("northern california", "san francisco", "sacramento"),
             match_regex=regex(r"\bdeductible\s+hmo\b"),
             negative_regex=regex(EXAMPLE_NEGATIVE_REGEX),
-            employer_name="Golden Gate Transit",
+            employer_name="Crumpler County Transit",
             plan_id_prefixes=("GRP",),
         )
         f = facts(
@@ -711,7 +711,7 @@ class TestBlobSignals:
                 "Kaiser Permanente San Francisco Deductible HMO denied an MRI; "
                 "the member moved from Los Angeles."
             ),
-            employer_name="Golden Gate Transit",
+            employer_name="Crumpler County Transit",
             plan_id_text="GRP-12345",
         )
         assert blob_signals(c, f) == BlobSignals(
@@ -727,11 +727,11 @@ class TestBlobSignals:
         c = candidate(
             match_keywords=("northern california", "san francisco"),
             match_regex=regex(r"\bdeductible\s+hmo\b"),
-            employer_name="Golden Gate Transit",
+            employer_name="Crumpler County Transit",
             plan_id_prefixes=("GRP",),
         )
         f = facts(
-            blob=LETTER + " Deductible HMO. Group: Golden Gate Transit.",
+            blob=LETTER + " Deductible HMO. Group: Crumpler County Transit.",
             plan_id_text="GRP-12345",
         )
         answers = blob_signals(c, f)
