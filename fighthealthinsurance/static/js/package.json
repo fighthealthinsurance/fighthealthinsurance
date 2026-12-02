@@ -30,7 +30,7 @@
     "tesseract.js": "^5.0.3"
   },
   "devDependencies": {
-    "baseline-browser-mapping": "^2.11.34",
+    "baseline-browser-mapping": "^2.11.41",
     "copy-webpack-plugin": "^14.0.0",
     "prettier": "3.5.3",
     "terser-webpack-plugin": "^5.6.1",
