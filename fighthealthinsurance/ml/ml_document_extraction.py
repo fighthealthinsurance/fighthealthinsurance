@@ -66,6 +66,15 @@ def encrypted_shape_is_whole(length: int, tail: bytes) -> bool:
     return body > 0 and body % 16 == 0
 
 
+def encrypted_length_is_whole(length: int) -> bool:
+    """Whether a stored encrypted copy of ``length`` bytes could be a whole
+    token, from its length alone: what an object store's listing gives.
+    A token's length fixes how much "=" padding it ends in, so this is
+    encrypted_shape_is_whole with that padding taken as present. A copy cut
+    short at a random point passes about three times in 64."""
+    return any(encrypted_shape_is_whole(length, b"=" * pad) for pad in range(3))
+
+
 def encrypted_copy_looks_whole(raw_bytes: bytes) -> bool:
     """encrypted_shape_is_whole for a copy in hand, which must also decode."""
     text = raw_bytes.strip()

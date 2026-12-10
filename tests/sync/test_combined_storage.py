@@ -473,7 +473,9 @@ class TestUniqueName(TestCase):
         self.assertNotEqual(unique_name("SBC.pdf"), unique_name("SBC.pdf"))
 
     def test_keeps_the_directory(self):
-        self.assertTrue(unique_name("extralink_docs/a.pdf").startswith("extralink_docs/a_"))
+        self.assertTrue(
+            unique_name("extralink_docs/a.pdf").startswith("extralink_docs/a_")
+        )
 
     def test_fits_max_length(self):
         name = unique_name("x" * 200 + ".pdf", max_length=100)
@@ -580,9 +582,7 @@ class TestCombinedStorageSaveTimeout(TestCase):
 
         return patch(
             "fighthealthinsurance.combined_storage.SAVE_TIMEOUT_SECONDS", 0.1
-        ), patch(
-            "fighthealthinsurance.combined_storage.SAVE_SECONDS_PER_MEGABYTE", 0.0
-        )
+        ), patch("fighthealthinsurance.combined_storage.SAVE_SECONDS_PER_MEGABYTE", 0.0)
 
     def test_a_timed_out_write_to_a_free_name_removes_its_partial_copy(self):
         slow = _make_storage()
@@ -634,3 +634,99 @@ class TestCombinedStorageSaveTimeout(TestCase):
 
         first.delete.assert_not_called()
         second.delete.assert_not_called()
+
+
+class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
+    """A file open() had to fetch from an object store (here an in-memory
+    store, which is no filesystem) is kept on the local disk tried first,
+    so the next open on this pod does not fetch it again."""
+
+    STORED = b"gAAAAA-stored-bytes-as-they-are"
+
+    def setUp(self):
+        from django.core.files.storage import InMemoryStorage
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.disk = FileSystemStorage(location=self.tmp.name)
+        self.bucket = InMemoryStorage()
+        self.name = self.bucket.save("plan_abc.pdf", ContentFile(self.STORED))
+        self.storage = CombinedStorage(self.disk, self.bucket)
+        for setting, value in (
+            ("CACHE_MIN_FREE_BYTES", 0),
+            ("CACHE_MIN_FREE_FRACTION", 0),
+        ):
+            patcher = patch(f"fighthealthinsurance.combined_storage.{setting}", value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def read(self):
+        with self.storage.open(self.name, "rb") as f:
+            return f.read()
+
+    def test_the_fetched_file_is_read_whole(self):
+        self.assertEqual(self.read(), self.STORED)
+
+    def test_the_fetched_file_is_kept_on_the_disk_as_stored(self):
+        self.read()
+        with self.disk.open(self.name, "rb") as f:
+            self.assertEqual(f.read(), self.STORED)
+
+    def test_the_next_open_does_not_fetch_it_again(self):
+        self.read()
+        with patch.object(self.bucket, "open", side_effect=AssertionError):
+            self.assertEqual(self.read(), self.STORED)
+
+    def test_no_copy_is_kept_when_the_disk_is_too_full(self):
+        with patch(
+            "fighthealthinsurance.combined_storage.CACHE_MIN_FREE_BYTES", 1 << 62
+        ):
+            self.assertEqual(self.read(), self.STORED)
+        self.assertFalse(self.disk.exists(self.name))
+
+    def test_a_copy_that_cannot_be_written_still_gives_the_file(self):
+        with patch(
+            "fighthealthinsurance.combined_storage.os.replace",
+            side_effect=OSError("disk gone"),
+        ):
+            self.assertEqual(self.read(), self.STORED)
+
+    def test_a_copy_that_cannot_be_written_leaves_nothing_on_the_disk(self):
+        import os
+
+        with patch(
+            "fighthealthinsurance.combined_storage.os.replace",
+            side_effect=OSError("disk gone"),
+        ):
+            self.read()
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_a_fetched_file_that_cannot_be_rewound_is_fetched_again(self):
+        class OneWay(File):
+            def seek(self, *args):
+                raise ValueError("cannot rewind")
+
+        fetched = OneWay(ContentFile(self.STORED), name=self.name)
+        with patch.object(
+            self.storage, "_copy_to_disk", side_effect=OSError("disk gone")
+        ), patch.object(
+            self.bucket, "open", side_effect=[fetched, File(ContentFile(self.STORED))]
+        ) as bucket_open:
+            self.assertEqual(self.read(), self.STORED)
+        self.assertEqual(bucket_open.call_count, 2)
+
+    def test_a_file_on_the_disk_is_read_from_the_disk(self):
+        self.disk.save(self.name, ContentFile(self.STORED))
+        with patch.object(self.bucket, "open", side_effect=AssertionError):
+            self.assertEqual(self.read(), self.STORED)
+
+    def test_a_disk_after_the_store_keeps_no_copy(self):
+        storage = CombinedStorage(self.bucket, self.disk)
+        with storage.open(self.name, "rb") as f:
+            self.assertEqual(f.read(), self.STORED)
+        self.assertFalse(self.disk.exists(self.name))
+
+    def test_delete_removes_the_kept_copy(self):
+        self.read()
+        self.storage.delete(self.name)
+        self.assertFalse(self.disk.exists(self.name))

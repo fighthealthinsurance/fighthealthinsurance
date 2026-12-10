@@ -320,8 +320,8 @@ NO_OBJECT_STORE = "no object store"  # none is in the write path
 
 class _ProbePool:
     """Slots of its own for one kind of look at a backend, so that a slow
-    store never costs _probe's callers (has_bucket_copy, the shared files'
-    nightly check, the health page) one of theirs."""
+    store never costs _probe's callers (has_bucket_copy, the health page)
+    one of theirs."""
 
     def __init__(self, per_backend: int, thread_name: str):
         self.per_backend = per_backend
@@ -363,18 +363,24 @@ class _ProbePool:
         return cast(T, outcome["value"])
 
 
-#: bucket_copy_state's own slots, and the nightly check's for its looks at
-#: appeal plan files: two pools, apart from each other and from _probe's.
+#: bucket_copy_state's own slots, and the nightly check's for its listing:
+#: two pools, apart from each other and from _probe's. One listing slot per
+#: store, so a listing stuck from an earlier night leaves tonight's unknown
+#: rather than starting another.
 COPY_STATE_PROBES_PER_BACKEND = 2
-APPEAL_LOOKS_PER_BACKEND = 2
+FILE_CHECK_LISTINGS_PER_BACKEND = 1
 _copy_state_pool = _ProbePool(COPY_STATE_PROBES_PER_BACKEND, "copy-state-probe")
-_appeal_look_pool = _ProbePool(APPEAL_LOOKS_PER_BACKEND, "appeal-file-look")
+_file_check_pool = _ProbePool(FILE_CHECK_LISTINGS_PER_BACKEND, "file-check-listing")
 
 
-def appeal_file_look(backend: Storage, seconds: float, fn: Callable[[], T]) -> T:
-    """A read-only look at ``backend`` for the nightly check of appeal plan
-    files, on that check's own slots. Raises as _ProbePool.run does."""
-    return _appeal_look_pool.run(backend, seconds, fn)
+def file_check_sizes(
+    backend: Storage, seconds: float, names: Iterable[str]
+) -> Dict[str, int]:
+    """stored_sizes for the nightly file check, on that check's own slot,
+    waited for ``seconds`` at most. Raises as _ProbePool.run does."""
+    return _file_check_pool.run(
+        backend, seconds, functools.partial(stored_sizes, backend, list(names))
+    )
 
 
 def _copy_state_probe(backend: Storage, seconds: float, name: str) -> Optional[bool]:
@@ -430,44 +436,34 @@ def bucket_copy_state(
         return COPY_UNKNOWN
 
 
-def stored_length_and_tail(
-    backend: Storage, name: str, tail_bytes: int = 4
-) -> Optional[Tuple[int, bytes]]:
-    """The stored copy's length in bytes and its last ``tail_bytes``, as
-    stored (encrypted: nothing is decrypted), or None when the backend holds
-    no copy. An object store answers with its size and a ranged read of the
-    end, never the whole file. Raises when it cannot tell."""
+def stored_sizes(backend: Storage, names: Iterable[str]) -> Dict[str, int]:
+    """The stored size in bytes of each of ``names`` that ``backend`` holds,
+    as stored (encrypted: nothing is read or decrypted). A name it lacks is
+    left out. An object store is listed once, a request per thousand
+    objects, rather than asked about each file: per-file asks cost a
+    billed request each, and the nightly check asked two for every file. The
+    listing stops once every name is found. Another backend is asked for
+    each name. Raises when it cannot tell."""
+    wanted = set(names)
     store = _object_store(backend)
     if store is None:
-        if not backend.exists(name):
-            return None
-        size = int(backend.size(name))
-        with backend.open(name, "rb") as stored:
-            stored.seek(max(0, size - tail_bytes))
-            return size, bytes(stored.read(tail_bytes))
+        return {
+            name: int(backend.size(name)) for name in wanted if backend.exists(name)
+        }
     client, bucket = store
     sanitize = getattr(backend, "_sanitize_path", None)
-    key = sanitize(name) if callable(sanitize) else name
-    try:
-        stat = client.stat_object(bucket_name=bucket, object_name=key)
-    except Exception as e:
-        if getattr(e, "code", None) == "NoSuchKey":
-            return None
-        raise
-    size = int(stat.size or 0)
-    if not size:
-        return 0, b""
-    response = client.get_object(
-        bucket_name=bucket,
-        object_name=key,
-        offset=max(0, size - tail_bytes),
-        length=min(tail_bytes, size),
-    )
-    try:
-        return size, bytes(response.read())
-    finally:
-        response.close()
-        response.release_conn()
+    by_key = {(sanitize(name) if callable(sanitize) else name): name for name in wanted}
+    found: Dict[str, int] = {}
+    if not by_key:
+        return found
+    for obj in client.list_objects(bucket, recursive=True):
+        name = by_key.get(obj.object_name)
+        if name is None:
+            continue
+        found[name] = int(obj.size or 0)
+        if len(found) == len(by_key):
+            break
+    return found
 
 
 def check_reachable(

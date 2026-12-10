@@ -3,29 +3,31 @@ and that recent appeal plan files have theirs.
 
 Each shared file that should have a stored copy (shared from a file, not
 removed) is looked for in the object store, the backend that outlasts the
-pods (storage_health.bucket_backends): the store is asked for the copy's
-size and its last few bytes (a ranged read, never the whole file), each
-look bounded by SECONDS_PER_FILE, with no key: nothing is decrypted, no
-text is looked at, and no row is changed. Each file is counted as one of:
+pods (storage_health.bucket_backends). Each store is listed once
+(storage_health.stored_sizes: a billed request per thousand objects, not
+two per file as the check used to make), with no key: nothing is read or
+decrypted, no text is looked at, and no row is changed. The listing gives
+each copy's size, and a Fernet token's length alone says whether it can
+be whole (ml_document_extraction.encrypted_length_is_whole). Each file is
+counted as one of:
 
-- whole: a whole encrypted token, the size its recorded upload size gives;
-- no size recorded: a whole token, from a file shared before sizes were
-  recorded (stored_size);
-- cut short: not a whole token's shape
-  (ml_document_extraction.encrypted_copy_looks_whole);
-- wrong size: whole in shape, but not the size its upload gives;
+- whole: the size its recorded upload size gives;
+- no size recorded: a whole token's length, from a file shared before
+  sizes were recorded (stored_size);
+- cut short: not a whole token's length;
+- wrong size: a whole token's length, but not the size its upload gives;
 - missing: no object store holds it;
-- unknown: no object store is in the write path, or one could not answer;
-- not checked: past the check's bound of MAX_FILES files or MAX_SECONDS.
+- unknown: no object store is in the write path, or one could not be
+  listed within MAX_SECONDS (a listing stuck from an earlier night holds
+  the store's one listing slot, storage_health.file_check_sizes);
+- not checked: past the check's bound of MAX_FILES files, or none, when
+  MAX_SECONDS was spent before the listing started.
 
 After the shared files, the plan files of appeals from the last
 APPEAL_FILE_DAYS days (PlanDocuments, by the appeal's date, newest first)
-are looked for the same way, inside the same bounds, and counted apart:
-whole, cut short, missing, unknown or not checked. The first of these
-looks that stalls ends them, the rest counted not checked. They wait on
-slots of their own (storage_health.appeal_file_look), so a stalled one
-never takes a slot from a shared file's check. They record no upload
-size, so none is counted as the wrong size.
+are looked for in the same listing, inside the same bound, and counted
+apart: whole, cut short, missing, unknown or not checked. They record no
+upload size, so none is counted as the wrong size.
 
 The counts are kept for the day in SharedPlanDocumentsDay, for staff, and
 said in one log line each. The hourly plan documents sweep runs the check once a
@@ -33,7 +35,6 @@ UTC day (run_file_check_if_due); check_shared_files runs it by hand.
 """
 
 import datetime
-import functools
 import time
 from typing import Optional
 
@@ -46,14 +47,14 @@ from fighthealthinsurance.models import (
     SharedPlanDocumentsDay,
 )
 
-#: The most files one check reads, and how long it may take: past either,
-#: the rest are counted as not checked. The time ends inside the plan
-#: documents worker's shutdown drain.
-MAX_FILES = 1000
+#: The most files one check looks for, and how long its listings may take
+#: together: past the first, the rest are counted as not checked; past the
+#: second, the stores not yet answered are unknown. The listing costs the
+#: same however many files are looked for; the bound keeps the names held in
+#: memory in check. The time ends inside the plan documents worker's
+#: shutdown drain.
+MAX_FILES = 20000
 MAX_SECONDS = 180
-#: The longest one file's look in the object store may take; a stalled one
-#: is counted unknown and the check goes on.
-SECONDS_PER_FILE = 20.0
 
 #: Appeal plan files are checked for appeals this recent.
 APPEAL_FILE_DAYS = 30
@@ -96,49 +97,24 @@ def _appeal_files_to_check():
 
 
 def _verdict(
-    backends: list,
-    name: str,
-    stored_size: Optional[int],
-    seconds: float,
-    stalled: Optional[list] = None,
+    listings: list[Optional[dict[str, int]]], name: str, stored_size: Optional[int]
 ) -> str:
+    """A file's verdict from each store's listing (None for a store that
+    could not be listed); the first store that holds it decides."""
     from fighthealthinsurance.ml.ml_document_extraction import (
-        encrypted_shape_is_whole,
+        encrypted_length_is_whole,
         encrypted_size,
-    )
-    from fighthealthinsurance.storage_health import (
-        _probe,
-        appeal_file_look,
-        stored_length_and_tail,
     )
 
     unsure = False
-    deadline = time.monotonic() + seconds
-    for backend in backends:
-        # An appeal file's stores share its ``seconds``; a shared file's
-        # each get them, as before.
-        left = seconds if stalled is None else deadline - time.monotonic()
-        if left <= 0:
+    for sizes in listings:
+        if sizes is None:
             unsure = True
-            break
-        read = functools.partial(stored_length_and_tail, backend, name)
-        try:
-            if stalled is None:
-                found, _ = _probe(backend, left, read)
-            else:
-                # Slots of its own: a stalled one never takes a shared file's.
-                found = appeal_file_look(backend, left, read)
-        except Exception as e:
-            logger.warning(f"File check could not read a copy: {type(e).__name__}")
-            unsure = True
-            if stalled is not None and isinstance(e, TimeoutError):
-                # No answer in time, or no slot free for the look.
-                stalled.append(backend)
             continue
-        if found is None:
+        length = sizes.get(name)
+        if length is None:
             continue
-        length, tail = found
-        if not encrypted_shape_is_whole(length, tail):
+        if not encrypted_length_is_whole(length):
             return Day.FILE_CHECK_CUT_SHORT
         if stored_size is None:
             return Day.FILE_CHECK_NO_SIZE
@@ -146,6 +122,27 @@ def _verdict(
             return Day.FILE_CHECK_WRONG_SIZE
         return Day.FILE_CHECK_WHOLE
     return Day.FILE_CHECK_UNKNOWN if unsure else Day.FILE_CHECK_MISSING
+
+
+def _list_stores(
+    backends: list, names: list[str], started: float
+) -> list[Optional[dict[str, int]]]:
+    """Each store's sizes for ``names``, or None where it could not be
+    listed before MAX_SECONDS from ``started`` ran out."""
+    from fighthealthinsurance.storage_health import file_check_sizes
+
+    listings: list[Optional[dict[str, int]]] = []
+    for backend in backends:
+        left = MAX_SECONDS - (time.monotonic() - started)
+        if left <= 0:
+            listings.append(None)
+            continue
+        try:
+            listings.append(file_check_sizes(backend, left, names))
+        except Exception as e:
+            logger.warning(f"File check could not list a store: {type(e).__name__}")
+            listings.append(None)
+    return listings
 
 
 def check_shared_files() -> dict[str, int]:
@@ -158,55 +155,36 @@ def check_shared_files() -> dict[str, int]:
     }
     backends = bucket_backends()
     started = time.monotonic()
-    checked: list = []
-    for pk, name, stored_size in _files_to_check().iterator(chunk_size=200):
-        left = MAX_SECONDS - (time.monotonic() - started)
-        if len(checked) >= MAX_FILES or left <= 0:
-            # The rest are counted once, not read row by row; a file removed
-            # meanwhile is not among them.
-            counts[Day.FILE_CHECK_NOT_CHECKED] = (
-                _files_to_check().exclude(pk__in=checked).count()
-            )
-            break
-        checked.append(pk)
-        if not backends:
-            counts[Day.FILE_CHECK_UNKNOWN] += 1
-            continue
-        seconds = min(SECONDS_PER_FILE, left)
-        counts[_verdict(backends, name, stored_size, seconds)] += 1
-    # Appeal plan files share what is left of both bounds.
-    appeal_checked: list = []
-    for pk, name in _appeal_files_to_check().iterator(chunk_size=200):
-        left = MAX_SECONDS - (time.monotonic() - started)
-        if len(checked) + len(appeal_checked) >= MAX_FILES or left <= 0:
-            counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED] = (
-                _appeal_files_to_check().exclude(pk__in=appeal_checked).count()
-            )
-            break
-        appeal_checked.append(pk)
-        if not backends:
-            counts[Day.FILE_CHECK_APPEAL_UNKNOWN] += 1
-            continue
-        seconds = min(SECONDS_PER_FILE, left)
-        stalled: list = []
-        verdict = _verdict(backends, name, None, seconds, stalled=stalled)
-        counts[_APPEAL_COUNT[verdict]] += 1
-        if stalled:
-            # A look that stalls keeps its thread and its slot: stop here,
-            # so one night leaves one stuck thread at most.
-            counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED] = (
-                _appeal_files_to_check().exclude(pk__in=appeal_checked).count()
-            )
-            break
+    shared = list(_files_to_check()[:MAX_FILES])
+    room = MAX_FILES - len(shared)
+    appeal = list(_appeal_files_to_check()[:room]) if room > 0 else []
+    # Counted once, not read row by row; a file removed meanwhile is not
+    # among them.
+    counts[Day.FILE_CHECK_NOT_CHECKED] = max(0, _files_to_check().count() - len(shared))
+    counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED] = max(
+        0, _appeal_files_to_check().count() - len(appeal)
+    )
     if not backends:
         logger.error("File check: no object store is in the write path")
-    for said, names, prefix in (
+        counts[Day.FILE_CHECK_UNKNOWN] += len(shared)
+        counts[Day.FILE_CHECK_APPEAL_UNKNOWN] += len(appeal)
+    elif MAX_SECONDS - (time.monotonic() - started) <= 0:
+        counts[Day.FILE_CHECK_NOT_CHECKED] += len(shared)
+        counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED] += len(appeal)
+    else:
+        names = [name for _, name, _ in shared] + [name for _, name in appeal]
+        listings = _list_stores(backends, names, started)
+        for _, name, stored_size in shared:
+            counts[_verdict(listings, name, stored_size)] += 1
+        for _, name in appeal:
+            counts[_APPEAL_COUNT[_verdict(listings, name, None)]] += 1
+    for said, kinds, prefix in (
         ("Shared plan document", Day.FILE_CHECK_COUNTS, "file_check_"),
         ("Appeal plan", Day.FILE_CHECK_APPEAL_COUNTS, "file_check_appeal_"),
     ):
         logger.info(
             f"{said} file check: "
-            + ", ".join(f"{name[len(prefix):]} {counts[name]}" for name in names)
+            + ", ".join(f"{name[len(prefix):]} {counts[name]}" for name in kinds)
         )
     return counts
 
