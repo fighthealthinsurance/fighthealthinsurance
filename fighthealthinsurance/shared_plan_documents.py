@@ -903,11 +903,20 @@ def _shared_from_appeal(hashed_email: Optional[str]) -> set[str]:
 
 
 #: Which row stands for a file stored as more than one: the one whose
-#: reading got furthest, then the oldest.
+#: reading got furthest, then the oldest. A reading that found personal
+#: papers or no plan still read the file, so it stands before one that
+#: could not read it.
 READ_FURTHEST = Case(
     When(processing_status=PolicyDocument.PROCESSING_READY, then=0),
-    When(processing_status=PolicyDocument.PROCESSING_RECEIVED, then=2),
-    default=1,
+    When(
+        processing_status__in=(
+            PolicyDocument.PROCESSING_PERSONAL,
+            PolicyDocument.PROCESSING_NOT_A_PLAN,
+        ),
+        then=1,
+    ),
+    When(processing_status=PolicyDocument.PROCESSING_RECEIVED, then=3),
+    default=2,
 )
 
 
