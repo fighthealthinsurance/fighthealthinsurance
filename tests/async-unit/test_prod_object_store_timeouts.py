@@ -35,6 +35,12 @@ def test_http_client_retries_a_bounded_number_of_times():
     assert client.connection_pool_kw["retries"].total == 1
 
 
+def test_http_client_ignores_retry_after():
+    # A 503's Retry-After would otherwise set the sleep between retries.
+    client = _prod().minio_http_client()
+    assert client.connection_pool_kw["retries"].respect_retry_after_header is False
+
+
 @pytest.fixture
 def silent_server():
     """A local port that accepts connections and never sends a byte."""

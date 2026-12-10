@@ -2046,6 +2046,9 @@ class Prod(Base):
             retries=urllib3.Retry(
                 total=self.MINIO_RETRIES,
                 backoff_factor=0.2,
+                # A 503's Retry-After could otherwise hold each retry for as
+                # long as the store asks, past every timeout above.
+                respect_retry_after_header=False,
                 status_forcelist=[500, 502, 503, 504],
             ),
         )
