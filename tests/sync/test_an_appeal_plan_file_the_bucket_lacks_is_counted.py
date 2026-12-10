@@ -496,98 +496,54 @@ class TheNightlyCheckCountsAppealPlanFilesTest(_AppealTest):
         with patch.object(self.bucket, "exists", side_effect=OSError("down")):
             self.assertEqual(self.counts()[Day.FILE_CHECK_APPEAL_UNKNOWN], 1)
 
-    def test_a_look_that_stalls_ends_the_appeal_looks_and_holds_one_slot(self):
-        self.upload(b"one " * 50, b"two " * 50, b"three " * 50)
-        (shared,) = save_shared_documents(
+    def test_shared_and_appeal_files_share_one_listing(self):
+        self.upload(b"one " * 50, b"two " * 50)
+        save_shared_documents(
             [SimpleUploadedFile("plan.txt", PLAN_TEXT.encode())],
             source=PolicyDocument.SOURCE_SHARED,
             details={},
             hashed_email=Denial.get_hashed_email(EMAIL),
         )
-        release = threading.Event()
-        self.addCleanup(release.set)
-        looked = []
-        length_and_tail = storage_health.stored_length_and_tail
-
-        def stall_on_appeal_files(backend, name):
-            if name == shared.document_enc.name:
-                return length_and_tail(backend, name)
-            looked.append(name)
-            release.wait(30)
-
-        with patch.object(shared_file_check, "SECONDS_PER_FILE", 0.2), patch.object(
-            storage_health, "stored_length_and_tail", stall_on_appeal_files
-        ):
+        with patch.object(
+            storage_health, "stored_sizes", wraps=storage_health.stored_sizes
+        ) as listing:
             counts = self.counts()
-            # The stalled look still holds its slot; a shared copy's check
-            # has the other.
-            self.assertTrue(storage_health.has_bucket_copy(shared.document_enc.name))
-        self.assertEqual(len(looked), 1)
         self.assertEqual(
             (
-                counts[Day.FILE_CHECK_NO_SIZE] + counts[Day.FILE_CHECK_WHOLE],
-                counts[Day.FILE_CHECK_APPEAL_UNKNOWN],
-                counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED],
+                listing.call_count,
+                counts[Day.FILE_CHECK_WHOLE],
+                counts[Day.FILE_CHECK_APPEAL_WHOLE],
             ),
             (1, 1, 2),
         )
 
-    def test_looks_stuck_from_earlier_nights_take_no_slot_from_a_shared_file(self):
-        self.upload(b"one " * 50, b"two " * 50, b"three " * 50)
-        (shared,) = save_shared_documents(
-            [SimpleUploadedFile("plan.txt", PLAN_TEXT.encode())],
-            source=PolicyDocument.SOURCE_SHARED,
-            details={},
-            hashed_email=Denial.get_hashed_email(EMAIL),
-        )
+    def test_a_stalled_listing_leaves_the_appeal_files_unknown(self):
+        self.upload(b"one " * 50, b"two " * 50)
         release = threading.Event()
         self.addCleanup(release.set)
-        looked = []
-        length_and_tail = storage_health.stored_length_and_tail
-
-        def stall_on_appeal_files(backend, name):
-            if name == shared.document_enc.name:
-                return length_and_tail(backend, name)
-            looked.append(name)
-            release.wait(30)
-
-        with patch.object(shared_file_check, "SECONDS_PER_FILE", 0.2), patch.object(
-            storage_health, "stored_length_and_tail", stall_on_appeal_files
+        with patch.object(shared_file_check, "MAX_SECONDS", 0.2), patch.object(
+            storage_health, "stored_sizes", lambda backend, names: release.wait(30)
         ):
-            # Each night one more look sticks, until its slots are all held.
-            nights = [
-                self.counts()
-                for _ in range(storage_health.APPEAL_LOOKS_PER_BACKEND + 2)
-            ]
-        self.assertEqual(len(looked), storage_health.APPEAL_LOOKS_PER_BACKEND)
-        for counts in nights:
-            self.assertEqual(
-                (
-                    counts[Day.FILE_CHECK_WHOLE],
-                    counts[Day.FILE_CHECK_UNKNOWN],
-                    counts[Day.FILE_CHECK_APPEAL_UNKNOWN],
-                    counts[Day.FILE_CHECK_APPEAL_NOT_CHECKED],
-                ),
-                (1, 0, 1, 2),
-            )
+            counts = self.counts()
+        self.assertEqual(counts[Day.FILE_CHECK_APPEAL_UNKNOWN], 2)
 
-    def test_a_files_stores_share_its_time(self):
+    def test_the_stores_share_the_checks_time(self):
         release = threading.Event()
         self.addCleanup(release.set)
         looked = []
 
-        def stall(backend, name):
+        def stall(backend, names):
             looked.append(backend)
             release.wait(30)
 
         stores = [InMemoryStorage(), InMemoryStorage()]
-        with patch.object(storage_health, "stored_length_and_tail", stall):
+        with patch.object(shared_file_check, "MAX_SECONDS", 1.0), patch.object(
+            storage_health, "stored_sizes", stall
+        ):
             started = time.monotonic()
-            verdict = shared_file_check._verdict(
-                stores, "any-name", None, 1.0, stalled=[]
-            )
+            listings = shared_file_check._list_stores(stores, ["any-name"], started)
             took = time.monotonic() - started
-        self.assertEqual(verdict, Day.FILE_CHECK_UNKNOWN)
+        self.assertEqual(listings, [None, None])
         self.assertEqual(looked, stores[:1])
         # Two stores at a second each would be two.
         self.assertLess(took, 1.8)

@@ -2,11 +2,11 @@
 
 With SHARED_FILES_NEED_BUCKET_COPY a shared file counts as saved only once
 the object store holds it; each keeps its size as uploaded (stored_size).
-The nightly file check (shared_file_check) reads each stored copy in the
-object store, with no key, and counts it whole, cut short, the wrong size,
-missing or unknown, apart from files with no size recorded. It changes no
-row. An encrypted copy's shape alone tells a cut copy from a whole one
-(ml_document_extraction.encrypted_copy_looks_whole).
+The nightly file check (shared_file_check) lists the object store once,
+with no key and no file read, and counts each copy whole, cut short, the
+wrong size, missing or unknown, apart from files with no size recorded. It
+changes no row. An encrypted copy's length alone tells most cut copies from
+whole ones (ml_document_extraction.encrypted_length_is_whole).
 """
 
 import datetime
@@ -23,7 +23,7 @@ from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 from django_encrypted_filefield.crypt import Cryptographer
 
-from fighthealthinsurance import shared_file_check
+from fighthealthinsurance import shared_file_check, storage_health
 from fighthealthinsurance.ml.ml_document_extraction import (
     encrypted_copy_looks_whole,
     encrypted_size,
@@ -54,7 +54,9 @@ class _BucketTest(TransactionTestCase):
 
     def setUp(self):
         self.bucket = InMemoryStorage()
-        patcher = patch.object(_storage(), "backends", [*_storage().backends, self.bucket])
+        patcher = patch.object(
+            _storage(), "backends", [*_storage().backends, self.bucket]
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -277,21 +279,23 @@ class TheNightlyFileCheckTest(_BucketTest):
         self.share(
             PLAN_TEXT.encode(), PLAN_TEXT.encode() + b" ", PLAN_TEXT.encode() + b"  "
         )
-        verdict = shared_file_check._verdict
+        real = shared_file_check._files_to_check
+        calls = []
 
-        def check_then_remove(backends, name, stored_size, seconds):
-            outcome = verdict(backends, name, stored_size, seconds)
-            # Each file checked is removed while the check goes on.
-            PolicyDocument.objects.filter(document_enc=name).update(
-                processing_status=PolicyDocument.PROCESSING_REMOVED
-            )
-            return outcome
+        def removed_after_the_first_read():
+            if calls:
+                # Every file is removed between reading the rows and counting.
+                PolicyDocument.objects.update(
+                    processing_status=PolicyDocument.PROCESSING_REMOVED
+                )
+            calls.append(1)
+            return real()
 
         with patch.object(shared_file_check, "MAX_FILES", 2), patch.object(
-            shared_file_check, "_verdict", side_effect=check_then_remove
+            shared_file_check, "_files_to_check", removed_after_the_first_read
         ):
             counts = self.counts()
-        self.assertEqual(counts[Day.FILE_CHECK_NOT_CHECKED], 1)
+        self.assertEqual(counts[Day.FILE_CHECK_NOT_CHECKED], 0)
 
     def test_removed_files_are_not_checked(self):
         self.share(PLAN_TEXT.encode())
@@ -309,9 +313,7 @@ class TheNightlyFileCheckTest(_BucketTest):
         today = timezone.now().date()
         self.assertTrue(shared_file_check.run_file_check_if_due(today))
         self.assertFalse(shared_file_check.run_file_check_if_due(today))
-        self.assertEqual(
-            Day.objects.get(day=today, name=Day.FILE_CHECK_WHOLE).count, 1
-        )
+        self.assertEqual(Day.objects.get(day=today, name=Day.FILE_CHECK_WHOLE).count, 1)
 
     def test_a_check_that_fails_lets_a_later_sweep_try(self):
         today = timezone.now().date()
@@ -321,17 +323,44 @@ class TheNightlyFileCheckTest(_BucketTest):
             self.assertFalse(shared_file_check.run_file_check_if_due(today))
         self.assertTrue(shared_file_check.run_file_check_if_due(today))
 
-    def test_a_stalled_look_is_unknown_and_the_check_goes_on(self):
+    def test_a_stalled_listing_is_unknown(self):
         import threading
 
         self.share(PLAN_TEXT.encode())
         release = threading.Event()
         self.addCleanup(release.set)
-        with patch.object(shared_file_check, "SECONDS_PER_FILE", 0.2), patch(
-            "fighthealthinsurance.storage_health.stored_length_and_tail",
-            side_effect=lambda backend, name: release.wait(5),
+        with patch.object(shared_file_check, "MAX_SECONDS", 0.2), patch(
+            "fighthealthinsurance.storage_health.stored_sizes",
+            side_effect=lambda backend, names: release.wait(5),
         ):
             self.assertEqual(self.counts()[Day.FILE_CHECK_UNKNOWN], 1)
+
+    def test_a_listing_stuck_from_an_earlier_night_starts_no_other(self):
+        import threading
+
+        self.share(PLAN_TEXT.encode())
+        release = threading.Event()
+        self.addCleanup(release.set)
+        listed = []
+
+        def stall(backend, names):
+            listed.append(backend)
+            release.wait(30)
+
+        with patch.object(shared_file_check, "MAX_SECONDS", 0.2), patch(
+            "fighthealthinsurance.storage_health.stored_sizes", side_effect=stall
+        ):
+            nights = [self.counts()[Day.FILE_CHECK_UNKNOWN] for _ in range(3)]
+        self.assertEqual((nights, len(listed)), ([1, 1, 1], 1))
+
+    def test_the_bucket_is_never_asked_file_by_file(self):
+        self.share(PLAN_TEXT.encode(), PLAN_TEXT.encode() + b" ")
+        with patch(
+            "fighthealthinsurance.storage_health.stored_sizes",
+            wraps=storage_health.stored_sizes,
+        ) as listing:
+            self.assertEqual(self.counts()[Day.FILE_CHECK_WHOLE], 2)
+        self.assertEqual(listing.call_count, 1)
 
     def test_the_counts_outlive_the_daily_prune(self):
         from fighthealthinsurance.shared_plan_documents import _drop_past_address_rows
@@ -356,56 +385,81 @@ class TheNightlyFileCheckTest(_BucketTest):
         self.assertIn("cut short: 0", out.getvalue())
 
 
-class AnObjectStoreIsAskedForTheEndOnlyTest(TransactionTestCase):
-    """storage_health.stored_length_and_tail asks an object store for the
-    copy's size and a ranged read of its last bytes, never the whole file."""
+class _Listed:
+    def __init__(self, name, size):
+        self.object_name, self.size = name, size
 
-    def test_it_reads_four_bytes_from_the_end(self):
+
+class AnObjectStoreIsListedOnceTest(TransactionTestCase):
+    """storage_health.stored_sizes lists an object store, a request per
+    thousand objects, and never asks about or reads a file by itself."""
+
+    def backend(self, objects):
         from unittest.mock import MagicMock
 
-        from fighthealthinsurance.storage_health import stored_length_and_tail
-
-        token = Cryptographer.encrypted(PLAN_TEXT.encode())
         client = MagicMock()
-        client.stat_object.return_value.size = len(token)
-        client.get_object.return_value.read.return_value = token[-4:]
-        backend = MagicMock(spec=["client", "bucket_name", "open", "exists"])
+        client.list_objects.return_value = iter(objects)
+        backend = MagicMock(spec=["client", "bucket_name", "open", "exists", "size"])
         backend.client, backend.bucket_name = client, "plans"
+        return backend
+
+    def test_it_gives_the_sizes_of_the_names_asked_for(self):
+        from fighthealthinsurance.storage_health import stored_sizes
+
+        backend = self.backend(
+            [_Listed("other.pdf", 9), _Listed("a.pdf", 100), _Listed("b.pdf", 200)]
+        )
         self.assertEqual(
-            stored_length_and_tail(backend, "shared-x.txt"), (len(token), token[-4:])
+            stored_sizes(backend, ["a.pdf", "b.pdf", "gone.pdf"]),
+            {"a.pdf": 100, "b.pdf": 200},
         )
-        client.get_object.assert_called_once_with(
-            bucket_name="plans",
-            object_name="shared-x.txt",
-            offset=len(token) - 4,
-            length=4,
-        )
+
+    def test_it_asks_about_and_reads_no_file(self):
+        from fighthealthinsurance.storage_health import stored_sizes
+
+        backend = self.backend([_Listed("a.pdf", 100)])
+        stored_sizes(backend, ["a.pdf"])
+        backend.client.list_objects.assert_called_once_with("plans", recursive=True)
+        backend.client.stat_object.assert_not_called()
+        backend.client.get_object.assert_not_called()
         backend.open.assert_not_called()
 
-    def test_a_missing_object_is_none(self):
-        from unittest.mock import MagicMock
+    def test_it_stops_listing_once_every_name_is_found(self):
+        from fighthealthinsurance.storage_health import stored_sizes
 
-        from fighthealthinsurance.storage_health import stored_length_and_tail
+        def objects():
+            yield _Listed("a.pdf", 100)
+            raise AssertionError("listed past the last name asked for")
 
-        missing = Exception("no such key")
-        missing.code = "NoSuchKey"  # type: ignore[attr-defined]
-        client = MagicMock()
-        client.stat_object.side_effect = missing
-        backend = MagicMock(spec=["client", "bucket_name"])
-        backend.client, backend.bucket_name = client, "plans"
-        self.assertIsNone(stored_length_and_tail(backend, "shared-x.txt"))
+        backend = self.backend([])
+        backend.client.list_objects.return_value = objects()
+        self.assertEqual(stored_sizes(backend, ["a.pdf"]), {"a.pdf": 100})
 
-    def test_the_shape_from_the_end_matches_the_shape_of_the_whole(self):
+    def test_a_listing_that_fails_raises(self):
+        from fighthealthinsurance.storage_health import stored_sizes
+
+        backend = self.backend([])
+        backend.client.list_objects.side_effect = OSError("down")
+        with self.assertRaises(OSError):
+            stored_sizes(backend, ["a.pdf"])
+
+    def test_the_length_alone_matches_the_shape_of_the_whole(self):
         from fighthealthinsurance.ml.ml_document_extraction import (
-            encrypted_shape_is_whole,
+            encrypted_length_is_whole,
         )
 
-        token = Cryptographer.encrypted(PLAN_TEXT.encode() * 3)
-        for cut in range(1, len(token) + 1):
-            copy = token[:cut]
-            with self.subTest(cut=cut):
-                self.assertEqual(
-                    encrypted_shape_is_whole(len(copy), copy[-4:]),
-                    encrypted_copy_looks_whole(copy),
-                )
+        for size in (0, 1, 15, 16, 17, 47, 48, 49, 1000, 4097):
+            token = Cryptographer.encrypted(b"a" * size)
+            with self.subTest(size=size):
+                self.assertTrue(encrypted_length_is_whole(len(token)))
 
+    def test_a_cut_copys_length_rarely_looks_whole(self):
+        from fighthealthinsurance.ml.ml_document_extraction import (
+            encrypted_length_is_whole,
+        )
+
+        token = Cryptographer.encrypted(PLAN_TEXT.encode() * 20)
+        passing = sum(encrypted_length_is_whole(cut) for cut in range(1, len(token)))
+        # About three cuts in 64: a 4-character boundary, fitting 57 + 16k
+        # with some padding.
+        self.assertLessEqual(passing, len(token) * 3 // 50)
