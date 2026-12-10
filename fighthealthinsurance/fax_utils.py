@@ -7,14 +7,14 @@ import shlex
 import subprocess
 import tempfile
 import time
-from typing import Mapping, Optional, Tuple
+from typing import Awaitable, Callable, Mapping, Optional, ParamSpec, Tuple, TypeVar
 
 import asyncssh
 import requests
+from asgiref.sync import sync_to_async
 from paramiko import SSHClient
 from pypdf import PdfReader, PdfWriter
 from requests import Session
-from stopit import ThreadingTimeout as Timeout
 from loguru import logger
 
 from .fax_status import (
@@ -32,6 +32,23 @@ from .utils import _try_pandoc_engines, pandoc_convert_command
 # ExternalServiceHealth row for FaxyMcFaxFace's modem check (the staff status
 # page reads it).
 FAXY_MODEM_HEALTH_SERVICE = "fax_modem_faxymcfaxface"
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _off_loop(fn: Callable[_P, _R]) -> Callable[_P, Awaitable[_R]]:
+    """Run a blocking call (Sonic's HTTP, paramiko's ssh) in a worker thread.
+
+    On the event loop a stalled call would freeze every task, and
+    FlexibleFaxMagic's asyncio.timeout could not fire until it returned. In a
+    thread it holds only that thread, for as long as the call's own timeout
+    lets it, and the send can give up on it. Plain asgiref, not
+    database_sync_to_async: these touch no ORM. thread_sensitive=False so a
+    hung call doesn't also stall everything queued on the shared sync thread.
+    """
+    return sync_to_async(fn, thread_sensitive=False)
+
 
 FROM_FAX = os.getenv("FROM_FAX", "4158407591")
 FROM_VOICE = os.getenv("FROM_VOICE", "2029383266")
@@ -278,6 +295,8 @@ class SonicFax(FaxSenderBase):
     token: str
     password: str
     username: str
+    # Each HTTP request to Sonic while sending; requests' own default is none.
+    request_timeout_s = 30.0
 
     def __init__(self):
         username = os.getenv("SONIC_USERNAME")
@@ -337,8 +356,8 @@ class SonicFax(FaxSenderBase):
         self, destination: str, path: str, dest_name: Optional[str] = None
     ) -> bool:
         with requests.Session() as s:
-            cookies = self._login(s)
-            self._send_fax_non_blocking(
+            cookies = await _off_loop(self._login)(s, timeout=self.request_timeout_s)
+            await _off_loop(self._send_fax_non_blocking)(
                 s=s,
                 cookies=cookies,
                 destination=destination,
@@ -380,11 +399,7 @@ class SonicFax(FaxSenderBase):
         path: str,
         dest_name: Optional[str] = None,
     ) -> bool:
-        r = s.get(
-            "https://members.sonic.net/labs/fax/?a=history",
-            headers=self.headers,
-            cookies=cookies,
-        )
+        r = await self._history(s, cookies)
         # Get the filename but also just the name
         filename = self._get_filename(path)
         filename = filename.split("/")[-1]
@@ -393,11 +408,7 @@ class SonicFax(FaxSenderBase):
         max_final_count = 25
         # Polling check for the filename
         while c < max_initial_count:
-            r = s.get(
-                "https://members.sonic.net/labs/fax/?a=history",
-                headers=self.headers,
-                cookies=cookies,
-            )
+            r = await self._history(s, cookies)
             c = c + 1
             await asyncio.sleep(c)
             if filename in r.text:
@@ -416,11 +427,7 @@ class SonicFax(FaxSenderBase):
         while c < max_final_count:
             c = c + 1
             await asyncio.sleep(10 + c)
-            r = s.get(
-                "https://members.sonic.net/labs/fax/?a=history",
-                headers=self.headers,
-                cookies=cookies,
-            )
+            r = await self._history(s, cookies)
             full = r.text
             chunks = r.text.split("<tr ")
             for chunk in chunks:
@@ -455,6 +462,14 @@ class SonicFax(FaxSenderBase):
         )
         return False
 
+    async def _history(self, s: Session, cookies: dict[str, str]) -> requests.Response:
+        return await _off_loop(s.get)(
+            "https://members.sonic.net/labs/fax/?a=history",
+            headers=self.headers,
+            cookies=cookies,
+            timeout=self.request_timeout_s,
+        )
+
     def _get_filename(self, path: str) -> str:
         _head, tail = os.path.split(path)
         return tail
@@ -471,7 +486,7 @@ class SonicFax(FaxSenderBase):
             "https://members.sonic.net/labs/fax",
             headers=self.headers,
             cookies=cookies,
-            timeout=30,
+            timeout=self.request_timeout_s,
         )
         r.raise_for_status()
         csrf_matched = self.csrf_regex.search(r.text)
@@ -774,6 +789,8 @@ class SshHylaFaxClient(HylaFaxClient):
 
     username = os.getenv("USERNAME", "idk")
     remote_host: Optional[str]
+    # paramiko's connect, handshake and each sftp read; its defaults wait forever.
+    ssh_timeout_s = 30.0
 
     def _create_ssh_client(self) -> SSHClient:
         if self.remote_host is None:
@@ -784,7 +801,12 @@ class SshHylaFaxClient(HylaFaxClient):
         ssh = SSHClient()
         ssh.load_system_host_keys()
         ssh.set_missing_host_key_policy(AutoAddPolicy)
-        ssh.connect(self.remote_host)
+        ssh.connect(
+            self.remote_host,
+            timeout=self.ssh_timeout_s,
+            banner_timeout=self.ssh_timeout_s,
+            auth_timeout=self.ssh_timeout_s,
+        )
         return ssh
 
     def _create_async_ssh_client(self):
@@ -792,20 +814,23 @@ class SshHylaFaxClient(HylaFaxClient):
         return asyncssh.connect(self.remote_host, known_hosts=None)
 
     async def _upload_file(self, path: str) -> Optional[str]:
-        ssh = self._create_ssh_client()
+        ssh = await _off_loop(self._create_ssh_client)()
         target = f"/tmp/{self.username}/{path}"
         # Avoid //s
         if path[0] == "/":
             target = f"/tmp/{self.username}{path}"
         try:
-            sftp_client = ssh.open_sftp()
+            sftp_client = await _off_loop(ssh.open_sftp)()
+            channel = sftp_client.get_channel()
+            if channel is not None:
+                channel.settimeout(self.ssh_timeout_s)
             # Make the remote directory if needed.
             dir = os.path.dirname(target)
             exit_code, _result_text = await self._run_command(["mkdir", "-p", dir])
             if exit_code != 0:
                 logger.warning("Failed to make dir")
                 return None
-            sftp_client.put(path, target)
+            await _off_loop(sftp_client.put)(path, target)
             return target
         except Exception as e:
             logger.error(
@@ -847,6 +872,11 @@ class FaxyMcFaxFace(SshHylaFaxClient):
     modem_health_service = FAXY_MODEM_HEALTH_SERVICE
     # IAX is... not working great right now
     # modem_mapping = {"1800": ["ttyIAX0"], "1844": ["ttyIAX0"], "1877": ["ttyIAX0"], "1888": ["ttyIAX0"]}
+
+
+#: How long one backend may take over both its attempts (each is itself held
+#: to 600s by FlexibleFaxMagic._try_send) before the next backend is tried.
+BACKEND_SEND_TIMEOUT_SECONDS = 1300.0
 
 
 class FlexibleFaxMagic(object):
@@ -1032,32 +1062,50 @@ class FlexibleFaxMagic(object):
                 key=lambda backend: backend.estimate_cost(destination, page_count),
             )
         for backend in backends_by_cost:
-            with Timeout(1300.0) as _timeout_ctx:
-                for attempt in range(2):
-                    try:
-                        logger.debug(
-                            f"Calling backend {backend} (attempt {attempt + 1})"
-                        )
-                        if await self._try_send(backend, destination, path, blocking):
-                            return True
-                    except Exception as e:
-                        # Not a call result: a bad number was already noted
-                        # (and outranks this) where it was refused, and
-                        # anything else (a login page, a timeout, an ssh
-                        # error) is our end breaking, not the number.
-                        note_fax_failure(
-                            f"{type(backend).__name__}: {e}",
-                            FAILURE_OUR_SIDE,
-                            classify=False,
-                        )
-                        if attempt == 0:
-                            logger.warning(
-                                f"Error {e} sending fax on {backend}, retrying once"
+            # asyncio's timeout, not a thread one: this runs on the event loop,
+            # where a thread timeout's exception lands in whichever task is
+            # running when it fires, not necessarily this one.
+            try:
+                async with asyncio.timeout(BACKEND_SEND_TIMEOUT_SECONDS):
+                    for attempt in range(2):
+                        try:
+                            logger.debug(
+                                f"Calling backend {backend} (attempt {attempt + 1})"
                             )
-                        else:
-                            logger.warning(
-                                f"Error {e} sending fax on {backend}, moving on to next backend"
+                            if await self._try_send(
+                                backend, destination, path, blocking
+                            ):
+                                return True
+                        except Exception as e:
+                            # Not a call result: a bad number was already noted
+                            # (and outranks this) where it was refused, and
+                            # anything else (a login page, a timeout, an ssh
+                            # error) is our end breaking, not the number.
+                            note_fax_failure(
+                                f"{type(backend).__name__}: {e}",
+                                FAILURE_OUR_SIDE,
+                                classify=False,
                             )
+                            if attempt == 0:
+                                logger.warning(
+                                    f"Error {e} sending fax on {backend}, retrying once"
+                                )
+                            else:
+                                logger.warning(
+                                    f"Error {e} sending fax on {backend}, moving on to next backend"
+                                )
+            except TimeoutError:
+                # Only the block's own timeout gets here: the attempts above
+                # catch everything they raise.
+                note_fax_failure(
+                    f"{type(backend).__name__}: no answer within "
+                    f"{BACKEND_SEND_TIMEOUT_SECONDS:g}s",
+                    FAILURE_OUR_SIDE,
+                    classify=False,
+                )
+                logger.warning(
+                    f"Timed out sending fax on {backend}, moving on to next backend"
+                )
 
         logger.warning(f"Unable to send fax to {destination} using {self.backends}")
         return False

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
+from cryptography.fernet import Fernet
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -204,11 +205,16 @@ class FaxPaymentCancelledViewTest(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_a_reference_older_than_a_day_opens_nothing(self):
-        ref = mint(self.client, self.fax.uuid, self.hashed_email)
-        later = time.time() + FAX_CANCEL_REF_TTL_SECONDS + 120
-        with patch("cryptography.fernet.time") as clock:
-            clock.time.return_value = later
-            response = self.get(ref)
+        # Minted in the past rather than read in the future: from
+        # cryptography 51 Fernet reads the clock in Rust, out of mock's reach.
+        minted_at = int(time.time()) - FAX_CANCEL_REF_TTL_SECONDS - 120
+
+        def encrypt_back_then(fernet, data):
+            return fernet.encrypt_at_time(data, minted_at)
+
+        with patch.object(Fernet, "encrypt", encrypt_back_then):
+            ref = mint(self.client, self.fax.uuid, self.hashed_email)
+        response = self.get(ref)
         self.assertEqual(response.status_code, 404)
         self.assertNotIn(LETTER, response.content.decode())
 
