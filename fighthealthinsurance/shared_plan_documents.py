@@ -144,11 +144,14 @@ def shared_today(source: str = PolicyDocument.SOURCE_SHARED) -> int:
     return _taken_today(_budget(source)[0])
 
 
-def reserve(name: str, amount: int, limit: int) -> Optional[datetime.date]:
-    """Take ``amount`` from today's ``name`` budget of ``limit``. Returns the
-    day it was taken from, or None when it doesn't fit. The check and the
-    count are one update, so every pod sees the same room."""
-    day = timezone.now().date()
+def reserve(
+    name: str, amount: int, limit: int, day: Optional[datetime.date] = None
+) -> Optional[datetime.date]:
+    """Take ``amount`` from today's ``name`` budget of ``limit`` (or
+    ``day``'s). Returns the day it was taken from, or None when it doesn't
+    fit. The check and the count are one update, so every pod sees the same
+    room."""
+    day = day or timezone.now().date()
     if amount > limit:
         return None
     SharedPlanDocumentsDay.objects.get_or_create(day=day, name=name)
@@ -218,6 +221,8 @@ _BUDGET_NAMES = (
     *SharedPlanDocumentsDay.DROPPED,
     SharedPlanDocumentsDay.STAFF_SUMMARY,
     SharedPlanDocumentsDay.STAFF_SUMMARY_TRIES,
+    SharedPlanDocumentsDay.STAFF_SUMMARY_DONE,
+    *SharedPlanDocumentsDay.STAFF_SUMMARY_TOLD,
     SharedPlanDocumentsDay.FILE_CHECK,
     *SharedPlanDocumentsDay.FILE_CHECK_COUNTS,
     SharedPlanDocumentsDay.NO_BUCKET_SHARE_PAGE,
@@ -936,7 +941,7 @@ def one_row_per_file(rows: QuerySet[PolicyDocument]) -> dict[Any, datetime.datet
 def counted_files() -> dict[Any, datetime.datetime]:
     """one_row_per_file over every shared row the counts look at (not
     removed, not spam). Every count of files takes its rows from here, so
-    the dashboard, the weeks and the daily summary agree on which row is
+    the dashboard, the weeks and the staff summary agree on which row is
     the file and when it came. Worked out once per page or summary, and
     passed to each count."""
     return one_row_per_file(

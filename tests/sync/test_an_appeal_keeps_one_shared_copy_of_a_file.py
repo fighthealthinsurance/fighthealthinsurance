@@ -350,7 +350,7 @@ class EachFileIsCountedOnceTest(TestCase):
         weeks = shared.share_counts(self.today)["weeks"]
         self.assertEqual(sum(week["files"] for week in weeks), 3)
 
-    def test_the_daily_summary_counts_files_once(self):
+    def test_the_staff_summary_counts_files_once(self):
         counts = window_counts(self.today, self.today)
         self.assertEqual(
             (counts["received"], counts["read"], counts["unreadable"]), (3, 2, 1)
@@ -380,7 +380,7 @@ class EachFileIsCountedOnceTest(TestCase):
         weeks = shared.share_counts(self.today)["weeks"]
         self.assertEqual((before, weeks[0]["files"]), (3, 3))
 
-    def test_the_daily_summary_takes_the_row_that_was_read(self):
+    def test_the_staff_summary_takes_the_row_that_was_read(self):
         stored("d" * 64, status=UNREADABLE, text="")
         stored("d" * 64)
         counts = window_counts(self.today, self.today)
@@ -415,7 +415,7 @@ class TheFilesAreWorkedOutOncePerPageTest(TestCase):
             shared.dashboard_counts(timezone.now().date())
         self.assertEqual(look.call_count, 1)
 
-    def test_the_daily_summary_looks_once(self):
+    def test_the_staff_summary_looks_once(self):
         from fighthealthinsurance import plan_documents_summary
 
         with patch.object(
