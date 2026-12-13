@@ -621,16 +621,23 @@ DOCUMENT = b"%PDF-1.4 Evidence of Coverage, Crumpler Mutual Gold PPO. " * 40
 class Bucket(Storage):
     """An in-memory store that reports sizes. With ``fails``, a save raises
     after storing ``lands`` bytes of what it was given: all of them by
-    default, none for 0. ``size_error`` is what asking a size raises."""
+    default, none for 0. ``size_error`` is what asking a size raises.
+    ``saw`` is what the ``watching`` store held when this one was written."""
 
-    def __init__(self, fails=None, lands=None, size_error=None, sizes=True):
+    def __init__(
+        self, fails=None, lands=None, size_error=None, sizes=True, watching=None
+    ):
         self.files = {}
         self.fails = fails
         self.lands = lands
         self.size_error = size_error
         self.sizes = sizes
+        self.watching = watching
+        self.saw = None
 
     def _save(self, name, content):
+        if self.watching is not None:
+            self.saw = dict(self.watching.files)
         content.seek(0)
         data = content.read()
         if self.fails is None:
@@ -653,6 +660,15 @@ class Bucket(Storage):
 
     def _open(self, name, mode="rb"):
         return ContentFile(self.files[name], name=name)
+
+
+class Short(Bucket):
+    """A store whose save returns as usual but kept ten bytes too few."""
+
+    def _save(self, name, content):
+        name = super()._save(name, content)
+        self.files[name] = self.files[name][:-10]
+        return name
 
 
 def _reply_lost() -> Exception:
@@ -766,28 +782,21 @@ class TestCombinedStorageSaveThatFailsAfterStoringTheFile(TestCase):
         self.assertEqual((first.files, second.files), ({}, {}))
 
     def test_a_kept_copy_is_removed_when_a_later_copy_is_the_wrong_size(self):
-        class Short(Bucket):
-            def _save(self, name, content):
-                content.seek(0)
-                self.files[name] = content.read()[:-10]
-                return name
-
-        kept, short = Bucket(fails=_reply_lost()), Short()
+        kept = Bucket(fails=_reply_lost())
+        short = Short(watching=kept)
         with self.assertRaises(OSError):
             self.save(kept, short)
+        # Kept while the next store was written, gone once the save failed.
+        self.assertEqual(short.saw, {self.NAME: DOCUMENT})
         self.assertEqual((kept.files, short.files), ({}, {}))
 
     def test_a_kept_copy_is_removed_when_an_earlier_copy_is_the_wrong_size(self):
-        class Short(Bucket):
-            def _save(self, name, content):
-                content.seek(0)
-                self.files[name] = content.read()[:-10]
-                return name
-
         short, kept = Short(), Bucket(fails=_reply_lost())
+        after = Bucket(watching=kept)
         with self.assertRaises(OSError):
-            self.save(short, kept)
-        self.assertEqual((short.files, kept.files), ({}, {}))
+            self.save(short, kept, after)
+        self.assertEqual(after.saw, {self.NAME: DOCUMENT})
+        self.assertEqual((short.files, kept.files, after.files), ({}, {}, {}))
 
     def test_a_file_already_under_the_name_is_left_alone_and_not_counted(self):
         # Someone else's file of the very same size sits under the name.
