@@ -399,7 +399,9 @@ class SonicFax(FaxSenderBase):
         path: str,
         dest_name: Optional[str] = None,
     ) -> bool:
-        r = await self._history(s, cookies)
+        # Sonic has the fax by now, so a status request that fails is no
+        # news for that round, never a reason to raise and send it again.
+        seen = await self._history_text(s, cookies) or ""
         # Get the filename but also just the name
         filename = self._get_filename(path)
         filename = filename.split("/")[-1]
@@ -408,12 +410,12 @@ class SonicFax(FaxSenderBase):
         max_final_count = 25
         # Polling check for the filename
         while c < max_initial_count:
-            r = await self._history(s, cookies)
+            seen = await self._history_text(s, cookies) or ""
             c = c + 1
             await asyncio.sleep(c)
-            if filename in r.text:
+            if filename in seen:
                 break
-        if filename not in r.text:
+        if filename not in seen:
             note_fax_failure(
                 "Sonic: fax never showed up in the send history",
                 FAILURE_OUR_SIDE,
@@ -427,9 +429,12 @@ class SonicFax(FaxSenderBase):
         while c < max_final_count:
             c = c + 1
             await asyncio.sleep(10 + c)
-            r = await self._history(s, cookies)
-            full = r.text
-            chunks = r.text.split("<tr ")
+            page = await self._history_text(s, cookies)
+            if page is None:
+                # The last page seen still stands.
+                continue
+            full = page
+            chunks = page.split("<tr ")
             for chunk in chunks:
                 if filename in chunk:
                     # Core states we care about
@@ -461,6 +466,17 @@ class SonicFax(FaxSenderBase):
             + (f": {last_row}" if last_row else "")
         )
         return False
+
+    async def _history_text(self, s: Session, cookies: dict[str, str]) -> Optional[str]:
+        """The send history page, or None when the request for it failed
+        (a timeout, a dropped connection)."""
+        try:
+            return (await self._history(s, cookies)).text
+        except requests.RequestException as e:
+            logger.warning(
+                f"Sonic: a fax status request failed, polling on: {type(e).__name__}"
+            )
+            return None
 
     async def _history(self, s: Session, cookies: dict[str, str]) -> requests.Response:
         return await _off_loop(s.get)(
