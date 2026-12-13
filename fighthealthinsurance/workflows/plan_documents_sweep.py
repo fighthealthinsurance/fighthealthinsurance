@@ -14,9 +14,11 @@ A run does three things, and a failure in one never stops the next:
    are children the sweep does not wait for (parent close policy ABANDON).
    A share whose reading is already running is left to it; one whose
    earlier reading has closed gets a new run under the same id.
-3. Asks for the daily staff summary of shared plan documents
-   (plan_documents_summary): the first run of each UTC day sends it, and
-   the rest find it sent. Run once, never retried.
+3. Asks for the staff summary of shared plan documents
+   (plan_documents_summary): the first run of each UTC day takes the day's
+   look, which sends the week's summary on Monday and, on another day, an
+   email only when a count that should be zero is new or has grown. The
+   rest find it done. Run once, never retried.
 4. Asks for the daily check that each shared file is still whole in the
    bucket (shared_file_check): the first run of each UTC day runs it.
    Counts only; run once, never retried.

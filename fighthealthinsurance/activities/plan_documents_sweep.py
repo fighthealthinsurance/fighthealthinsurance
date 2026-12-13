@@ -84,9 +84,11 @@ async def find_waiting_share_batches(received_minutes: int, limit: int) -> list[
 
 @activity.defn
 async def send_plan_documents_staff_summary() -> bool:
-    """Send today's staff summary of shared plan documents, unless it went
-    already today (plan_documents_summary.send_summary_if_due). True when an
-    email went. Counts only; nothing about a file or a person."""
+    """Take today's look for the staff summary of shared plan documents,
+    unless it is done already (plan_documents_summary.send_summary_if_due):
+    the week's summary on Monday, and on another day an email only when a
+    count that should be zero is new or has grown. True when an email went.
+    Counts only; nothing about a file or a person."""
     from asgiref.sync import sync_to_async
 
     await _aclose_old_connections()
