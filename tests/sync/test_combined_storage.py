@@ -457,7 +457,9 @@ class TestUniqueName(TestCase):
         self.assertNotEqual(unique_name("SBC.pdf"), unique_name("SBC.pdf"))
 
     def test_keeps_the_directory(self):
-        self.assertTrue(unique_name("extralink_docs/a.pdf").startswith("extralink_docs/a_"))
+        self.assertTrue(
+            unique_name("extralink_docs/a.pdf").startswith("extralink_docs/a_")
+        )
 
     def test_fits_max_length(self):
         name = unique_name("x" * 200 + ".pdf", max_length=100)
@@ -611,3 +613,200 @@ class TestCombinedStorageFailedSave(TestCase):
 
         first.delete.assert_not_called()
         second.delete.assert_not_called()
+
+
+DOCUMENT = b"%PDF-1.4 Evidence of Coverage, Crumpler Mutual Gold PPO. " * 40
+
+
+class Bucket(Storage):
+    """An in-memory store that reports sizes. With ``fails``, a save raises
+    after storing ``lands`` bytes of what it was given: all of them by
+    default, none for 0. ``size_error`` is what asking a size raises."""
+
+    def __init__(self, fails=None, lands=None, size_error=None, sizes=True):
+        self.files = {}
+        self.fails = fails
+        self.lands = lands
+        self.size_error = size_error
+        self.sizes = sizes
+
+    def _save(self, name, content):
+        content.seek(0)
+        data = content.read()
+        if self.fails is None:
+            self.files[name] = data
+            return name
+        if self.lands != 0:
+            self.files[name] = data[: self.lands]
+        raise self.fails
+
+    def exists(self, name):
+        return name in self.files
+
+    def size(self, name):
+        if self.size_error is not None:
+            raise self.size_error
+        return len(self.files[name]) if self.sizes else None
+
+    def delete(self, name):
+        self.files.pop(name, None)
+
+    def _open(self, name, mode="rb"):
+        return ContentFile(self.files[name], name=name)
+
+
+def _reply_lost() -> Exception:
+    """The store kept the file; the client never read its answer."""
+    return TimeoutError("read timed out")
+
+
+class TestCombinedStorageSaveThatFailsAfterStoringTheFile(TestCase):
+    """A store can keep the whole file and then fail its reply. That copy
+    is the save's own and may be the only one that lasts, so it is kept
+    and counts as saved. Anything not confirmed whole is still removed."""
+
+    TOKEN = "T" * NAME_TOKEN_LENGTH
+    NAME = f"eoc_{TOKEN}.pdf"
+
+    def save(self, *backends, content=None):
+        with patch(
+            "fighthealthinsurance.combined_storage.get_random_string",
+            return_value=self.TOKEN,
+        ):
+            return CombinedStorage(*backends).save(
+                "eoc.pdf", ContentFile(DOCUMENT) if content is None else content
+            )
+
+    def test_a_whole_copy_on_a_later_backend_is_kept(self):
+        disk, bucket = Bucket(), Bucket(fails=_reply_lost())
+        name = self.save(disk, bucket)
+        self.assertEqual(bucket.files, {name: DOCUMENT})
+        self.assertEqual(disk.files, {name: DOCUMENT})
+
+    def test_a_whole_copy_on_the_first_backend_is_kept_under_the_name_asked_for(self):
+        bucket, disk = Bucket(fails=_reply_lost()), Bucket()
+        name = self.save(bucket, disk)
+        self.assertEqual(name, self.NAME)
+        self.assertEqual(bucket.files, {self.NAME: DOCUMENT})
+        self.assertEqual(disk.files, {self.NAME: DOCUMENT})
+
+    def test_a_whole_copy_on_the_only_backend_makes_the_save_succeed(self):
+        bucket = Bucket(fails=_reply_lost())
+        self.assertEqual(self.save(bucket), self.NAME)
+        self.assertEqual(bucket.files, {self.NAME: DOCUMENT})
+
+    def test_the_kept_copy_can_be_opened_and_deleted_by_the_returned_name(self):
+        bucket = Bucket(fails=_reply_lost())
+        storage = CombinedStorage(bucket)
+        name = storage.save("eoc.pdf", ContentFile(DOCUMENT))
+        self.assertEqual(storage.open(name).read(), DOCUMENT)
+        storage.delete(name)
+        self.assertEqual(bucket.files, {})
+
+    def test_keeping_it_is_logged_by_tag_not_by_name(self):
+        with patch("fighthealthinsurance.combined_storage.logger") as log:
+            self.save(Bucket(), Bucket(fails=_reply_lost()))
+        kept = [c.args[0] for c in log.warning.call_args_list if "kept" in c.args[0]]
+        self.assertEqual(len(kept), 1)
+        self.assertIn(file_tag(self.NAME), kept[0])
+        self.assertNotIn("eoc", kept[0])
+
+    def test_a_copy_stored_in_part_is_removed(self):
+        disk, bucket = Bucket(), Bucket(fails=_reply_lost(), lands=100)
+        name = self.save(disk, bucket)
+        self.assertEqual(bucket.files, {})
+        self.assertEqual(disk.files, {name: DOCUMENT})
+
+    def test_a_copy_stored_in_part_on_the_first_backend_is_removed(self):
+        bucket, disk = Bucket(fails=_reply_lost(), lands=100), Bucket()
+        name = self.save(bucket, disk)
+        self.assertEqual(bucket.files, {})
+        self.assertEqual(disk.files, {name: DOCUMENT})
+
+    def test_a_copy_whose_size_check_raises_is_removed(self):
+        disk = Bucket()
+        bucket = Bucket(fails=_reply_lost(), size_error=TimeoutError("read timed out"))
+        self.save(disk, bucket)
+        self.assertEqual(bucket.files, {})
+
+    def test_a_copy_on_a_backend_that_cannot_say_its_size_is_removed(self):
+        disk, bucket = Bucket(), Bucket(fails=_reply_lost(), sizes=False)
+        self.save(disk, bucket)
+        self.assertEqual(bucket.files, {})
+
+    def test_a_copy_of_content_with_no_known_size_is_removed(self):
+        class NoSize(ContentFile):
+            @property
+            def size(self):
+                raise OSError("no size")
+
+            @size.setter
+            def size(self, value):
+                pass
+
+        disk, bucket = Bucket(), Bucket(fails=_reply_lost())
+        name = self.save(disk, bucket, content=NoSize(DOCUMENT))
+        self.assertEqual(bucket.files, {})
+        self.assertEqual(disk.files, {name: DOCUMENT})
+
+    def test_a_copy_the_backend_no_longer_has_is_not_counted(self):
+        class Forgetful(Bucket):
+            def exists(self, name):
+                return False
+
+        bucket = Forgetful(fails=_reply_lost())
+        with self.assertRaises(Exception):
+            self.save(bucket)
+
+    def test_when_every_backend_fails_nothing_is_left_behind(self):
+        first = Bucket(fails=_reply_lost(), lands=100)
+        second = Bucket(fails=OSError(5, "Input/output error"), lands=0)
+        with self.assertRaises(Exception):
+            self.save(first, second)
+        self.assertEqual((first.files, second.files), ({}, {}))
+
+    def test_a_kept_copy_is_removed_when_a_later_copy_is_the_wrong_size(self):
+        class Short(Bucket):
+            def _save(self, name, content):
+                content.seek(0)
+                self.files[name] = content.read()[:-10]
+                return name
+
+        kept, short = Bucket(fails=_reply_lost()), Short()
+        with self.assertRaises(OSError):
+            self.save(kept, short)
+        self.assertEqual((kept.files, short.files), ({}, {}))
+
+    def test_a_kept_copy_is_removed_when_an_earlier_copy_is_the_wrong_size(self):
+        class Short(Bucket):
+            def _save(self, name, content):
+                content.seek(0)
+                self.files[name] = content.read()[:-10]
+                return name
+
+        short, kept = Short(), Bucket(fails=_reply_lost())
+        with self.assertRaises(OSError):
+            self.save(short, kept)
+        self.assertEqual((short.files, kept.files), ({}, {}))
+
+    def test_a_file_already_under_the_name_is_left_alone_and_not_counted(self):
+        # Someone else's file of the very same size sits under the name.
+        other = b"x" * len(DOCUMENT)
+        bucket = Bucket(fails=_reply_lost(), lands=0)
+        bucket.files[self.NAME] = other
+        with self.assertRaises(Exception):
+            self.save(bucket)
+        self.assertEqual(bucket.files, {self.NAME: other})
+
+    def test_a_file_already_under_the_name_stays_when_another_backend_saves(self):
+        other = b"x" * len(DOCUMENT)
+        disk, bucket = Bucket(), Bucket(fails=_reply_lost(), lands=0)
+        bucket.files[self.NAME] = other
+        name = self.save(disk, bucket)
+        self.assertEqual(bucket.files, {self.NAME: other})
+        self.assertEqual(disk.files, {name: DOCUMENT})
+
+    def test_an_empty_file_that_landed_is_kept(self):
+        disk, bucket = Bucket(), Bucket(fails=_reply_lost())
+        name = self.save(disk, bucket, content=ContentFile(b""))
+        self.assertEqual(bucket.files, {name: b""})

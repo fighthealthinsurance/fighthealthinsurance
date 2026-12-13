@@ -204,15 +204,27 @@ class CombinedStorage(Storage):
             # copy is removed rather than kept -- but ONLY when the name was
             # free before this write, since otherwise the bytes under it are a
             # different, pre-existing document.
-            if not saved:
-                if target_name and created_here:
-                    self._remove_partial_copy(backend, target_name)
-                else:
+            if not saved and target_name and created_here:
+                # A store can keep the whole file and then fail its reply.
+                # That copy is this save's, so it counts as saved; when it is
+                # the first, its name is the one asked for, which is free
+                # here and unique to this save.
+                if self._holds_whole_copy(backend, target_name, expected):
                     logger.warning(
-                        f"{backend} may hold a partial copy from a failed save of "
-                        f"{file_tag(target_name or '')} under a name we cannot see; "
-                        "left in place so a pre-existing document is not deleted"
+                        f"{backend} holds all of {file_tag(target_name)} though "
+                        "its save failed; kept"
                     )
+                    saved = True
+                    l = target_name
+                else:
+                    self._remove_partial_copy(backend, target_name)
+            elif not saved:
+                logger.warning(
+                    f"{backend} may hold a partial copy from a failed save of "
+                    f"{file_tag(target_name or '')} under a name we cannot see; "
+                    "left in place so a pre-existing document is not deleted"
+                )
+            if not saved:
                 continue
             if l is not None and stored is not None and stored != l:
                 self._remove_renamed_copy(backend, l, stored)
@@ -220,7 +232,8 @@ class CombinedStorage(Storage):
             if l is None or not saved:
                 continue
             # Storage.save never overwrites, so the name it returned is a copy
-            # this save made, whatever ``created_here`` found beforehand.
+            # this save made, whatever ``created_here`` found beforehand. A
+            # copy kept after a failed save was under a name free before it.
             written.append(backend)
             if self._wrong_size(backend, l, expected):
                 short = OSError(
@@ -262,6 +275,23 @@ class CombinedStorage(Storage):
         if not isinstance(stored, int) or isinstance(stored, bool):
             return False
         return stored != expected
+
+    def _holds_whole_copy(self, backend: Storage, name: str, expected: Any) -> bool:
+        """Whether ``backend`` is known to hold ``name`` at exactly the bytes
+        it was given. Unlike _wrong_size, a backend that can't say, or a
+        size not known, is a no: the caller removes what it can't confirm."""
+        if not isinstance(expected, int) or isinstance(expected, bool):
+            return False
+        try:
+            stored = backend.size(name)
+            if not isinstance(stored, int) or isinstance(stored, bool):
+                return False
+            return stored == expected and bool(backend.exists(name))
+        except Exception as e:
+            logger.debug(
+                f"Could not check for a whole copy of {file_tag(name)} on {backend}: {error_text(e)}"
+            )
+            return False
 
     def _name_in_use(self, backend: Storage, name: Optional[str]) -> bool:
         """Whether ``name`` already names a file on ``backend``. A name with
