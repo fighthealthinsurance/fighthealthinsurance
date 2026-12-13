@@ -11,11 +11,15 @@ text part saying the same:
 
 - Monday's look sends the week's summary: the 7 days up to and including
   yesterday, UTC. Its first line, and its subject, say that nothing needs a
-  look or how many things do. Then the counts that should be zero and are
-  not (STANDING_PROBLEMS, OURS_TO_FIX, EVENT_PROBLEMS), marked. Then every
-  other count that is not zero under four headings: arrived, read, not
-  readable, storage check. A count of zero is left out. If Monday's look
-  did not finish, the next day's sends the week instead.
+  look or how many things do, and how many are still open. Then the counts
+  that should be zero and are not (STANDING_PROBLEMS, OURS_TO_FIX,
+  EVENT_PROBLEMS), in two blocks. "Needs a look", marked: what happened
+  this week, and a standing count that is new or grew this week. "Still
+  open", quieter: a standing count staff know of that is no worse this
+  week, so a number nobody clears does not make every Monday read as
+  trouble. Then every other count that is not zero under four headings:
+  arrived, read, not readable, storage check. A count of zero is left out.
+  If Monday's look did not finish, the next day's sends the week instead.
 - Any other day's look sends a short email only when a count that should be
   zero is new or has grown since the last look, naming those counts alone.
   A number staff were told already is not sent again.
@@ -201,13 +205,19 @@ class Row(NamedTuple):
     note: str = ""
 
 
+#: How a section's rows are shown: marked as needing a look, set apart
+#: as still open, or plain.
+NEEDS_A_LOOK = "needs a look"
+STILL_OPEN = "still open"
+
+
 class Section(NamedTuple):
-    """Rows under a heading. ``aside`` follows the heading, quieter;
-    ``problem`` marks every row as one that needs a look."""
+    """Rows under a heading. ``tone`` is NEEDS_A_LOOK, STILL_OPEN or
+    nothing for plain rows; ``aside`` follows the heading, quieter."""
 
     heading: str
     rows: list[Row]
-    problem: bool = False
+    tone: str = ""
     aside: str = ""
 
 
@@ -359,22 +369,27 @@ def now_counts(
     }
 
 
-def last_look(today: datetime.date) -> Optional[datetime.date]:
-    """The latest day before ``today`` whose look finished, or None with
-    none in the last LOOK_BACK_DAYS days. A day only claimed does not
-    count: its look may have been cut off."""
-    day: Optional[datetime.date] = (
+def finished_looks(today: datetime.date) -> list[datetime.date]:
+    """The days whose look finished, of the LOOK_BACK_DAYS days before
+    ``today``, oldest first. A day only claimed does not count: its look
+    may have been cut off."""
+    return list(
         Day.objects.filter(
             name=Day.STAFF_SUMMARY_DONE,
             count__gt=0,
             day__lt=today,
             day__gte=today - datetime.timedelta(days=LOOK_BACK_DAYS),
         )
-        .order_by("-day")
+        .order_by("day")
         .values_list("day", flat=True)
-        .first()
     )
-    return day
+
+
+def last_look(today: datetime.date) -> Optional[datetime.date]:
+    """The latest day before ``today`` whose look finished, or None with
+    none in the last LOOK_BACK_DAYS days."""
+    looks = finished_looks(today)
+    return looks[-1] if looks else None
 
 
 def _told_name(key: str) -> str:
@@ -394,12 +409,33 @@ def told_levels(day: Optional[datetime.date]) -> dict[str, int]:
     return {key: found.get(_told_name(key), 0) for key, _ in STANDING_PROBLEMS}
 
 
+def week_levels(today: datetime.date) -> dict[str, dict[str, int]]:
+    """What the looks of the LOOK_BACK_DAYS days before ``today`` found
+    each standing count at: the lowest any of them found ("low") and what
+    the oldest found ("first"). With no look, 0 for both."""
+    looks = finished_looks(today)
+    kept = {
+        (day, name): count
+        for day, name, count in Day.objects.filter(
+            day__in=looks, name__in=Day.STAFF_SUMMARY_TOLD
+        ).values_list("day", "name", "count")
+    }
+    low: dict[str, int] = {}
+    first: dict[str, int] = {}
+    for key, _ in STANDING_PROBLEMS:
+        found = [kept.get((day, _told_name(key)), 0) for day in looks]
+        low[key] = min(found, default=0)
+        first[key] = found[0] if found else 0
+    return {"low": low, "first": first}
+
+
 def summary_counts(
     today: datetime.date, last: Optional[datetime.date] = None
 ) -> dict[str, Any]:
     """All a look needs: the week's counts (the 7 days up to and including
     yesterday), what stands now, the day counters since the last look
-    (``last``, last_look's answer), and what that look found."""
+    (``last``, last_look's answer), what that look found, and what the
+    week's looks found."""
     yesterday = today - datetime.timedelta(days=1)
     since = last or today - datetime.timedelta(days=LOOK_BACK_DAYS)
     files = counted_files()
@@ -410,6 +446,7 @@ def summary_counts(
         "new": day_counts(since, yesterday),
         "told": told_levels(last),
         "last_look": last,
+        "week_looks": week_levels(today),
     }
 
 
@@ -439,18 +476,39 @@ def _standing_row(
 
 
 def problem_rows(today: datetime.date, counts: dict[str, Any]) -> list[Row]:
-    """Every count that should be zero and is not: the standing ones as
-    they stand now; the day counters, and the files not readable for a
-    reason that is ours to fix, over the week."""
+    """What needs a look in the week's summary: a standing count above the
+    lowest a look of the week found it (new, grown, or gone and back); the
+    day counters, and the files not readable for a reason that is ours to
+    fix, over the week. With no look in the week, every standing count."""
     levels = standing_levels(today, counts)
+    low = counts["week_looks"]["low"]
     rows = [
-        _standing_row(key, label, levels[key], counts)
+        _standing_row(key, label, levels[key], counts, low[key])
         for key, label in STANDING_PROBLEMS
-        if levels[key]
+        if levels[key] > low[key]
     ]
     week = counts["week"]
     by_week = (*OURS_TO_FIX, *EVENT_PROBLEMS)
     return rows + [Row(label, week[key]) for key, label in by_week if week[key]]
+
+
+def still_open_rows(today: datetime.date, counts: dict[str, Any]) -> list[Row]:
+    """The standing counts that are not zero and no worse this week: no
+    look of the week found fewer. Staff were told of each already. One
+    that fell says what the week's oldest look found."""
+    levels = standing_levels(today, counts)
+    looks = counts["week_looks"]
+    return [
+        _standing_row(
+            key,
+            label,
+            levels[key],
+            counts,
+            looks["first"][key] if looks["first"][key] > levels[key] else 0,
+        )
+        for key, label in STANDING_PROBLEMS
+        if 0 < levels[key] <= looks["low"][key]
+    ]
 
 
 def new_problem_rows(today: datetime.date, counts: dict[str, Any]) -> list[Row]:
@@ -469,12 +527,16 @@ def new_problem_rows(today: datetime.date, counts: dict[str, Any]) -> list[Row]:
 
 
 def week_sections(today: datetime.date, counts: dict[str, Any]) -> list[Section]:
-    """The week's summary below its first lines: what needs a look, then
-    each heading with a count that is not zero."""
+    """The week's summary below its first lines: what needs a look, what
+    is still open, then each heading with a count that is not zero."""
     sections: list[Section] = []
     problems = problem_rows(today, counts)
     if problems:
-        sections.append(Section("Needs a look", problems, problem=True))
+        sections.append(Section("Needs a look", problems, NEEDS_A_LOOK))
+    still_open = still_open_rows(today, counts)
+    if still_open:
+        aside = "known, and no worse this week"
+        sections.append(Section("Still open", still_open, STILL_OPEN, aside))
     week = counts["week"]
     for heading, fields in GROUPS:
         rows = [Row(label, week[key], indent) for key, label, indent in fields]
@@ -492,13 +554,21 @@ def week_sections(today: datetime.date, counts: dict[str, Any]) -> list[Section]
     return sections
 
 
-def verdict(things: int) -> str:
-    """The first line of an email, and the end of its subject."""
+def _verdict_parts(things: int, still_open: int = 0) -> tuple[str, str]:
+    new = " new" if still_open else ""
     if things == 0:
-        return "Nothing needs a look"
-    if things == 1:
-        return "1 thing needs a look"
-    return f"{things} things need a look"
+        head = f"Nothing{new} needs a look"
+    elif things == 1:
+        head = f"1{new} thing needs a look"
+    else:
+        head = f"{things}{new} things need a look"
+    return head, f", {still_open} still open" if still_open else ""
+
+
+def verdict(things: int, still_open: int = 0) -> str:
+    """The first line of an email, and the end of its subject: how many
+    things need a look, and how many more are still open and no worse."""
+    return "".join(_verdict_parts(things, still_open))
 
 
 def _dashboard_url() -> str:
@@ -513,17 +583,21 @@ def _label(row: Row) -> str:
 
 
 def as_text(
-    things: int, lines: list[str], sections: list[Section], closing: str
+    things: int,
+    lines: list[str],
+    sections: list[Section],
+    closing: str,
+    still_open: int = 0,
 ) -> str:
     """The plain text part: the verdict, ``lines``, each section's rows in
     one column of counts, then ``closing`` and the dashboard's address. A
     row that needs a look starts with "!"."""
-    out = [verdict(things) + ".", *lines]
+    out = [verdict(things, still_open) + ".", *lines]
     width = max((len(_label(row)) for s in sections for row in s.rows), default=0)
     for section in sections:
         aside = f" ({section.aside})" if section.aside else ""
         out += ["", section.heading.upper() + aside]
-        mark = "! " if section.problem else "  "
+        mark = "! " if section.tone == NEEDS_A_LOOK else "  "
         for row in section.rows:
             count = "" if row.number is None else str(row.number)
             note = f"  ({row.note})" if row.note else ""
@@ -533,6 +607,7 @@ def as_text(
 
 
 _RED = "#b02a37"
+_AMBER = "#8a5a00"
 _GREEN = "#1e7e34"
 _INK = "#222222"
 _QUIET = "#555555"
@@ -540,8 +615,15 @@ _WARNING_SIGN = "⚠"
 _CHECK_MARK = "✓"
 
 
+#: A set-apart section's colour, the tint behind its rows, and their mark.
+_TONES = {
+    NEEDS_A_LOOK: (_RED, "#fdecea", _WARNING_SIGN + " "),
+    STILL_OPEN: (_AMBER, "#fff6e0", ""),
+}
+
+
 def _html_section(section: Section) -> str:
-    colour = _RED if section.problem else _QUIET
+    colour, tint, mark = _TONES.get(section.tone, (_QUIET, "", ""))
     heading = format_html(
         '<tr><td colspan="2" style="padding: 16px 8px 6px 8px; font-size: 12px; '
         "font-weight: bold; letter-spacing: 0.5px; color: {}; "
@@ -552,19 +634,21 @@ def _html_section(section: Section) -> str:
         section.heading.upper(),
         f" {section.aside}" if section.aside else "",
     )
-    if section.problem:
+    if tint:
         rows = format_html_join(
             "",
-            '<tr><td style="padding: 7px 8px; background-color: #fdecea; '
-            'border-left: 4px solid {}; font-weight: bold;">{} {}</td>'
-            '<td align="right" style="padding: 7px 8px; background-color: #fdecea; '
+            '<tr><td style="padding: 7px 8px; background-color: {}; '
+            'border-left: 4px solid {}; font-weight: bold;">{}{}</td>'
+            '<td align="right" style="padding: 7px 8px; background-color: {}; '
             'font-weight: bold; white-space: nowrap;">{}'
             '<span style="font-weight: normal; color: {};">{}</span></td></tr>',
             (
                 (
-                    _RED,
-                    _WARNING_SIGN,
+                    tint,
+                    colour,
+                    mark,
                     row.label,
+                    tint,
                     "" if row.number is None else row.number,
                     _QUIET,
                     f" ({row.note})" if row.note else "",
@@ -595,12 +679,18 @@ def _html_section(section: Section) -> str:
 
 
 def as_html(
-    things: int, lines: list[str], sections: list[Section], closing: str
+    things: int,
+    lines: list[str],
+    sections: list[Section],
+    closing: str,
+    still_open: int = 0,
 ) -> str:
     """The HTML part, saying what as_text says: the verdict large, green
-    for nothing and red with a warning sign for something, then one small
-    table, the rows that need a look marked and tinted."""
+    for nothing and red with a warning sign for something, with what is
+    still open after it, quieter. Then one small table, the rows that need
+    a look marked and tinted red, the rows still open tinted amber."""
     colour, mark = (_RED, _WARNING_SIGN) if things else (_GREEN, _CHECK_MARK)
+    head, tail = _verdict_parts(things, still_open)
     table = format_html(
         '<table role="presentation" cellpadding="0" cellspacing="0" width="100%" '
         'style="border-collapse: collapse; margin: 0 0 16px 0;">{}</table>',
@@ -610,7 +700,7 @@ def as_html(
         '<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; '
         'line-height: 1.4; color: {}; max-width: 600px;">'
         '<p style="margin: 0 0 6px 0; font-size: 20px; font-weight: bold; '
-        'color: {};">{} {}.</p>'
+        'color: {};">{} {}{}.</p>'
         "{}{}"
         '<p style="margin: 0; color: {};">{} '
         '<a href="{}">Open the plan documents dashboard</a></p>'
@@ -618,7 +708,14 @@ def as_html(
         _INK,
         colour,
         mark,
-        verdict(things),
+        head,
+        (
+            format_html(
+                '<span style="font-weight: normal; color: {};">{}</span>', _QUIET, tail
+            )
+            if tail
+            else ""
+        ),
         format_html_join(
             "",
             '<p style="margin: 0 0 6px 0; color: {};">{}</p>',
@@ -635,6 +732,7 @@ def week_message(today: datetime.date, counts: dict[str, Any]) -> Message:
     """The week's summary: the 7 days up to and including yesterday."""
     yesterday = today - datetime.timedelta(days=1)
     things = len(problem_rows(today, counts))
+    still_open = len(still_open_rows(today, counts))
     lines = [f"Shared plan documents, the 7 days up to {yesterday} (UTC). Counts only."]
     if not counts["week"]["received"]:
         lines.append("No files arrived in these 7 days.")
@@ -643,11 +741,11 @@ def week_message(today: datetime.date, counts: dict[str, Any]) -> Message:
         "Files are counted on the day they arrived, by where their reading is "
         "now. The plan documents dashboard has the rest:"
     )
-    subject = WEEK_SUBJECT.format(verdict(things).lower())
+    subject = WEEK_SUBJECT.format(verdict(things, still_open).lower())
     return (
         subject,
-        as_text(things, lines, sections, closing),
-        as_html(things, lines, sections, closing),
+        as_text(things, lines, sections, closing, still_open),
+        as_html(things, lines, sections, closing, still_open),
     )
 
 
@@ -659,7 +757,7 @@ def problem_message(
         "Shared plan documents: counts that should be zero, new or grown "
         f"since the last look on {counts['last_look']} (UTC). Counts only."
     ]
-    sections = [Section("Needs a look", rows, problem=True)]
+    sections = [Section("Needs a look", rows, NEEDS_A_LOOK)]
     closing = (
         "Monday's summary has the rest, and the plan documents dashboard "
         "shows where things stand now:"

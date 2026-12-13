@@ -78,10 +78,13 @@ def counted(day: datetime.date, name: str, count: int) -> None:
     Day.objects.update_or_create(day=day, name=name, defaults={"count": count})
 
 
-def looked(day: datetime.date) -> None:
-    """``day``'s look finished, having found nothing standing."""
+def looked(day: datetime.date, **found: int) -> None:
+    """``day``'s look finished, having found nothing standing but for
+    ``found`` (a standing count's key and its level)."""
     counted(day, Day.STAFF_SUMMARY, 1)
     counted(day, Day.STAFF_SUMMARY_DONE, 1)
+    for key, level in found.items():
+        counted(day, summary._told_name(key), level)
 
 
 def checked(day: datetime.date, **found: int) -> None:
@@ -571,6 +574,220 @@ class TheWeeksSummaryTest(TestCase):
         for heading in ("NEEDS A LOOK", "ARRIVED", "READ", "NOT READABLE"):
             for row in section(message.body, heading):
                 self.assertTrue(row.split()[-1].isdigit(), row)
+
+
+@override_settings(PROFESSIONAL_SIGNUP_NOTIFICATION_EMAILS=STAFF)
+class WhatIsStillOpenTest(TestCase):
+    """In the week's summary a standing count staff know of, and no worse
+    this week, is still open: set apart, and no part of what needs a
+    look."""
+
+    LAST_MONDAY = MONDAY - datetime.timedelta(days=7)
+    MISSING = "Files missing from storage"
+
+    def a_week_of_looks(self, **found: int):
+        """Every look of the week found ``found`` standing, and so does
+        the nightly file check Monday's look reads."""
+        for back in range(1, 8):
+            looked(MONDAY - datetime.timedelta(days=back), **found)
+        checked(SUNDAY, **found)
+
+    def test_a_count_no_worse_this_week_is_still_open(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        body = look(MONDAY).body
+        self.assertNotIn("NEEDS A LOOK", body)
+        self.assertEqual(
+            [row.split() for row in section(body, "STILL OPEN")],
+            [[*self.MISSING.split(), "2"]],
+        )
+
+    def test_the_subject_and_first_line_say_nothing_new_and_how_many_open(self):
+        self.a_week_of_looks(
+            **{Day.FILE_CHECK_MISSING: 2, Day.FILE_CHECK_WRONG_SIZE: 1}
+        )
+        message = look(MONDAY)
+        self.assertEqual(
+            message.subject,
+            "Shared plan documents this week: nothing new needs a look, "
+            "2 still open",
+        )
+        self.assertEqual(
+            message.body.splitlines()[0], "Nothing new needs a look, 2 still open."
+        )
+
+    def test_what_is_still_open_sits_under_what_needs_a_look(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        received(SUNDAY)
+        counted(SUNDAY, Day.NO_BUCKET_OPT_IN, 1)
+        message = look(MONDAY)
+        body = message.body
+        self.assertLess(body.index("NEEDS A LOOK"), body.index("STILL OPEN"))
+        self.assertLess(body.index("STILL OPEN"), body.index("ARRIVED"))
+        self.assertIn("STILL OPEN (known, and no worse this week)", body)
+        self.assertEqual(
+            message.subject,
+            "Shared plan documents this week: 1 new thing needs a look, "
+            "1 still open",
+        )
+
+    def test_a_row_still_open_is_not_marked(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        message = look(MONDAY)
+        self.assertFalse(
+            [line for line in message.body.splitlines() if line.startswith("!")]
+        )
+        html = html_of(message)
+        self.assertNotIn(summary._WARNING_SIGN, html)
+        self.assertNotIn(summary._TONES[summary.NEEDS_A_LOOK][1], html)
+        self.assertIn(summary._TONES[summary.STILL_OPEN][1], html)
+        self.assertIn(f"{summary._CHECK_MARK} Nothing new needs a look", html)
+        self.assertIn(", 1 still open</span>.", html)
+        self.assertIn("STILL OPEN", html)
+        self.assertIn(self.MISSING, html)
+
+    def test_a_count_that_grew_this_week_needs_a_look(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        counted(SUNDAY, Day.FILE_CHECK_MISSING, 3)
+        message = look(MONDAY)
+        self.assertNotIn("STILL OPEN", message.body)
+        self.assertEqual(
+            [row.split() for row in section(message.body, "NEEDS A LOOK")],
+            [["!", *self.MISSING.split(), "3", "(was", "2)"]],
+        )
+        self.assertIn("this week: 1 thing needs a look", message.subject)
+
+    def test_a_count_that_grew_in_the_week_and_was_told_needs_a_look(self):
+        # Thursday's look found it grown and sent the same-day email.
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 3})
+        for back in (5, 6, 7):
+            looked(
+                MONDAY - datetime.timedelta(days=back), **{Day.FILE_CHECK_MISSING: 2}
+            )
+        rows = section(look(MONDAY).body, "NEEDS A LOOK")
+        self.assertEqual(rows[0].split()[-3:], ["3", "(was", "2)"])
+
+    def test_a_count_new_this_week_needs_a_look(self):
+        self.a_week_of_looks()
+        counted(SUNDAY, Day.FILE_CHECK_MISSING, 2)
+        message = look(MONDAY)
+        self.assertNotIn("STILL OPEN", message.body)
+        self.assertEqual(
+            section(message.body, "NEEDS A LOOK")[0].split(),
+            ["!", *self.MISSING.split(), "2"],
+        )
+
+    def test_a_count_that_went_and_came_back_this_week_needs_a_look(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        Day.objects.filter(
+            day=THURSDAY - datetime.timedelta(days=7),
+            name=summary._told_name(Day.FILE_CHECK_MISSING),
+        ).delete()
+        message = look(MONDAY)
+        self.assertNotIn("STILL OPEN", message.body)
+        self.assertEqual(
+            section(message.body, "NEEDS A LOOK")[0].split(),
+            ["!", *self.MISSING.split(), "2"],
+        )
+
+    def test_a_count_that_fell_is_still_open_and_says_what_it_was(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        looked(self.LAST_MONDAY, **{Day.FILE_CHECK_MISSING: 5})
+        body = look(MONDAY).body
+        self.assertNotIn("NEEDS A LOOK", body)
+        self.assertEqual(
+            [row.split() for row in section(body, "STILL OPEN")],
+            [[*self.MISSING.split(), "2", "(was", "5)"]],
+        )
+
+    def test_with_no_look_in_the_week_every_standing_count_needs_a_look(self):
+        checked(SUNDAY, **{Day.FILE_CHECK_MISSING: 2})
+        stuck(SUNDAY)
+        message = look(MONDAY)
+        self.assertNotIn("STILL OPEN", message.body)
+        self.assertEqual(len(section(message.body, "NEEDS A LOOK")), 2)
+        self.assertIn("this week: 2 things need a look", message.subject)
+
+    def test_a_look_older_than_the_week_is_not_asked(self):
+        looked(
+            self.LAST_MONDAY - datetime.timedelta(days=1),
+            **{Day.FILE_CHECK_MISSING: 2},
+        )
+        checked(SUNDAY, **{Day.FILE_CHECK_MISSING: 2})
+        self.assertNotIn("STILL OPEN", look(MONDAY).body)
+
+    def test_a_look_cut_off_is_not_asked(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        Day.objects.filter(name=Day.STAFF_SUMMARY_DONE).delete()
+        message = look(MONDAY)
+        self.assertNotIn("STILL OPEN", message.body)
+        self.assertEqual(len(section(message.body, "NEEDS A LOOK")), 1)
+
+    def test_what_happened_this_week_needs_a_look_though_told_that_day(self):
+        # A day counter is an event of the week, told or not.
+        self.a_week_of_looks()
+        counted(MONDAY - datetime.timedelta(days=4), Day.DROPPED_NOT_SAVED, 1)
+        message = look(MONDAY)
+        self.assertEqual(len(section(message.body, "NEEDS A LOOK")), 1)
+        self.assertIn("this week: 1 thing needs a look", message.subject)
+
+    def test_every_standing_count_can_be_still_open(self):
+        found = {key: 1 for key, _ in summary.STANDING_PROBLEMS}
+        del found[summary.FILE_CHECK_STALE]  # the check ran
+        self.a_week_of_looks(
+            **{name: 1 for name, _ in summary.FILE_CHECK_PROBLEMS},
+        )
+        for back in range(1, 8):
+            looked(MONDAY - datetime.timedelta(days=back), **found)
+        stuck(SUNDAY)
+        received(SUNDAY, PolicyDocument.PROCESSING_RECEIVED, text="", read_attempts=1)
+        with mock.patch(COPIES_WAITING, return_value=1):
+            message = look(MONDAY)
+        self.assertNotIn("NEEDS A LOOK", message.body)
+        self.assertEqual(len(section(message.body, "STILL OPEN")), len(found))
+        self.assertIn(f"{len(found)} still open", message.subject)
+
+    def test_a_file_check_that_still_has_not_run_is_still_open(self):
+        for back in range(1, 8):
+            looked(
+                MONDAY - datetime.timedelta(days=back),
+                **{summary.FILE_CHECK_STALE: 1},
+            )
+        body = look(MONDAY).body
+        self.assertNotIn("NEEDS A LOOK", body)
+        self.assertEqual(
+            section(body, "STILL OPEN")[0].strip(),
+            "The nightly file check did not run (none on record)",
+        )
+
+    def test_the_day_after_a_count_still_open_sends_nothing(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        look(MONDAY)
+        checked(MONDAY, **{Day.FILE_CHECK_MISSING: 2})
+        self.assertIsNone(look(TUESDAY))
+
+    def test_the_day_after_a_count_still_open_grows_sends_the_same_day_email(self):
+        self.a_week_of_looks(**{Day.FILE_CHECK_MISSING: 2})
+        look(MONDAY)
+        checked(MONDAY, **{Day.FILE_CHECK_MISSING: 3})
+        message = look(TUESDAY)
+        self.assertEqual(
+            message.subject, "Shared plan documents today: 1 thing needs a look"
+        )
+        self.assertEqual(
+            section(message.body, "NEEDS A LOOK")[0].split()[-3:],
+            ["3", "(was", "2)"],
+        )
+
+    def test_the_verdict(self):
+        for things, still_open, said in (
+            (0, 0, "Nothing needs a look"),
+            (1, 0, "1 thing needs a look"),
+            (3, 0, "3 things need a look"),
+            (0, 1, "Nothing new needs a look, 1 still open"),
+            (1, 2, "1 new thing needs a look, 2 still open"),
+            (3, 2, "3 new things need a look, 2 still open"),
+        ):
+            self.assertEqual(summary.verdict(things, still_open), said)
 
 
 @override_settings(PROFESSIONAL_SIGNUP_NOTIFICATION_EMAILS=STAFF)
