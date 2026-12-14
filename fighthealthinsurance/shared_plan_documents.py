@@ -144,11 +144,14 @@ def shared_today(source: str = PolicyDocument.SOURCE_SHARED) -> int:
     return _taken_today(_budget(source)[0])
 
 
-def reserve(name: str, amount: int, limit: int) -> Optional[datetime.date]:
-    """Take ``amount`` from today's ``name`` budget of ``limit``. Returns the
-    day it was taken from, or None when it doesn't fit. The check and the
-    count are one update, so every pod sees the same room."""
-    day = timezone.now().date()
+def reserve(
+    name: str, amount: int, limit: int, day: Optional[datetime.date] = None
+) -> Optional[datetime.date]:
+    """Take ``amount`` from today's ``name`` budget of ``limit`` (or
+    ``day``'s). Returns the day it was taken from, or None when it doesn't
+    fit. The check and the count are one update, so every pod sees the same
+    room."""
+    day = day or timezone.now().date()
     if amount > limit:
         return None
     SharedPlanDocumentsDay.objects.get_or_create(day=day, name=name)
@@ -218,6 +221,8 @@ _BUDGET_NAMES = (
     *SharedPlanDocumentsDay.DROPPED,
     SharedPlanDocumentsDay.STAFF_SUMMARY,
     SharedPlanDocumentsDay.STAFF_SUMMARY_TRIES,
+    SharedPlanDocumentsDay.STAFF_SUMMARY_DONE,
+    *SharedPlanDocumentsDay.STAFF_SUMMARY_TOLD,
     SharedPlanDocumentsDay.FILE_CHECK,
     *SharedPlanDocumentsDay.FILE_CHECK_COUNTS,
     SharedPlanDocumentsDay.NO_BUCKET_SHARE_PAGE,
@@ -461,15 +466,13 @@ def _object_store_configured() -> bool:
 def _remove_bucket_copies(name: str) -> None:
     # The rollback's cleanup deletes only where a store says it has the file,
     # and an object store says no when it can't answer, so a copy written
-    # before it stopped answering is removed outright here.
-    from stopit import ThreadingTimeout as Timeout
-
+    # before it stopped answering is removed outright here. The store's HTTP
+    # client limits how long each delete can take.
     from fighthealthinsurance.storage_health import bucket_backends
 
     for backend in bucket_backends():
         try:
-            with Timeout(2.0):
-                backend.delete(name)
+            backend.delete(name)
         except Exception as e:
             logger.warning(f"Could not remove a bucket copy: {type(e).__name__}")
 
@@ -947,7 +950,7 @@ def one_row_per_file(rows: QuerySet[PolicyDocument]) -> dict[Any, datetime.datet
 def counted_files() -> dict[Any, datetime.datetime]:
     """one_row_per_file over every shared row the counts look at (not
     removed, not spam). Every count of files takes its rows from here, so
-    the dashboard, the weeks and the daily summary agree on which row is
+    the dashboard, the weeks and the staff summary agree on which row is
     the file and when it came. Worked out once per page or summary, and
     passed to each count."""
     return one_row_per_file(

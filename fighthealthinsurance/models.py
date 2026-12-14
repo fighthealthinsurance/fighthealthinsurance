@@ -5952,10 +5952,14 @@ class SharedPlanDocumentsDay(models.Model):
         DROPPED_NOT_SAVED,
         DROPPED_ORIGIN_GONE,
     )
-    # 1 while the day's staff summary is being sent or once it has gone, so
-    # it goes once a day; and how many times the day has tried to send it.
+    # 1 while the day's look for the staff summary is under way or once it
+    # is done, so each day has one; and how many times the day has tried.
     STAFF_SUMMARY = "staff_summary"
     STAFF_SUMMARY_TRIES = "staff_summary_tries"
+    # 1 once the day's look has finished: sent what it had to, or had
+    # nothing to send. A look cut off part way leaves none, so the next
+    # look goes back to the last one that finished.
+    STAFF_SUMMARY_DONE = "staff_summary_done"
     # Shared files refused because the object store did not hold them
     # (SHARED_FILES_NEED_BUCKET_COPY): from the share page, and copies from
     # another page's tick. Counts only, for the staff summary.
@@ -5997,6 +6001,20 @@ class SharedPlanDocumentsDay(models.Model):
         FILE_CHECK_APPEAL_MISSING,
         FILE_CHECK_APPEAL_UNKNOWN,
         FILE_CHECK_APPEAL_NOT_CHECKED,
+    )
+    # What a day's look for the staff summary found each standing count that
+    # should be zero at (plan_documents_summary.STANDING_PROBLEMS), so the
+    # next look mails only what has grown. A row per count above zero.
+    STAFF_SUMMARY_TOLD = (
+        "told_stuck",
+        "told_read_again",
+        "told_" + FILE_CHECK_MISSING,
+        "told_" + FILE_CHECK_CUT_SHORT,
+        "told_" + FILE_CHECK_WRONG_SIZE,
+        "told_" + FILE_CHECK_APPEAL_MISSING,
+        "told_" + FILE_CHECK_APPEAL_CUT_SHORT,
+        "told_file_check_stale",
+        "told_copies_waiting",
     )
 
     day = models.DateField()
