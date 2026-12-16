@@ -6870,11 +6870,12 @@ class FireworksFineTune(RemoteFullOpenLike):
     A bridge: the weights are ours, but Fireworks hosts them, so the person's
     case goes to an outside company and this is an external model, asked only
     when ``Denial.use_external`` allows. It is registered under its own name
-    (``FIREWORKS_FHI_MODEL_NAME``, default ``fhi-local2``) so its letters are
-    never counted as the generic alpha model's. When the same weights move to
-    our own vLLM under that name, unset ``FIREWORKS_FHI_MODEL``: one name
-    shared by an internal and an external backend counts as external
-    everywhere (``is_external_name``).
+    (``FIREWORKS_FHI_MODEL_NAME``, default ``fhiv0.9``) so its letters are
+    never counted as the generic alpha model's (``fhi-local``). The name has
+    no ``fhi-`` prefix: that marks the models we host, which lead chat. If
+    our own vLLM ever serves under the same name, the router keeps the
+    internal backend and leaves this one out (a name is never shared by an
+    internal and an external backend).
     """
 
     PROVIDER_LABEL: ClassVar[str] = "Fireworks (FHI fine-tune)"
@@ -6913,7 +6914,7 @@ class FireworksFineTune(RemoteFullOpenLike):
         return [
             ModelDescription(
                 cost=40,
-                name=get_env_variable("FIREWORKS_FHI_MODEL_NAME") or "fhi-local2",
+                name=get_env_variable("FIREWORKS_FHI_MODEL_NAME") or "fhiv0.9",
                 internal_name=model_path,
             ),
         ]
