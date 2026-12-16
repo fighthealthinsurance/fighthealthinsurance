@@ -6864,6 +6864,61 @@ class DeepInfra(RemoteFullOpenLike):
         ]
 
 
+class FireworksFineTune(RemoteFullOpenLike):
+    """Our own fine-tune, served by Fireworks as a serverless LoRA.
+
+    A bridge: the weights are ours, but Fireworks hosts them, so the person's
+    case goes to an outside company and this is an external model, asked only
+    when ``Denial.use_external`` allows. It is registered under its own name
+    (``FIREWORKS_FHI_MODEL_NAME``, default ``fhi-local2``) so its letters are
+    never counted as the generic alpha model's. When the same weights move to
+    our own vLLM under that name, unset ``FIREWORKS_FHI_MODEL``: one name
+    shared by an internal and an external backend counts as external
+    everywhere (``is_external_name``).
+    """
+
+    PROVIDER_LABEL: ClassVar[str] = "Fireworks (FHI fine-tune)"
+    SPEND_PROVIDER: ClassVar[Optional[str]] = spend.FIREWORKS
+
+    @classmethod
+    def config_status(cls) -> Tuple[str, Optional[str]]:
+        return cls._classify_env_keys("FIREWORKS_API_KEY", "FIREWORKS_FHI_MODEL")
+
+    def __init__(self, model: str, dual_mode: bool = False):
+        token = get_env_variable("FIREWORKS_API_KEY")
+        if token is None or len(token) < 1:
+            raise Exception("No token found for Fireworks")
+        super().__init__(
+            "https://api.fireworks.ai/inference/v1",
+            api_keys_from_env("FIREWORKS_API_KEY"),
+            model=model,
+            dual_mode=dual_mode,
+            max_len=131072,
+        )
+
+    @property
+    def supports_system(self):
+        return True
+
+    def quality(self) -> int:
+        # Below the internal range (>=101), so ours on our own hardware stay
+        # first; among the hosted models, our fine-tune leads.
+        return 100
+
+    @classmethod
+    def models(cls) -> List[ModelDescription]:
+        model_path = get_env_variable("FIREWORKS_FHI_MODEL")
+        if not model_path:
+            return []
+        return [
+            ModelDescription(
+                cost=40,
+                name=get_env_variable("FIREWORKS_FHI_MODEL_NAME") or "fhi-local2",
+                internal_name=model_path,
+            ),
+        ]
+
+
 class LocalConcurrencyGate:
     """At most ``limit`` calls in flight per key in this process, refusing
     the rest at once rather than queueing them.

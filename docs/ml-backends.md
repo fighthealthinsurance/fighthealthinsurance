@@ -191,11 +191,21 @@ such as `sonar` are not listed in that line.
 | Azure AI Foundry (Claude) | `RemoteAzureClaude` | `AZURE_ANTHROPIC_API_KEY`, `AZURE_ANTHROPIC_ENDPOINT` | `azure-anthropic/` |
 | Anthropic (direct) | `RemoteAnthropic` | `ANTHROPIC_API_KEY` | `anthropic/` |
 | DeepInfra | `DeepInfra` | `DEEPINFRA_API` | the model id |
+| Fireworks (our fine-tune) | `FireworksFineTune` | `FIREWORKS_API_KEY`, `FIREWORKS_FHI_MODEL` | `fhi-local2` (`FIREWORKS_FHI_MODEL_NAME`) |
 | Perplexity (citations only) | `RemotePerplexity` | `PERPLEXITY_API` | `sonar` |
 | LunaRoute (Appeal Arena only) | `LunaRoute` | `LUNA_ROUTE_KEY` | `lunaroute/` |
 | OpenRouter | `OpenRouter` | `OPENROUTER_API_KEY` | `openrouter/` |
 | OpenRouter (Appeal Arena only) | `OpenRouterArena` | `OPENROUTER_API_KEY` | `openrouter-arena/` |
 | OpenRouter web search (context only) | `OpenRouterWebSearch` | `OPENROUTER_API_KEY` | `openrouter-web-search` |
+
+`FireworksFineTune` serves our own fine-tune (a LoRA trained on Fireworks,
+`FIREWORKS_FHI_MODEL` being its `accounts/<account>/models/<model>` id) as a
+serverless LoRA. The weights are ours, but Fireworks hosts them, so it is an
+external model, asked only when the person allows outside models. It is
+registered under its own name, `fhi-local2`, so its letters are never
+counted as the generic alpha model's (`fhi-local`). When the same weights are
+served by our own vLLM under that name, unset `FIREWORKS_FHI_MODEL`: a name
+shared by an internal and an external backend is treated as external.
 
 Perplexity is context-only: it finds citations and never generates an appeal
 by itself. LunaRoute (`https://gw.lunaroute.com/v1`, OpenAI-compatible)

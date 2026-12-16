@@ -2009,3 +2009,43 @@ class TestNemotronLeadsOutsideWriters(unittest.TestCase):
             best = router.best_external_models(limit=3)
         # Equal to the frontier tier, so the cheaper one goes first.
         self.assertEqual(best, [nemotron, frontier, premium])
+
+
+class TestFireworksFineTune(unittest.TestCase):
+    """Our fine-tune hosted on Fireworks: external, and under its own name."""
+
+    ENV = {
+        "FIREWORKS_API_KEY": "test-key",
+        "FIREWORKS_FHI_MODEL": "accounts/test/models/test-tune",
+    }
+
+    def test_fireworks_fine_tune_is_external(self):
+        with patch.dict("os.environ", self.ENV):
+            model = ml_models.FireworksFineTune(model="accounts/test/models/test-tune")
+        self.assertTrue(model.external)
+
+    def test_fireworks_fine_tune_ranks_below_internal_models(self):
+        with patch.dict("os.environ", self.ENV):
+            model = ml_models.FireworksFineTune(model="accounts/test/models/test-tune")
+        self.assertLess(model.quality(), 101)
+
+    def test_fireworks_fine_tune_is_named_fhi_local2_by_default(self):
+        with patch.dict("os.environ", self.ENV):
+            names = [d.name for d in ml_models.FireworksFineTune.models()]
+        self.assertEqual(names, ["fhi-local2"])
+
+    def test_fireworks_fine_tune_name_follows_its_setting(self):
+        with patch.dict(
+            "os.environ", {**self.ENV, "FIREWORKS_FHI_MODEL_NAME": "fhi-other"}
+        ):
+            names = [d.name for d in ml_models.FireworksFineTune.models()]
+        self.assertEqual(names, ["fhi-other"])
+
+    def test_fireworks_fine_tune_registers_nothing_without_a_model(self):
+        with patch.dict("os.environ", {"FIREWORKS_API_KEY": "test-key"}):
+            self.assertEqual(ml_models.FireworksFineTune.models(), [])
+
+    def test_fireworks_key_alone_is_missing_credentials(self):
+        with patch.dict("os.environ", {"FIREWORKS_API_KEY": "test-key"}):
+            status, _ = ml_models.FireworksFineTune.config_status()
+        self.assertEqual(status, "missing_credentials")
