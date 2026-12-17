@@ -87,9 +87,10 @@ ANTHROPIC = "anthropic"
 AZURE_ANTHROPIC = "azure-anthropic"
 PERPLEXITY = "perplexity"
 OPENROUTER = "openrouter"
+FIREWORKS = "fireworks"
 # Providers here only so a credit refusal can pause them; nothing is
 # budgeted or counted for them.
-UNBUDGETED = frozenset({ANTHROPIC, AZURE_ANTHROPIC, PERPLEXITY, OPENROUTER})
+UNBUDGETED = frozenset({ANTHROPIC, AZURE_ANTHROPIC, PERPLEXITY, OPENROUTER, FIREWORKS})
 # Every provider a credit refusal can pause (unpause_spend checks against it).
 PROVIDERS = (
     TYPESAFE,
@@ -99,6 +100,7 @@ PROVIDERS = (
     AZURE_ANTHROPIC,
     PERPLEXITY,
     OPENROUTER,
+    FIREWORKS,
 )
 FHI = "fhi"  # our own generations, counted not priced
 CHAT = "chat"

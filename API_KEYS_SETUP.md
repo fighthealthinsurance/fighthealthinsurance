@@ -4,7 +4,7 @@ Fight Health Insurance calls several external services for evidence and
 logging. This guide covers where to get each key, what it unlocks, and how to
 wire it up locally and in CI.
 
-Model backend keys (`ANTHROPIC_API_KEY`, `DEEPINFRA_API`, `PERPLEXITY_API`,
+Model backend keys (`ANTHROPIC_API_KEY`, `DEEPINFRA_API`, `FIREWORKS_API_KEY`, `PERPLEXITY_API`,
 the Azure settings, and the self-hosted `*_HEALTH_BACKEND_*` settings) are
 covered in [docs/ml-backends.md](docs/ml-backends.md). Appeal generation needs
 at least one model backend. Every key on this page is optional: without one,
