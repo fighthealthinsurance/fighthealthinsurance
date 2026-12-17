@@ -14,11 +14,13 @@ text with no health plan words is kept but marked not a plan. Neither is
 looked up for a company. Staff can say a file is a plan, and its next
 reading then skips this check.
 
-A plan's text is read for its company (alink_company), and in the same
-model reading for its insurer, plan year and plan type, which fill only
-the ones the row has empty (afill_plan_facts). A lookup that does not
-finish is counted on the row, and the hourly sweep looks again
-(aretry_company_lookups).
+A plan's text that gives its reader the statement of ERISA rights is read
+as an employer plan under ERISA, by the file's own words
+(read_erisa_rights). The text is then read for its company
+(alink_company), and in the same model reading for its insurer, plan year
+and plan type, which fill only the ones the row has empty
+(afill_plan_facts). A lookup that does not finish is counted on the row,
+and the hourly sweep looks again (aretry_company_lookups).
 
 A PDF page with no text, or with text that reads as garbage
 (text_quality.is_garbled: a font with its own encoding gives dots or shifted
@@ -58,6 +60,8 @@ from fighthealthinsurance.plan_coverage_kind import (
     titled_drug_list,
 )
 from fighthealthinsurance.plan_document_kind import OTHER, PERSONAL, PLAN, document_kind
+from fighthealthinsurance.plan_erisa_rights import ERISA as _ERISA
+from fighthealthinsurance.plan_erisa_rights import states_erisa_rights
 from fighthealthinsurance.plan_sponsors import (
     SOURCE_MODEL,
     SOURCE_RULES,
@@ -461,6 +465,16 @@ async def aprocess_document(document_id: str) -> str:
                 f"Could not label policy document {document_id}'s kind: "
                 f"{type(e).__name__}"
             )
+        # Before our model's reading, which fills only a plan type still
+        # empty. From the text as stored, as link_plan_sponsors reads it.
+        try:
+            await database_sync_to_async(read_erisa_rights)(document_id, cleaned)
+        except Exception as e:
+            # link_plan_sponsors reads the row later. The class only, as above.
+            logger.warning(
+                f"Could not read policy document {document_id} for a statement "
+                f"of ERISA rights: {type(e).__name__}"
+            )
         # The company is read from the text before cleaning, which may have
         # taken a line that looked personal.
         await alink_company(document_id, text, cleaned)
@@ -584,7 +598,10 @@ def label_kind(document_id: Any, kind: "CoverageKind") -> dict[str, Any]:
 
 #: A plan type we guessed (guess_erisa), which any reading replaces.
 SOURCE_GUESS = PolicyDocument.PLAN_TYPE_GUESSED
-GUESSED_PLAN_TYPE = "employer_erisa"
+#: A plan type the file's own words state (read_erisa_rights).
+SOURCE_STATED = PolicyDocument.PLAN_TYPE_STATED
+EMPLOYER_ERISA = "employer_erisa"
+GUESSED_PLAN_TYPE = EMPLOYER_ERISA
 #: A plan type nobody gave: not the person, not a reading, not staff.
 NO_PLAN_TYPE = Q(plan_category__in=("", "unknown")) & ~Q(
     plan_category_source=SOURCE_STAFF
@@ -616,8 +633,6 @@ _MAY_NOT_BE_PRIVATE = re.compile(
     r"|sacred)s?(?![\w'])",
     re.IGNORECASE,
 )
-#: ERISA, by its acronym or its full name.
-_ERISA = r"(?:erisa|employee\s+retirement\s+income\s+security\s+act(?:\s+of\s+1974)?)"
 #: Words anywhere in a file that say its plan may not be under ERISA, wider
 #: than the ones a stated plan type is checked by: here a miss is a wrong guess.
 _MAY_NOT_BE_ERISA = re.compile(
@@ -667,15 +682,59 @@ def may_guess_erisa(
     text = text or ""
     if _MAY_NOT_BE_ERISA.search(text):
         return False
+    return not _first_page_says_another_kind(text)
+
+
+def _first_page_says_another_kind(text: str) -> bool:
+    """Whether the first page gives a kind of coverage that is not an
+    employer's plan under ERISA."""
     # A group Medicare plan reads as through work, but Medicare's rules
     # apply to it, not ERISA's.
     if names_medicare_plan(text):
-        return False
+        return True
     # coverage_kind gives no kind on a page through work, so this is read alone.
     if titled_drug_list(text):
-        return False
+        return True
     kind = coverage_kind(text)
-    return not kind.plan_category and not kind.document_type
+    return bool(kind.plan_category or kind.document_type)
+
+
+def may_read_erisa(
+    *, document_type: str, plan_category: str, plan_category_source: str, text: str
+) -> bool:
+    """Whether a shared file with no plan type, or only a guessed one, is
+    read as an employer plan under ERISA: its own text gives its reader the
+    statement of ERISA rights (plan_erisa_rights.states_erisa_rights), and
+    it is not a drug list by its type or its first page's title, or another
+    kind of coverage or a Medicare plan by its first page. A reading of the
+    file's own words, not a guess, and it needs no company."""
+    if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY:
+        return False
+    if plan_category_source != SOURCE_GUESS and (
+        plan_category not in ("", "unknown") or plan_category_source == SOURCE_STAFF
+    ):
+        return False
+    text = text or ""
+    return states_erisa_rights(text) and not _first_page_says_another_kind(text)
+
+
+def read_erisa_rights(document_id: Any, text: str) -> bool:
+    """Mark the shared row, read as ready, as an employer plan under ERISA
+    where its text says so (may_read_erisa), as the file's own words. True
+    when it was."""
+    row = (
+        ready_row(document_id)
+        .values("document_type", "plan_category", "plan_category_source")
+        .first()
+    )
+    if row is None or not may_read_erisa(text=text, **row):
+        return False
+    # Only a row still as it was judged.
+    return bool(
+        ready_row(document_id)
+        .filter(EMPTY_PLAN_FACTS["plan_category"], document_type=row["document_type"])
+        .update(plan_category=EMPLOYER_ERISA, plan_category_source=SOURCE_STATED)
+    )
 
 
 def guess_erisa(document_id: Any, text: str) -> bool:

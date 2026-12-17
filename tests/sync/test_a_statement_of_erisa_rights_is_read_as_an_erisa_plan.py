@@ -1,0 +1,696 @@
+"""A shared file whose own text gives its reader the statement of ERISA
+rights is read as an employer plan under ERISA.
+
+A plan under ERISA must put that statement in its summary plan description,
+so a file that carries it for its own plan says what the plan is. Long plan
+booklets state it most clearly and also carry the most boilerplate, so the
+wide words that stop a guess ("a governmental entity") do not stop this
+reading. What does: a doubt beside the statement about whether ERISA applies
+(an insurer's "if your plan is subject to ERISA"), or words anywhere that
+say the plan is not under ERISA. It fills only a plan type nobody gave, or a
+guessed one, is marked as the file's own words, and needs no company.
+link_plan_sponsors counts the stored rows it would read on a line of its
+own.
+"""
+
+from io import StringIO
+from unittest.mock import patch
+
+from asgiref.sync import async_to_sync
+from django.core.management import call_command
+from django.test import SimpleTestCase, TestCase
+
+from fighthealthinsurance.models import PolicyDocument
+from fighthealthinsurance.plan_coverage_kind import coverage_kind
+from fighthealthinsurance.plan_documents_processing import (
+    afill_plan_facts,
+    label_kind,
+    may_read_erisa,
+    read_erisa_rights,
+)
+from fighthealthinsurance.plan_erisa_rights import (
+    DOUBT_BEFORE,
+    SAME_STATEMENT,
+    states_erisa_rights,
+)
+from fighthealthinsurance.plan_sponsor_reader import PlanFacts
+from tests.sync import (
+    test_a_named_employer_with_no_plan_type_is_guessed_erisa as guess_tests,
+)
+from tests.sync.test_a_named_employer_with_no_plan_type_is_guessed_erisa import (
+    BODY,
+    FEDERAL,
+    GUESS,
+    company,
+    guessed,
+    named,
+    plan_type,
+    read_as,
+    reading,
+    shared_row,
+)
+from tests.sync.test_shared_files_that_are_not_plans_through_work import (
+    read_through,
+    received_row,
+)
+
+STATED = ("employer_erisa", "stated")
+NOT_READ = ("unknown", "")
+COVER = "Summary Plan Description\nPlan Sponsor: Crumpler Cooperative\n"
+# The model statement, wrapped mid-sentence as a PDF's text is.
+STATEMENT = (
+    "Statement of ERISA Rights\n"
+    "As a participant in the Crumpler Cooperative Health Plan you are entitled to "
+    "certain rights and\nprotections under the Employee Retirement Income "
+    "Security\nAct of 1974 (ERISA). ERISA provides that all plan participants "
+    "shall be entitled to:\nReceive Information About Your Plan and Benefits\n"
+)
+IF_UNDER_ERISA = "If your group's plan is subject to ERISA, the following applies."
+# Pages of a booklet: further than a doubt is read from the statement.
+PAGES = BODY * 2
+# A full line of a paragraph, which a PDF's text breaks mid-sentence.
+LINE = "The plan pays for covered services after the deductible, as the schedule shows, and "
+
+
+def booklet(elsewhere="", beside="", statement=STATEMENT, after=""):
+    """A plan booklet with ``statement`` in it: ``beside`` right before it,
+    ``after`` right after it, and ``elsewhere`` pages away."""
+    assert len(PAGES) > DOUBT_BEFORE
+    return (
+        COVER + elsewhere + "\n" + PAGES + beside + "\n" + statement + after + "\n"
+    ) + PAGES
+
+
+def read(doc):
+    read_erisa_rights(doc.pk, doc.cleaned_text)
+    return plan_type(doc)
+
+
+def staff_save(doc, *changed):
+    """The plan type after staff save ``changed`` fields in the admin. By
+    its module, so the guess's own test class is not collected here too."""
+    return guess_tests.StaffChangingTheCompanyDropsTheGuessTest.save(
+        None, doc, *changed
+    )
+
+
+class AStatementOfErisaRightsIsReadTest(TestCase):
+    def test_a_file_with_the_statement_is_read_as_an_erisa_plan(self):
+        self.assertEqual(read(shared_row(booklet())), STATED)
+
+    def test_it_needs_no_company_on_the_row(self):
+        doc = shared_row(booklet())
+        self.assertIsNone(doc.plan_sponsor_id)
+        self.assertEqual(read(doc), STATED)
+
+    def test_a_company_with_a_public_name_does_not_stop_it(self):
+        doc = named(booklet(), name="City of Fraser")
+        self.assertEqual(read(doc), STATED)
+
+    def test_im_not_sure_from_the_person_is_read(self):
+        self.assertEqual(read(shared_row(booklet(), plan_category="unknown")), STATED)
+
+    def test_boilerplate_about_public_bodies_does_not_stop_it(self):
+        for words in (
+            "Benefits paid by a governmental entity are not covered.",
+            "Coverage under a governmental plan or a church plan is secondary.",
+            "Care a public entity or a state agency must provide is not covered.",
+            "This applies to any government employer plan you also have.",
+            "See the Federal Employees Health Benefits rules.",
+        ):
+            with self.subTest(words):
+                doc = named(booklet(elsewhere=words))
+                # The same words stop a guess.
+                self.assertEqual(guessed(doc), NOT_READ)
+                self.assertEqual(read(doc), STATED)
+
+    def test_a_row_it_reads_is_still_a_plan_through_work(self):
+        doc = shared_row(booklet())
+        read(doc)
+        self.assertTrue(
+            PolicyDocument.through_work(
+                doc.document_type, doc.plan_category, doc.plan_category_source
+            )
+        )
+
+    def test_a_reading_of_the_file_reads_it(self):
+        doc = read_through(received_row(), booklet())
+        self.assertEqual((doc.plan_category, doc.plan_category_source), STATED)
+
+    def test_a_row_that_is_not_ready_is_not_read(self):
+        doc = shared_row(
+            booklet(), processing_status=PolicyDocument.PROCESSING_RECEIVED
+        )
+        self.assertEqual(read(doc), NOT_READ)
+
+
+class TheStatementInItsOwnWordsTest(SimpleTestCase):
+    def test_the_statement_however_a_plan_words_it(self):
+        for statement in (
+            "As a participant in the Plan, you have certain rights and protections "
+            "under ERISA.",
+            "Participants in the Mahoney Works Welfare Plan are entitled to certain "
+            "rights and protections under the Employee Retirement Income Security "
+            "Act of 1974, as amended (ERISA).",
+            "You are entitled to certain rights and protections under Title I of "
+            "ERISA.",
+            "You are entitled to certain rights and protections provided by ERISA.",
+            "The Employee Retirement Income Security Act of 1974 (ERISA) provides "
+            "that all plan participants shall be entitled to the following.",
+            "ERISA provides that all participants are entitled to:",
+        ):
+            with self.subTest(statement):
+                self.assertTrue(states_erisa_rights(booklet(statement=statement)))
+
+    def test_a_heading_alone_is_not_the_statement(self):
+        for heading in (
+            "Statement of ERISA Rights",
+            "Your Rights Under ERISA",
+            "Statement of ERISA Rights ........ 87",
+        ):
+            with self.subTest(heading):
+                self.assertFalse(states_erisa_rights(booklet(statement=heading)))
+
+    def test_a_mention_of_erisa_is_not_the_statement(self):
+        for words in (
+            "If your plan is governed by ERISA you may bring a civil action under "
+            "section 502(a).",
+            "You have the right to bring a civil action under section 502(a) of "
+            "ERISA.",
+            "For information about your rights under ERISA, contact the Employee "
+            "Benefits Security Administration.",
+            "As a participant you have rights under the Employee Retirement Income "
+            "Security Act of 1974 (ERISA).",
+            "For information about certain rights and protections under ERISA, "
+            "contact the plan administrator.",
+            "This summary plan description is required by ERISA.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(statement=words)))
+
+    def test_a_statement_its_own_sentence_hedges_is_not_one(self):
+        for statement in (
+            "You are not entitled to certain rights and protections under ERISA.",
+            "If eligible, you are entitled to certain rights and protections under "
+            "ERISA.",
+            "If your coverage is through an employer, you are entitled to certain "
+            "rights and protections under ERISA.",
+            "As a participant you may be entitled to certain rights and protections "
+            "under ERISA.",
+            # A hedge in the first sentence is on the second too.
+            "You may be entitled to certain rights and protections under ERISA. "
+            "ERISA provides that all plan participants shall be entitled to:",
+            # A condition on a short line of its own, over the statement.
+            "If your employer participates,\nAs a participant in the Plan, you are "
+            "entitled to certain rights and protections under ERISA.",
+            "(If eligible)\nAs a participant in the Plan, you are entitled to "
+            "certain rights and protections under ERISA.",
+        ):
+            with self.subTest(statement):
+                self.assertFalse(states_erisa_rights(booklet(statement=statement)))
+
+    def test_a_heading_two_lines_over_the_statement_does_not_hedge_it(self):
+        over = "\nWhat if I need help"
+        self.assertTrue(states_erisa_rights(booklet(beside=over)))
+
+    def test_no_text_is_no_statement(self):
+        self.assertFalse(states_erisa_rights(""))
+
+
+class ADoubtBesideTheStatementLeavesItUnreadTest(SimpleTestCase):
+    def test_an_insurers_if_before_the_statement(self):
+        for doubt in (
+            IF_UNDER_ERISA,
+            "The following applies only if your employer's plan is governed by the "
+            "Employee Retirement\nIncome Security Act of 1974 (ERISA).",
+            "This section applies if ERISA applies to your plan.",
+            "Read this if yours is an ERISA plan.",
+            "Your plan may be subject to ERISA.",
+            "Your plan may or may not be an ERISA plan.",
+            "For plans subject to ERISA:",
+            "Not all plans are subject to ERISA.",
+            "ERISA plans only.",
+            "For ERISA group health plans:",
+            "Whether your coverage is governed by ERISA depends on your employer.",
+            "This applies to members whose plan is subject to ERISA.",
+            "This applies to coverage that is subject to ERISA.",
+            "To the extent your plan is governed by ERISA, the following applies.",
+            "ERISA may apply to your plan.",
+            "ERISA may not apply to your plan.",
+            "If your employer's plan is an employee welfare benefit plan, the "
+            "following applies.",
+            "If you are covered under an employer group plan, the following ERISA "
+            "rights apply.",
+        ):
+            with self.subTest(doubt):
+                self.assertFalse(states_erisa_rights(booklet(beside=doubt)))
+
+    def test_what_a_plan_under_erisa_says_before_its_statement_is_no_doubt(self):
+        for words in (
+            "If your appeal is denied, you have the right to bring a civil action "
+            "under Section 502(a) of ERISA.",
+            "Type of Plan: Employee welfare benefit plan. The Plan is governed by "
+            "ERISA.",
+        ):
+            with self.subTest(words):
+                self.assertTrue(states_erisa_rights(booklet(beside=words)))
+
+    def test_a_doubt_that_opens_the_section_with_plan_details_between(self):
+        details = "Plan number 501, and the plan year ends December 31. " * 28
+        self.assertLess(len(details) + 200, DOUBT_BEFORE)
+        doubted = booklet(beside=IF_UNDER_ERISA + " " + details)
+        self.assertFalse(states_erisa_rights(doubted))
+
+    def test_a_doubt_before_the_statement_is_before_both_its_sentences(self):
+        first, second = STATEMENT.split(" ERISA provides")
+        # Near enough for the first sentence, too far for the second alone.
+        details = "Plan details follow here, with the plan year. " * 38
+        between = " More about the plan, as the schedule shows, here" * 10 + "."
+        self.assertLess(len(details) + 200, DOUBT_BEFORE)
+        self.assertLess(len(between), SAME_STATEMENT)
+        self.assertGreater(len(details) + len(between) + 200, DOUBT_BEFORE)
+        statement = first + between + " ERISA provides" + second
+        doubted = booklet(beside=IF_UNDER_ERISA + " " + details, statement=statement)
+        self.assertFalse(states_erisa_rights(doubted))
+
+    def test_a_doubt_under_the_heading_or_over_it(self):
+        for heading in (
+            "Statement of ERISA Rights (if applicable)\n",
+            "(If applicable)\nStatement of ERISA Rights\n",
+        ):
+            with self.subTest(heading):
+                statement = STATEMENT.replace("Statement of ERISA Rights\n", heading)
+                self.assertFalse(states_erisa_rights(booklet(statement=statement)))
+
+    def test_a_doubt_right_after_the_statement(self):
+        after = "This statement applies only if your plan is covered by ERISA."
+        self.assertFalse(states_erisa_rights(booklet(after=after)))
+
+    def test_a_statement_about_erisa_plans_in_general(self):
+        statement = (
+            "As a participant in an ERISA plan you are entitled to certain rights "
+            "and protections under ERISA."
+        )
+        self.assertFalse(states_erisa_rights(booklet(statement=statement)))
+
+    def test_a_doubt_pages_away_says_nothing_about_the_statement(self):
+        for doubt in (
+            IF_UNDER_ERISA,
+            "If your plan is governed by ERISA you may bring a civil action under "
+            "section 502(a).",
+        ):
+            with self.subTest(doubt):
+                self.assertTrue(states_erisa_rights(booklet(elsewhere=doubt)))
+
+    def test_one_plain_statement_is_enough_beside_a_doubted_one(self):
+        # An employer's own pages, then its insurer's booklet for any employer.
+        text = booklet() + booklet(beside=IF_UNDER_ERISA)
+        self.assertTrue(states_erisa_rights(text))
+
+
+class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
+    def test_a_plan_that_says_it_is_not_under_erisa(self):
+        for words in (
+            "This plan is a governmental plan and is not subject to ERISA.",
+            "This plan is not subject to ERISA.",
+            "This plan isn’t governed by ERISA.",
+            "This is a governmental plan.",
+            "This is a governmental health plan.",
+            "The Fraser County Employee Health Plan is a self-funded governmental "
+            "plan.",
+            "The Plan is a church plan.",
+            "As a governmental plan, the Plan has made other choices.",
+            "The Plan is a self-funded non-federal governmental plan.",
+            "A non-ERISA plan.",
+            "ERISA does not apply to this plan.",
+            "ERISA doesn't apply to this plan.",
+            "The Employee Retirement Income Security Act of 1974 (ERISA) does not "
+            "apply to this plan.",
+            "This plan is exempt from the Employee Retirement Income Security Act "
+            "of 1974.",
+            "This plan is exempt from most provisions of ERISA.",
+            "The Plan is an ERISA-exempt church plan.",
+            "This plan is not an ERISA plan.",
+            "This plan is not an employee welfare benefit plan subject to ERISA.",
+            "The Plan is not intended to be subject to ERISA.",
+            "This plan is not subject to regulation under ERISA.",
+            "This plan does not fall under ERISA.",
+            "The Plan is a “church plan” within the meaning of ERISA section 3(33).",
+            "Because the Plan is a governmental plan, some rules differ.",
+            "The County's health plans are governmental plans and are not subject "
+            "to ERISA.",
+            "These plans are governmental plans.",
+            "The plans are not subject to ERISA.",
+            "ERISA does not apply to the Plans.",
+            "Plan type: Non-ERISA",
+            "This plan is not an employee benefit plan within the meaning of ERISA.",
+            "This arrangement is not an employee welfare benefit plan as defined in "
+            "ERISA.",
+            "This plan is not a plan under ERISA.",
+            "The Plan is not an employee welfare benefit plan as that term is "
+            "defined in ERISA.",
+            "The Plan is excluded from coverage under ERISA.",
+            "This plan is not ERISA-covered.",
+            "The Fraser County Employee Benefit Health and Welfare Plan is a "
+            "governmental plan.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_a_plan_called_governmental_or_church_later_in_its_sentence(self):
+        for words in (
+            "The Plan is intended to be a church plan within the meaning of "
+            "section 3(33).",
+            "The Plan is maintained by a governmental employer and is therefore a "
+            "governmental plan.",
+            "The Plan, a governmental plan, is administered by the State.",
+            "The Plan is established and maintained by a church and is a church "
+            "plan.",
+            "The Plan, which is a group health plan sponsored by the City, is a "
+            "governmental plan.",
+            "The Plan and the Dental Plan are governmental plans.",
+            "If the Plan is amended, the Plan is a governmental plan.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_an_employer_that_takes_its_plan_out_of_erisa(self):
+        for words in (
+            "The plan sponsor has elected to exempt the Plan from ERISA.",
+            "The County has elected to be exempt from ERISA.",
+            "The employer has opted out of ERISA.",
+            "The City opted the Plan out of ERISA.",
+            "The Plan has not elected to be covered by ERISA.",
+            "The church has elected not to be subject to ERISA.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_not_a_governmental_or_church_plan_the_plan_is_not_called(self):
+        for words in (
+            "The Plan is not a governmental plan or a church plan.",
+            "Unlike a governmental plan, this Plan is subject to ERISA.",
+            "Medicaid is a governmental plan, such as a state program.",
+            "If you are also covered by another plan that is a governmental plan, "
+            "this Plan pays first.",
+            "Governmental plans and church plans are not subject to ERISA.",
+            "This Plan is subject to ERISA and is not exempt from ERISA.",
+            "This Plan pays after a governmental plan.",
+            "Benefits under this Plan will be coordinated with a governmental plan.",
+            "The Plan, unlike a governmental plan, is subject to ERISA.",
+            "The Plan does not coordinate with any coverage that is a governmental "
+            "plan.",
+            "This Plan pays second when the other coverage is a governmental plan.",
+            "The Plan, if it is a church plan, follows other rules.",
+            "The Plan isn't a church plan.",
+            "The plan sponsor is not a church and the Plan is not a church plan.",
+            "The Plan has not opted out of ERISA.",
+            "The employer does not exempt the Plan from ERISA.",
+        ):
+            with self.subTest(words):
+                self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_a_clause_that_names_the_plan_is_about_the_plan(self):
+        for words in (
+            "If you are a retiree, note that this plan is not subject to ERISA.",
+            "This plan is offered with an HSA and is not subject to ERISA.",
+            "This plan, which includes a Health Savings Account, is a governmental "
+            "plan not subject to ERISA.",
+            "Unlike most employer plans this plan is not subject to ERISA.",
+            "This plan is not subject to ERISA like other plans.",
+            "This is a governmental plan for employers in the pool.",
+            "Plans sponsored by the County are not subject to ERISA.",
+            # Not a condition on what the plan is.
+            "When you enroll in this plan you should understand that it is not "
+            "subject to ERISA.",
+            "When enrolling remember that this plan is not subject to ERISA.",
+            "If enrolling remember that this plan is not subject to ERISA.",
+            "If you enroll through your employer during the open enrollment period "
+            "it is not subject to ERISA.",
+            "Regardless of whether ERISA applies to other benefits, this plan is "
+            "not subject to ERISA.",
+            "Regardless of whether ERISA applies to other benefits, this plan is "
+            "a governmental plan.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_not_what_is_said_of_what_would_be_or_of_plans_in_general(self):
+        for words in (
+            "If your plan is not subject to ERISA, state law may give you more.",
+            "If this plan is a governmental plan, other rules apply.",
+            "If your plan is a governmental plan, it is not subject to ERISA.",
+            "If your plan is a church plan, ERISA does not apply.",
+            "Whether a plan is exempt from ERISA depends on its sponsor.",
+            "If the plan under which you are covered is not subject to ERISA, state "
+            "law applies.",
+            "Plans that are not subject to ERISA follow state law.",
+            "ERISA does not apply to governmental plans.",
+            "For non-ERISA plans, the state's external review applies.",
+        ):
+            with self.subTest(words):
+                self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_not_what_is_said_of_a_savings_or_spending_account(self):
+        for words in (
+            "The Health Savings Account is not subject to ERISA.",
+            "Your HSA is not an ERISA plan.",
+            "The Plan's HSA is not subject to ERISA.",
+            "ERISA does not apply to your Health Savings Account.",
+            "The Dependent Care FSA is not governed by ERISA.",
+        ):
+            with self.subTest(words):
+                self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_not_words_that_say_what_the_plan_is_not_or_name_another_plan(self):
+        for words in (
+            "This plan is neither a governmental plan nor a church plan.",
+            "The Plan is not exempt from ERISA.",
+            "The plan is not insured and is governed by ERISA.",
+            "The Plan is self-funded and is not subject to state insurance laws "
+            "because ERISA preempts them.",
+            "Other coverage, such as a governmental plan, is counted first.",
+            "If the other plan is a governmental plan, it pays first.",
+            "Benefits are reduced when the other plan is a governmental plan.",
+            "Benefits are reduced because the other plan is a governmental plan.",
+            "Self-funded non-federal governmental plans may opt out of some rules.",
+        ):
+            with self.subTest(words):
+                self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_a_heading_is_not_part_of_the_sentence_under_it(self):
+        under_an_if = "What if I lose coverage\nThis plan is not subject to ERISA."
+        self.assertFalse(states_erisa_rights(booklet(elsewhere=under_an_if)))
+        under_a_plan = "Plan Information\nThe HSA is not subject to ERISA."
+        self.assertTrue(states_erisa_rights(booklet(elsewhere=under_a_plan)))
+
+    def test_a_sentence_wrapped_onto_the_next_line_is_one_sentence(self):
+        for words, stated in (
+            (LINE + "the Health Savings\nAccount is not subject to ERISA.", True),
+            (LINE + "if your plan is not\nsubject to ERISA, state law applies.", True),
+            (
+                LINE + "this plan is not subject to the Employee Retirement Income "
+                "Security\nAct of 1974.",
+                False,
+            ),
+        ):
+            with self.subTest(words):
+                self.assertEqual(states_erisa_rights(booklet(elsewhere=words)), stated)
+
+
+class OtherKindsOfFileAreLeftAloneTest(TestCase):
+    def test_a_drug_list_is_never_read(self):
+        doc = shared_row(booklet(), document_type="formulary")
+        self.assertEqual(read(doc), NOT_READ)
+        titled = "2026 Formulary\nPlan Sponsor: Crumpler Cooperative\n" + booklet()
+        self.assertEqual(read(shared_row(titled)), NOT_READ)
+
+    def test_a_medicare_plan_on_its_first_page_is_never_read(self):
+        text = "Evidence of Coverage\nGroup Medicare Advantage PPO\n" + booklet()
+        self.assertEqual(read(shared_row(text)), NOT_READ)
+
+    def test_a_federal_brochure_is_never_read(self):
+        self.assertEqual(read(shared_row(FEDERAL + STATEMENT)), NOT_READ)
+
+
+class ItFillsOnlyAPlanTypeNobodyGaveTest(TestCase):
+    def kept(self, category, source):
+        doc = shared_row(booklet(), plan_category=category, plan_category_source=source)
+        self.assertEqual(read(doc), (category, source))
+
+    def test_one_the_person_gave_is_kept(self):
+        self.kept("aca_marketplace", "")
+        self.kept("employer_non_erisa", "")
+
+    def test_one_staff_set_is_kept(self):
+        self.kept("employer_non_erisa", "staff")
+
+    def test_one_staff_cleared_stays_empty(self):
+        self.kept("unknown", "staff")
+
+    def test_one_our_model_read_is_kept(self):
+        self.kept("employer_non_erisa", "model")
+
+    def test_one_the_first_page_gave_is_kept(self):
+        self.kept("medicare_advantage", "rules")
+
+    def test_a_guess_is_replaced_and_marked_as_the_files_own_words(self):
+        doc = named(booklet())
+        self.assertEqual(guessed(doc), GUESS)
+        self.assertEqual(read(doc), STATED)
+
+    def test_a_second_reading_changes_nothing(self):
+        doc = shared_row(booklet())
+        read(doc)
+        self.assertFalse(read_erisa_rights(doc.pk, doc.cleaned_text))
+        self.assertEqual(plan_type(doc), STATED)
+
+    def test_a_plan_type_given_while_the_file_was_judged_is_kept(self):
+        doc = shared_row(
+            booklet(), plan_category="employer_non_erisa", plan_category_source="staff"
+        )
+        # As if staff set it after the row was read and before it was marked.
+        with patch(
+            "fighthealthinsurance.plan_documents_processing.may_read_erisa",
+            return_value=True,
+        ):
+            self.assertFalse(read_erisa_rights(doc.pk, doc.cleaned_text))
+        self.assertEqual(plan_type(doc), ("employer_non_erisa", "staff"))
+
+
+class WhatItReadStaysTest(TestCase):
+    def setUp(self):
+        self.doc = named(booklet())
+        read(self.doc)
+
+    def test_our_models_plan_type_does_not_replace_it(self):
+        async_to_sync(afill_plan_facts)(
+            self.doc.pk, PlanFacts(plan_category="employer_non_erisa")
+        )
+        self.assertEqual(plan_type(self.doc), STATED)
+
+    def test_a_later_reading_of_the_company_leaves_it(self):
+        found = reading(plan_category="employer_non_erisa")
+        self.assertEqual(read_as(self.doc, found), STATED)
+
+    def test_no_guess_is_made_over_it(self):
+        self.assertEqual(guessed(self.doc), STATED)
+
+    def test_the_first_pages_rules_leave_it(self):
+        label_kind(self.doc.pk, coverage_kind(FEDERAL))
+        self.assertEqual(plan_type(self.doc), STATED)
+
+    def test_it_does_not_go_with_a_company_staff_change(self):
+        # Unlike a guess, it never came from the company.
+        self.doc.refresh_from_db()
+        self.doc.plan_sponsor = company("Fraser Works")
+        self.assertEqual(staff_save(self.doc, "plan_sponsor"), STATED)
+
+    def test_a_plan_type_staff_set_is_theirs(self):
+        self.doc.refresh_from_db()
+        self.doc.plan_category = "employer_non_erisa"
+        self.assertEqual(
+            staff_save(self.doc, "plan_category"), ("employer_non_erisa", "staff")
+        )
+
+
+class TheRuleItselfTest(SimpleTestCase):
+    def may(self, **changed):
+        values = {
+            "document_type": "summary_plan_description",
+            "plan_category": "unknown",
+            "plan_category_source": "",
+            "text": booklet(),
+        } | changed
+        return may_read_erisa(**values)
+
+    def test_the_plain_case(self):
+        self.assertTrue(self.may())
+
+    def test_a_guessed_type_may_be_read_over(self):
+        self.assertTrue(
+            self.may(plan_category="employer_erisa", plan_category_source="guess")
+        )
+
+    def test_a_plan_type_somebody_gave_is_not_read_over(self):
+        for category, source in (
+            ("aca_marketplace", ""),
+            ("employer_non_erisa", ""),
+            ("employer_non_erisa", "staff"),
+            ("unknown", "staff"),
+            ("employer_non_erisa", "model"),
+            ("medicare_advantage", "rules"),
+            ("employer_erisa", "stated"),
+        ):
+            with self.subTest(category=category, source=source):
+                self.assertFalse(
+                    self.may(plan_category=category, plan_category_source=source)
+                )
+
+    def test_a_drug_list_by_its_type_is_not_read(self):
+        self.assertFalse(self.may(document_type="formulary"))
+
+    def test_no_text_is_not_read(self):
+        self.assertFalse(self.may(text=""))
+        self.assertFalse(self.may(text=None))
+
+
+class TheCommandCountsWhatItWouldReadTest(TestCase):
+    LINE = "from the file's statement of ERISA rights: "
+
+    def run_command(self, *args, found=None, fails=False):
+        async def afind(text, cleaned_text):
+            if fails:
+                raise TimeoutError()
+            return found or reading(sponsor=None)
+
+        out = StringIO()
+        with patch(
+            "fighthealthinsurance.management.commands.link_plan_sponsors.afind_company",
+            afind,
+        ):
+            call_command("link_plan_sponsors", *args, stdout=out, stderr=StringIO())
+        return out.getvalue()
+
+    def setUp(self):
+        self.stated = shared_row(booklet())
+        self.doubted = shared_row(booklet(beside=IF_UNDER_ERISA))
+        self.guessed = named(booklet(), name="Mahoney Works")
+        guessed(self.guessed)
+        # Looked at for its empty insurer; its plan type is the person's.
+        self.theirs = shared_row(booklet(), plan_category="employer_non_erisa")
+
+    def test_counting_gives_them_their_own_line(self):
+        out = self.run_command()
+        self.assertIn(
+            "would be read as an employer plan under ERISA, " + self.LINE + "2", out
+        )
+
+    def test_counting_changes_nothing(self):
+        self.run_command()
+        self.assertEqual(plan_type(self.stated), NOT_READ)
+        self.assertEqual(plan_type(self.guessed), GUESS)
+
+    def test_apply_reads_them_and_replaces_a_guess(self):
+        out = self.run_command("--apply")
+        self.assertIn("  read as an employer plan under ERISA, " + self.LINE + "2", out)
+        self.assertEqual(plan_type(self.stated), STATED)
+        self.assertEqual(plan_type(self.guessed), STATED)
+        self.assertEqual(plan_type(self.doubted), NOT_READ)
+        self.assertEqual(plan_type(self.theirs), ("employer_non_erisa", ""))
+
+    def test_a_row_it_reads_is_not_counted_as_filled_or_guessed_too(self):
+        found = reading(plan_category="employer_non_erisa")
+        for args in ((), ("--apply",)):
+            with self.subTest(args):
+                out = self.run_command(*args, found=found)
+                # The doubted row alone takes our model's plan type.
+                self.assertIn("plan type 1", out)
+                self.assertIn("from the employer named: 0", out)
+
+    def test_they_are_counted_when_the_company_lookup_fails(self):
+        self.assertIn(self.LINE + "2", self.run_command(fails=True))
+
+    def test_a_second_run_reads_nothing_more(self):
+        self.run_command("--apply")
+        self.assertIn(self.LINE + "0", self.run_command("--apply"))

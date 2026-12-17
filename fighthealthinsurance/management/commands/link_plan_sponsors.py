@@ -24,10 +24,14 @@ those facts empty, or with an insurer from the appeal still unchecked, are
 looked at. A company the person typed gives way to
 the one a reading finds, as in the sweep (plan_sponsors.link_sponsor); a
 company staff set is never changed, and neither is a fact the person gave
-or staff set or cleared. A file that names a private employer and gives no
-plan type is taken as an employer plan under ERISA, marked as a guess
-(plan_documents_processing.may_guess_erisa), and counted on its own line;
-any later reading replaces a guess. A drug list, or coverage that is not through work
+or staff set or cleared. A file whose own text gives its reader the
+statement of ERISA rights is read as an employer plan under ERISA, marked
+as the file's own words (plan_documents_processing.may_read_erisa), where
+the row has no plan type or only a guessed one; it is read before our
+model's plan type, and counted on its own line. A file that names a private
+employer and gives no plan type is taken as an employer plan under ERISA,
+marked as a guess (plan_documents_processing.may_guess_erisa), and counted
+on its own line; any later reading replaces a guess. A drug list, or coverage that is not through work
 (PolicyDocument.through_work), is never linked to a company. Rows whose lookup did not finish
 (company_lookup_failures: an error, or no model answered and the fixed
 patterns found no company) are among them, and counted; the hourly sweep
@@ -55,7 +59,9 @@ from fighthealthinsurance.plan_documents_processing import (
     guess_erisa,
     lookup_finished,
     may_guess_erisa,
+    may_read_erisa,
     not_plans_with_appeal_insurer,
+    read_erisa_rights,
     settle_carried_insurer,
     ready_row,
 )
@@ -102,7 +108,7 @@ class Command(BaseCommand):
         sources: Counter[str] = Counter()
         facts: Counter[str] = Counter()
         carried: Counter[str] = Counter()
-        looked = guessed = 0
+        looked = guessed = stated = 0
         failed_before = rows.filter(company_lookup_failures__gt=0).count()
         failed_now = 0
         # The ids first, then each text on its own: the model's reading
@@ -134,8 +140,20 @@ class Command(BaseCommand):
             looked += 1
             filled: list[str] = []
             settled = ""
-            guess = False
+            guess = states = False
             try:
+                # The file's own words first: our model fills, and a guess
+                # is made, only where the plan type is still empty.
+                states = (
+                    read_erisa_rights(pk, text)
+                    if apply
+                    else may_read_erisa(
+                        document_type=document_type,
+                        plan_category=category,
+                        plan_category_source=category_source,
+                        text=text,
+                    )
+                )
                 # The stored text is the cleaned one, so it is both.
                 reading = async_to_sync(afind_company)(text, text)
                 # A row with no company, or one the person typed (link_sponsor).
@@ -160,6 +178,7 @@ class Command(BaseCommand):
                         field
                         for field, empty in EMPTY_PLAN_FACTS.items()
                         if getattr(reading.facts, field)
+                        and not (states and field == "plan_category")
                         and ready_row(pk).filter(empty).exists()
                     ]
                     # With the company this run would link, or the one there.
@@ -178,6 +197,7 @@ class Command(BaseCommand):
                         ) or ("", "")
                     guess = (
                         reading.answered
+                        and not states
                         and "plan_category" not in filled
                         and may_guess_erisa(
                             document_type=document_type,
@@ -199,6 +219,7 @@ class Command(BaseCommand):
             # company failed can still give facts, and an insurer the text
             # never names is dropped without one.
             facts.update(filled)
+            stated += bool(states)
             guessed += bool(guess)
             if settled:
                 carried[settled] += 1
@@ -254,6 +275,10 @@ class Command(BaseCommand):
             f"kept {carried['kept']}, replaced by the file's {carried['replaced']}, "
             f"dropped {carried['dropped']}; dropped on rows that are not plans "
             f"{dropped_unread}"
+        )
+        self.stdout.write(
+            f"  {'read' if apply else 'would be read'} as an employer plan "
+            f"under ERISA, from the file's statement of ERISA rights: {stated}"
         )
         self.stdout.write(
             f"  {'guessed' if apply else 'would be guessed'} to be an employer "
