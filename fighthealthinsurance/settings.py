@@ -452,11 +452,12 @@ class Base(Configuration):
     # With more names than CHOOSER_NUM_CANDIDATES slots, the names are the
     # pool every slot is drawn from, least-covered first, and no other model
     # is seated while enough of them are up. By default: DeepSeek 4.1 Flash
-    # and GLM-5.3 (LunaRoute), Claude Opus 5.5 and GPT-6.1 Sol (OpenRouter,
-    # arena only: ml_models.OpenRouterArena), and DeepSeek V4 Pro
-    # (DeepInfra). Set CHOOSER_FORCE_MODEL="" to
-    # stop. A name with no backend registered (no LUNA_ROUTE_KEY,
-    # OPENROUTER_API_KEY or DEEPINFRA_API) is logged once and skipped; if
+    # (LunaRoute), Claude Opus 5.5 and GPT-6.1 Sol (OpenRouter,
+    # arena only: ml_models.OpenRouterArena), and our fine-tune fhiv0.9
+    # (Fireworks): four, one per slot, so each is in every task. Set
+    # CHOOSER_FORCE_MODEL="" to stop. A name with no backend registered (no
+    # LUNA_ROUTE_KEY, OPENROUTER_API_KEY, or FIREWORKS_API_KEY
+    # and FIREWORKS_FHI_MODEL) is logged once and skipped; if
     # that leaves fewer than CHOOSER_NUM_CANDIDATES, the usual rotation fills
     # the rest.
     CHOOSER_FORCE_MODEL = os.getenv(
@@ -464,10 +465,9 @@ class Base(Configuration):
         ",".join(
             [
                 "lunaroute/deepseek-4.1-flash",
-                "lunaroute/glm-5.3",
                 "openrouter-arena/anthropic/claude-opus-5.5",
                 "openrouter-arena/openai/gpt-6.1-sol",
-                "deepseek-ai/DeepSeek-V4-Pro-0813",
+                "fhiv0.9",
             ]
         ),
     )

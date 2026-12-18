@@ -1,7 +1,7 @@
 #!/bin/bash
 set -ex
 # Version
-FHI_VERSION=v0.23.53a
+FHI_VERSION=v0.23.54a
 
 # Every pipe in this script is `envsubst < manifest | kubectl apply -f -`.
 # Without pipefail only kubectl's status counts, so an envsubst that died

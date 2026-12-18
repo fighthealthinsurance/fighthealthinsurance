@@ -88,8 +88,7 @@ def test_the_default_arena_pool():
 
     assert Base.CHOOSER_FORCE_MODEL.split(",") == [
         "lunaroute/deepseek-4.1-flash",
-        "lunaroute/glm-5.3",
         "openrouter-arena/anthropic/claude-opus-5.5",
         "openrouter-arena/openai/gpt-6.1-sol",
-        "deepseek-ai/DeepSeek-V4-Pro-0813",
+        "fhiv0.9",
     ]

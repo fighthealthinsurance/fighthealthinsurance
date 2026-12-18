@@ -6907,17 +6907,22 @@ class FireworksFineTune(RemoteFullOpenLike):
         return 100
 
     @classmethod
-    def models(cls) -> List[ModelDescription]:
-        model_path = get_env_variable("FIREWORKS_FHI_MODEL")
-        if not model_path:
-            return []
+    def model_catalog(cls) -> List[ModelDescription]:
+        """The fine-tune's name whether or not it is configured, so the
+        health check can report it and CHOOSER_FORCE_MODEL can name it."""
         return [
             ModelDescription(
                 cost=40,
                 name=get_env_variable("FIREWORKS_FHI_MODEL_NAME") or "fhiv0.9",
-                internal_name=model_path,
+                internal_name=get_env_variable("FIREWORKS_FHI_MODEL") or "",
             ),
         ]
+
+    @classmethod
+    def models(cls) -> List[ModelDescription]:
+        if not get_env_variable("FIREWORKS_FHI_MODEL"):
+            return []
+        return cls.model_catalog()
 
 
 class LocalConcurrencyGate:
