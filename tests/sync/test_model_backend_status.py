@@ -72,7 +72,14 @@ def _is_routing_setting(name: str) -> bool:
     they rank, or which deploy the page thinks it is."""
     return (
         name.startswith(
-            ("ANTHROPIC_", "AZURE_", "DEEPINFRA_", "OPENROUTER_", "PERPLEXITY_")
+            (
+                "ANTHROPIC_",
+                "AZURE_",
+                "DEEPINFRA_",
+                "FIREWORKS_",
+                "OPENROUTER_",
+                "PERPLEXITY_",
+            )
         )
         or name.endswith(("_BACKEND_HOST", "_BACKEND_PORT", "_BACKEND_MODEL"))
         or name
@@ -646,9 +653,11 @@ class ModelBackendStatusRoutingTest(StatusPageTestCase):
                 "azure-openai/gpt-5.5",
                 # Retired.
                 "fhi-2025-may-0.3-float16-q8-vllm-compressed",
-                # Not configured here (no LUNA_ROUTE_KEY, no
-                # OPENROUTER_API_KEY): off. LunaRoute's arena models and
-                # OpenRouter's, its arena models and web search included.
+                # Not configured here (no Fireworks settings, no
+                # LUNA_ROUTE_KEY, no OPENROUTER_API_KEY): off. Our Fireworks
+                # fine-tune, LunaRoute's arena models and OpenRouter's, its
+                # arena models and web search included.
+                "fhiv0.9",
                 "openrouter-arena/anthropic/claude-opus-5.5",
                 "openrouter-arena/openai/gpt-6.1-sol",
                 "openrouter/anthropic/claude-sonnet-5.5",
