@@ -76,6 +76,7 @@ def _is_routing_setting(name: str) -> bool:
                 "ANTHROPIC_",
                 "AZURE_",
                 "DEEPINFRA_",
+                "FINE_TUNE_",
                 "FIREWORKS_",
                 "OPENROUTER_",
                 "PERPLEXITY_",
@@ -635,6 +636,8 @@ class ModelBackendStatusRoutingTest(StatusPageTestCase):
                 "azure-anthropic/claude-fable-5",
                 "anthropic/claude-opus-4-8",
                 # Other registered externals: quality, then provider.
+                # (Arena only, on the same Anthropic key.)
+                "anthropic-arena/claude-opus-5-5",
                 "azure-anthropic/claude-opus-4-8",
                 "anthropic/claude-sonnet-4-6",
                 DEEPSEEK,
@@ -651,14 +654,17 @@ class ModelBackendStatusRoutingTest(StatusPageTestCase):
                 "sonar",
                 # Failing configuration.
                 "azure-openai/gpt-5.5",
+                # Our fine-tune and its base, not configured here: off, and
+                # ahead of the rest on quality.
+                "muse-glimmer-30b-nvfp4",
+                "fhiv0.9",
                 # Retired.
                 "fhi-2025-may-0.3-float16-q8-vllm-compressed",
                 # Not configured here (no Fireworks settings, no
                 # LUNA_ROUTE_KEY, no OPENROUTER_API_KEY): off. Our Fireworks
                 # fine-tune, LunaRoute's arena models and OpenRouter's, its
                 # arena models and web search included.
-                "fhiv0.9",
-                "openrouter-arena/anthropic/claude-opus-5.5",
+                "fireworks/fhiv0.9",
                 "openrouter-arena/openai/gpt-6.1-sol",
                 "openrouter/anthropic/claude-sonnet-5.5",
                 "lunaroute/deepseek-4.1-flash",

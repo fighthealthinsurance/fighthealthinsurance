@@ -72,6 +72,10 @@ class TestFullAppealRetryBar:
         # 3-14 char fragments passed the old bar and died later as runts.
         assert self._model().bad_result("Denied.", "full") is True
 
+    def test_a_full_letter_that_is_just_unknown_is_bad(self):
+        # Our fine-tune sometimes answers this instead of a letter.
+        assert self._model().bad_result("unknown", "full") is True
+
     def test_deliverable_full_result_is_good(self):
         text = (
             "Dear Insurance Company, I am writing to appeal the denial of my "

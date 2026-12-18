@@ -87,8 +87,8 @@ def test_the_default_arena_pool():
     from fighthealthinsurance.settings import Base
 
     assert Base.CHOOSER_FORCE_MODEL.split(",") == [
-        "lunaroute/deepseek-4.1-flash",
-        "openrouter-arena/anthropic/claude-opus-5.5",
-        "openrouter-arena/openai/gpt-6.1-sol",
         "fhiv0.9",
+        "muse-glimmer-30b-nvfp4",
+        "anthropic-arena/claude-opus-5-5",
+        "openrouter-arena/openai/gpt-6.1-sol",
     ]

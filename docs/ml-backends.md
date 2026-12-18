@@ -190,8 +190,9 @@ such as `sonar` are not listed in that line.
 | Azure OpenAI (GPT) | `RemoteAzureOpenAI` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` | `azure-openai/` |
 | Azure AI Foundry (Claude) | `RemoteAzureClaude` | `AZURE_ANTHROPIC_API_KEY`, `AZURE_ANTHROPIC_ENDPOINT` | `azure-anthropic/` |
 | Anthropic (direct) | `RemoteAnthropic` | `ANTHROPIC_API_KEY` | `anthropic/` |
+| Anthropic (Appeal Arena only) | `AnthropicArena` | `ANTHROPIC_API_KEY` | `anthropic-arena/` |
 | DeepInfra | `DeepInfra` | `DEEPINFRA_API` | the model id |
-| Fireworks (our fine-tune) | `FireworksFineTune` | `FIREWORKS_API_KEY`, `FIREWORKS_FHI_MODEL` | `fhiv0.9` (`FIREWORKS_FHI_MODEL_NAME`) |
+| Fireworks (our fine-tune) | `FireworksFineTune` | `FIREWORKS_API_KEY`, `FIREWORKS_FHI_MODEL` | `fireworks/fhiv0.9` (`FIREWORKS_FHI_MODEL_NAME`) |
 | Perplexity (citations only) | `RemotePerplexity` | `PERPLEXITY_API` | `sonar` |
 | LunaRoute (Appeal Arena only) | `LunaRoute` | `LUNA_ROUTE_KEY` | `lunaroute/` |
 | OpenRouter | `OpenRouter` | `OPENROUTER_API_KEY` | `openrouter/` |
@@ -202,11 +203,16 @@ such as `sonar` are not listed in that line.
 `FIREWORKS_FHI_MODEL` being its `accounts/<account>/models/<model>` id) as a
 serverless LoRA. The weights are ours, but Fireworks hosts them, so it is an
 external model, asked only when the person allows outside models. It is
-registered under its own name, `fhiv0.9`, so its letters are never counted
-as the generic alpha model's (`fhi-local`), and without the `fhi-` prefix,
-which marks the models we host (they lead chat). A name is never shared by
-an internal and an external backend: if both register one, the router keeps
-the internal backend, leaves the external one out and logs an error.
+registered as `fireworks/fhiv0.9`.
+
+The same fine-tune on our own GPU is `FineTuneInternal`, registered as plain
+`fhiv0.9` when `FINE_TUNE_HEALTH_BACKEND_HOST` is set (`_PORT` defaults to
+8001, `_MODEL` to `fhiv0.9`). It is internal, so it needs no consent. Its vLLM
+also serves the base model without the fine-tuning (`_BASE_MODEL`, default
+`muse-glimmer-30b-nvfp4`), which `FineTuneBaseInternal` offers to the Appeal
+Arena only. A name is never shared by an internal and an external backend: if
+both register one, the router keeps the internal backend, leaves the external
+one out and logs an error.
 
 Perplexity is context-only: it finds citations and never generates an appeal
 by itself. LunaRoute (`https://gw.lunaroute.com/v1`, OpenAI-compatible)
@@ -229,12 +235,13 @@ did register; a `CHOOSER_FORCE_MODEL` name that is not registered repeats its
 reason in the arena's warning. So when the arena's LunaRoute models are
 missing, those lines say whether the key or the allow-list kept them out.
 
-`OpenRouterArena` is the same arrangement over OpenRouter for the arena's
-default hosted models, `openrouter-arena/anthropic/claude-opus-5.5` and
-`openrouter-arena/openai/gpt-6.1-sol`: registered outside every general
-pool, synthetic-only, and seated by `CHOOSER_FORCE_MODEL`. Their requests
-carry the same provider preferences as OpenRouter's other models (no data
-collection, zero data retention).
+`AnthropicArena` and `OpenRouterArena` are the same arrangement for the
+arena's default hosted models: `anthropic-arena/claude-opus-5-5`, called with
+our own `ANTHROPIC_API_KEY`, and `openrouter-arena/openai/gpt-6.1-sol`, over
+OpenRouter. Both are registered outside every general pool, synthetic-only,
+and seated by `CHOOSER_FORCE_MODEL`. The OpenRouter requests carry the same
+provider preferences as OpenRouter's other models (no data collection, zero
+data retention).
 
 LunaRoute serves one request at a time per model and hard-fails the rest, so
 each process lets only `LUNA_ROUTE_MAX_PARALLEL` (default 1; 0 for no limit)

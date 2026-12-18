@@ -2029,10 +2029,10 @@ class TestFireworksFineTune(unittest.TestCase):
             model = ml_models.FireworksFineTune(model="accounts/test/models/test-tune")
         self.assertLess(model.quality(), 101)
 
-    def test_fireworks_fine_tune_is_named_fhiv0_9_by_default(self):
+    def test_fireworks_fine_tune_is_named_for_its_host_by_default(self):
         with patch.dict("os.environ", self.ENV):
             names = [d.name for d in ml_models.FireworksFineTune.models()]
-        self.assertEqual(names, ["fhiv0.9"])
+        self.assertEqual(names, ["fireworks/fhiv0.9"])
 
     def test_fireworks_fine_tune_name_follows_its_setting(self):
         with patch.dict(
@@ -2049,6 +2049,45 @@ class TestFireworksFineTune(unittest.TestCase):
         with patch.dict("os.environ", {"FIREWORKS_API_KEY": "test-key"}):
             status, _ = ml_models.FireworksFineTune.config_status()
         self.assertEqual(status, "missing_credentials")
+
+
+class TestFineTuneOnOurOwnGpu(unittest.TestCase):
+    """The fine-tune on our vLLM beside Fireworks' copy, and the base model
+    the same server offers the arena."""
+
+    BASE = "muse-glimmer-30b-nvfp4"
+
+    def setUp(self):
+        env = {**TestFireworksFineTune.ENV, "FINE_TUNE_HEALTH_BACKEND_HOST": "gpu"}
+        with patch.dict("os.environ", env):
+            self.router = MLRouter()
+
+    def test_our_copy_is_internal(self):
+        [ours] = self.router.models_by_name["fhiv0.9"]
+        self.assertIn(ours, self.router.internal_models_by_cost)
+
+    def test_fireworks_copy_stays_available_as_external(self):
+        [remote] = self.router.models_by_name["fireworks/fhiv0.9"]
+        self.assertIn(remote, self.router.external_models_by_cost)
+
+    def test_our_copy_calls_the_fine_tune_server(self):
+        [ours] = self.router.models_by_name["fhiv0.9"]
+        self.assertEqual((ours.api_base, ours.model), ("http://gpu:8001/v1", "fhiv0.9"))
+
+    def test_base_model_is_offered_to_the_arena(self):
+        self.assertIn(self.BASE, self.router.chat_outside_models_by_name)
+
+    def test_base_model_joins_no_general_pool(self):
+        self.assertNotIn(self.BASE, self.router.models_by_name)
+        self.assertNotIn(self.BASE, [str(m) for m in self.router.all_models_by_cost])
+
+    def test_base_model_is_refused_to_chat_even_when_named(self):
+        self.assertEqual(self.router.chat_outside_models([self.BASE]), [])
+
+    def test_nothing_registers_without_a_host(self):
+        router = MLRouter()
+        self.assertNotIn("fhiv0.9", router.models_by_name)
+        self.assertNotIn(self.BASE, router.chat_outside_models_by_name)
 
 
 class TestNameIsInternalOrExternal(unittest.TestCase):

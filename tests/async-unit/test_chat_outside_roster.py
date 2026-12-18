@@ -93,7 +93,11 @@ class ChatOnlyModelsTest(SimpleTestCase):
             names,
             set(ml_models.DeepInfra.CHAT_MODELS)
             | set(ml_models.LunaRoute.ARENA_MODELS)
-            | set(ml_models.OpenRouterArena.ARENA_MODELS),
+            | set(ml_models.OpenRouterArena.ARENA_MODELS)
+            | set(ml_models.AnthropicArena.ARENA_MODELS)
+            # The fine-tune's base model, whose name is read from the
+            # environment ("test-key" here).
+            | {"test-key"},
         )
         general = {getattr(m, "model", None) for m in router.all_models_by_cost} | set(
             router.models_by_name
