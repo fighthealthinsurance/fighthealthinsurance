@@ -600,17 +600,19 @@ rotation fills the rest.
 A forced name can also be a model kept out of every general pool (one a
 backend lists in `chat_models()`), so a provider can be tried on the arena's
 synthetic cases without being offered any real traffic. The default is
-four, one per slot, so each is in every task (see [ml-backends.md](ml-backends.md)):
+four, one per slot, so every task compares our fine-tune with the model it was
+trained from and with two leading outside models (see
+[ml-backends.md](ml-backends.md)):
 
-- `lunaroute/deepseek-4.1-flash` (DeepSeek 4.1 Flash, needs `LUNA_ROUTE_KEY`)
-- `openrouter-arena/anthropic/claude-opus-5.5` (Claude Opus 5.5)
+- `fhiv0.9` (our own fine-tune on our own GPU, needs
+  `FINE_TUNE_HEALTH_BACKEND_HOST`)
+- `muse-glimmer-30b-nvfp4` (the model `fhiv0.9` was trained from, without the
+  fine-tuning, on the same server; arena only)
+- `anthropic-arena/claude-opus-5-5` (Claude Opus 5.5, needs `ANTHROPIC_API_KEY`)
 - `openrouter-arena/openai/gpt-6.1-sol` (GPT-6.1 Sol, OpenAI's tier below its
-  flagship, as Opus is below Fable)
-- `fhiv0.9` (our own fine-tune on Fireworks, needs `FIREWORKS_API_KEY` and
-  `FIREWORKS_FHI_MODEL`)
+  flagship, as Opus is below Fable; needs `OPENROUTER_API_KEY`)
 
-The two `openrouter-arena/` models need `OPENROUTER_API_KEY` and are
-synthetic-only, like LunaRoute's. `CHOOSER_FORCE_MODEL=""` turns forcing off.
+The last two are synthetic-only, like LunaRoute's. `CHOOSER_FORCE_MODEL=""` turns forcing off.
 
 ## Keeping the pool stocked
 
@@ -958,7 +960,7 @@ environment variables of the same name.
 | `CHOOSER_LAUNCH_BACKFILL_MIN_VOTES` | `2` | Votes every current appeal task needs before the launch backfill is due |
 | `CHOOSER_LAUNCH_BACKFILL_FORCE_TARGET` | `0` | Above 0, the launch backfill skips the votes check and tops the READY appeal pool up to this many. Read only when the command is not given `--force-target`, which wins |
 | `CHOOSER_LAUNCH_BACKFILL_CLAIM_WAIT_SECONDS` | `3600` | How long a due launch backfill waits for a generation claim another process holds |
-| `CHOOSER_FORCE_MODEL` | DeepSeek 4.1 Flash, Claude Opus 5.5, GPT-6.1 Sol, fhiv0.9 (`""` in tests) | Registered model names seated in every new arena task; with more than `CHOOSER_NUM_CANDIDATES`, the pool every slot is drawn from |
+| `CHOOSER_FORCE_MODEL` | fhiv0.9, muse-glimmer-30b-nvfp4, Claude Opus 5.5, GPT-6.1 Sol (`""` in tests) | Registered model names seated in every new arena task; with more than `CHOOSER_NUM_CANDIDATES`, the pool every slot is drawn from |
 | `CHOOSER_WARMUP_ROUNDS_PER_LEVEL` | `1` | Votes a judge casts before the complexity of the cases served to them may rise a level; `0` turns the warm-up off |
 | `CHOOSER_WARMUP_SATURATION_VOTES` | `5` | Votes after which a case yields its place, in the warm-up or in the order a judge chose, to a less-judged one |
 | `CHOOSER_SETTLE_TASKS` | `True` | Stop serving a case once its votes show a clear winner or that it is clearly undecided |
