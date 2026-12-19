@@ -13,17 +13,22 @@ link_plan_sponsors counts the stored rows it would read on a line of its
 own.
 """
 
+import contextlib
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
 from django.core.management import call_command
+from django.db import OperationalError
 from django.test import SimpleTestCase, TestCase
 
+from fighthealthinsurance import plan_documents_processing as processing
 from fighthealthinsurance.models import PolicyDocument
 from fighthealthinsurance.plan_coverage_kind import coverage_kind
 from fighthealthinsurance.plan_documents_processing import (
     afill_plan_facts,
+    alink_company,
+    aretry_company_lookups,
     label_kind,
     may_read_erisa,
     read_erisa_rights,
@@ -84,6 +89,13 @@ def booklet(elsewhere="", beside="", statement=STATEMENT, after=""):
 def read(doc):
     read_erisa_rights(doc.pk, doc.cleaned_text)
     return plan_type(doc)
+
+
+def unreadable():
+    """The row's own words on ERISA can't be read: the database is gone."""
+    return patch.object(
+        processing, "read_erisa_rights", side_effect=OperationalError("gone")
+    )
 
 
 def staff_save(doc, *changed):
@@ -158,6 +170,12 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
             "The Employee Retirement Income Security Act of 1974 (ERISA) provides "
             "that all plan participants shall be entitled to the following.",
             "ERISA provides that all participants are entitled to:",
+            # Both of the model's sentences as one.
+            "As a participant in the Plan you are entitled to certain rights and "
+            "protections under ERISA, which provides that all Plan participants "
+            "shall be entitled to:\nReceive Information About Your Plan and Benefits",
+            "ERISA provides that all plan participants shall be entitled to "
+            "receive information about their plan and benefits.",
         ):
             with self.subTest(statement):
                 self.assertTrue(states_erisa_rights(booklet(statement=statement)))
@@ -208,6 +226,47 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
         ):
             with self.subTest(statement):
                 self.assertFalse(states_erisa_rights(booklet(statement=statement)))
+
+    def test_a_condition_after_the_statement_in_its_sentence_hedges_it(self):
+        entitled = "You are entitled to certain rights and protections under ERISA"
+        for after in (
+            " if eligible.",
+            " if it applies to your plan.",
+            " unless your employer is a church.",
+            ", which may not apply to you.",
+            " when your coverage is through a private employer.",
+            # A condition on the person, not on the plan, leaves it unread
+            # too: empty is better than wrong.
+            " if you are a participant in the Plan.",
+            # In the second sentence, and so on the first too.
+            ". ERISA provides that all plan participants shall be entitled to "
+            "the following if eligible:",
+            # After a citation, whose full stops end no sentence.
+            " (29 U.S.C. 1001 et seq.), if applicable.",
+            " (29 U.S.C. 1003(b)), unless your employer is a church.",
+        ):
+            with self.subTest(after):
+                hedged = booklet(statement=entitled + after)
+                self.assertFalse(states_erisa_rights(hedged))
+
+    def test_what_the_next_sentence_says_does_not_hedge_it(self):
+        for after in (
+            "You may also have other rights under state law.",
+            "If you have questions, contact the plan administrator.",
+            "Benefits are not paid for services the plan does not cover.",
+        ):
+            with self.subTest(after):
+                self.assertTrue(states_erisa_rights(booklet(after=after)))
+
+    def test_nor_does_it_after_a_citation_or_a_bracket_left_open(self):
+        entitled = "You are entitled to certain rights and protections under ERISA"
+        for after in (
+            " (29 U.S.C. 1001 et seq.). You may also have other rights.",
+            " (see the Act. You may also have other rights under state law.",
+        ):
+            with self.subTest(after):
+                stated = booklet(statement=entitled + after)
+                self.assertTrue(states_erisa_rights(stated))
 
     def test_a_heading_two_lines_over_the_statement_does_not_hedge_it(self):
         over = "\nWhat if I need help"
@@ -478,6 +537,20 @@ class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
             with self.subTest(words):
                 self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
 
+    def test_words_in_or_after_a_citation_undo_none_of_it(self):
+        # Even where the same words with no citation are of plans in general.
+        for words in (
+            "ERISA does not apply (see 29 U.S.C. 1003(b)) to this plan.",
+            "This plan is not subject to ERISA (see 29 U.S.C. 1003(b)), as a "
+            "governmental plan.",
+            "ERISA does not apply (see 29 U.S.C. 1003(b) for exempt plans).",
+            "ERISA does not apply (see 29 U.S.C. 1003(b)) to governmental plans.",
+            "ERISA does not apply (see 29 U.S.C. 1003(b)) to your Health Savings "
+            "Account.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
     def test_a_heading_is_not_part_of_the_sentence_under_it(self):
         under_an_if = "What if I lose coverage\nThis plan is not subject to ERISA."
         self.assertFalse(states_erisa_rights(booklet(elsewhere=under_an_if)))
@@ -592,6 +665,98 @@ class WhatItReadStaysTest(TestCase):
         self.assertEqual(
             staff_save(self.doc, "plan_category"), ("employer_non_erisa", "staff")
         )
+
+
+class TheFilesOwnWordsComeBeforeOurModelTest(TestCase):
+    """Every look at a row's company (alink_company) reads its own words on
+    ERISA first, when a file is shared and in the hourly sweep. When they
+    could not be read, no model is asked in that look, so our model's plan
+    type never fills first, and the next look reads them first."""
+
+    NOT_ERISA = dict(plan_category="employer_non_erisa")
+
+    def setUp(self):
+        self.doc = shared_row(booklet())
+
+    def look(self, found, reads=True):
+        """One look at the row's company with our model answering ``found``,
+        and its statement of ERISA rights readable or not. What the look
+        returned, and the model's mock."""
+        asked = AsyncMock(return_value=found)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(processing, "afind_company", asked))
+            if not reads:
+                stack.enter_context(unreadable())
+            finished = async_to_sync(alink_company)(
+                str(self.doc.pk), self.doc.cleaned_text, self.doc.cleaned_text
+            )
+        return finished, asked
+
+    def sweep(self, found):
+        with patch.object(processing, "afind_company", AsyncMock(return_value=found)):
+            return async_to_sync(aretry_company_lookups)()
+
+    def test_one_look_reads_the_statement_before_our_models_plan_type(self):
+        finished, asked = self.look(reading(**self.NOT_ERISA))
+        self.assertTrue(finished)
+        asked.assert_awaited_once()
+        self.assertEqual(plan_type(self.doc), STATED)
+
+    def test_a_statement_that_could_not_be_read_asks_no_model(self):
+        finished, asked = self.look(reading(**self.NOT_ERISA), reads=False)
+        self.assertFalse(finished)
+        asked.assert_not_awaited()
+        # Nothing is filled, and the look is counted for the sweep.
+        self.assertEqual(plan_type(self.doc), NOT_READ)
+        self.assertIsNone(self.doc.plan_sponsor_id)
+        self.assertEqual(self.doc.company_lookup_failures, 1)
+
+    def test_the_next_look_reads_it_first_and_the_row_is_the_files_own_words(self):
+        self.look(reading(**self.NOT_ERISA), reads=False)
+        self.assertEqual(self.sweep(reading(**self.NOT_ERISA)), 1)
+        self.assertEqual(plan_type(self.doc), STATED)
+        self.assertEqual(self.doc.plan_sponsor.name, "Crumpler Cooperative")
+        self.assertEqual(self.doc.company_lookup_failures, 0)
+
+    def test_a_row_with_no_statement_still_gets_our_models_plan_type(self):
+        self.doc = shared_row(BODY)
+        self.look(reading(**self.NOT_ERISA), reads=False)
+        self.assertEqual(plan_type(self.doc), NOT_READ)
+        self.assertEqual(self.sweep(reading(**self.NOT_ERISA)), 1)
+        self.assertEqual(plan_type(self.doc), ("employer_non_erisa", "model"))
+
+    def test_a_row_already_read_goes_through_the_sweep_unchanged(self):
+        read(self.doc)
+        PolicyDocument.objects.filter(pk=self.doc.pk).update(company_lookup_failures=1)
+        self.assertEqual(self.sweep(reading(**self.NOT_ERISA)), 1)
+        self.assertEqual(plan_type(self.doc), STATED)
+
+    def test_a_newly_shared_file_and_the_sweep_read_it_in_the_same_one_place(self):
+        with patch.object(
+            processing, "read_erisa_rights", wraps=read_erisa_rights
+        ) as reads:
+            # No model answers, so the look does not finish and the sweep is due.
+            with patch.object(
+                processing, "afind_company", AsyncMock(return_value=reading(None, False))
+            ):
+                doc = read_through(received_row(), booklet())
+            reads.assert_called_once_with(str(doc.pk), doc.cleaned_text)
+            self.assertEqual((doc.plan_category, doc.plan_category_source), STATED)
+            self.assertEqual(doc.company_lookup_failures, 1)
+            reads.reset_mock()
+            self.assertEqual(self.sweep(reading()), 1)
+            reads.assert_called_once_with(doc.pk, doc.cleaned_text)
+
+    def test_a_newly_shared_file_whose_statement_could_not_be_read_waits(self):
+        asked = AsyncMock(return_value=reading(**self.NOT_ERISA))
+        with unreadable(), patch.object(processing, "afind_company", asked):
+            doc = read_through(received_row(), booklet())
+        asked.assert_not_awaited()
+        self.assertEqual(doc.processing_status, PolicyDocument.PROCESSING_READY)
+        self.assertEqual((doc.plan_category, doc.plan_category_source), NOT_READ)
+        self.assertEqual(doc.company_lookup_failures, 1)
+        self.assertEqual(self.sweep(reading(**self.NOT_ERISA)), 1)
+        self.assertEqual(plan_type(doc), STATED)
 
 
 class TheRuleItselfTest(SimpleTestCase):

@@ -15,8 +15,8 @@ Rules only, no model, and empty is better than wrong:
   ("Your Rights Under ERISA") does not: a table of contents repeats it, and
   notices name a person's "rights under ERISA" in passing. Neither does a
   mention of ERISA, or of a civil action under section 502(a), or a
-  sentence that hedges the statement ("you may be entitled", "if eligible,
-  you are").
+  sentence that hedges the statement, before it ("you may be entitled", "if
+  eligible, you are") or after it ("under ERISA if eligible").
 - An insurer's booklet for many employers carries the statement for the
   plans it applies to ("If your group's plan is subject to ERISA, ..."). A
   doubt like that beside the statement (DOUBT_BEFORE characters before it,
@@ -85,8 +85,9 @@ _IF = (
     r"|provided\s+that)\b"
 )
 _IN_SENTENCE = r"[^.?!;]"
-#: Words before the statement, in its own sentence, that make it less than
-#: one: "if eligible, you are", "you may be", "you are not entitled to".
+#: Words in the statement's own sentence, before it or after it, that make
+#: it less than one: "if eligible, you are", "you may be", "you are not
+#: entitled to", "under ERISA if eligible".
 _HEDGED = re.compile(
     _IF + r"|\b(?:may|might|could|not|never|no\s+longer)\b|n['’]t\b", re.IGNORECASE
 )
@@ -239,6 +240,9 @@ SENTENCE_CHARS = 300
 #: A sentence's end, and the same or a kept line break (_squash).
 _FULL_STOP = re.compile(r"[.!?:;]\s")
 _FULL_STOP_OR_LINE = re.compile(r"[.!?:;]\s|\n")
+#: Closed brackets, whose full stops are a citation's and end no sentence:
+#: "(29 U.S.C. 1003(b))".
+_BRACKETS = re.compile(r"\((?:[^()\n]|\([^()\n]*\))*\)")
 #: What opens words about what would be, never about this plan.
 _WOULD_BE = re.compile(
     r"\b(?:if|whether|unless|regardless|in\s+the\s+event|to\s+the\s+extent)\b",
@@ -304,11 +308,14 @@ def states_erisa_rights(text: str) -> bool:
 
 def _statements(squashed: str) -> list[tuple[int, int, bool]]:
     """Where each statement of ERISA rights is, and whether its own words
-    hedge it: its sentences as one, so a doubt before the first, or a hedge
-    in either, is on them all."""
+    hedge it, before it or after it in its sentence: its sentences as one,
+    so a doubt before the first, or a hedge in either, is on them all."""
     spans: list[tuple[int, int, bool]] = []
     for found in _RIGHTS_STATEMENT.finditer(squashed):
-        hedged = bool(_HEDGED.search(_lead(squashed, found.start(), lines=2)))
+        hedged = bool(
+            _HEDGED.search(_lead(squashed, found.start(), lines=2))
+            or _HEDGED.search(_rest(squashed, found.end(), through_brackets=True))
+        )
         if spans and found.start() - spans[-1][1] <= SAME_STATEMENT:
             spans[-1] = (spans[-1][0], found.end(), spans[-1][2] or hedged)
         else:
@@ -327,16 +334,25 @@ def _lead(squashed: str, start: int, lines: int = 1) -> str:
     return "\n".join(lead.split("\n")[-lines:])
 
 
+def _rest(squashed: str, end: int, through_brackets: bool = False) -> str:
+    """The sentence from ``end`` on: up to a full stop or a kept line
+    (_squash). ``through_brackets``: a full stop in closed brackets, a
+    citation's, does not end it."""
+    rest = plain = squashed[end : end + SENTENCE_CHARS]
+    if through_brackets:
+        plain = _BRACKETS.sub(lambda found: "_" * len(found.group()), rest)
+    stop = _FULL_STOP_OR_LINE.search(plain)
+    return rest[: stop.start()] if stop else rest
+
+
 def _says_not_under_erisa(squashed: str) -> bool:
     """Whether ``squashed`` says the plan is not under ERISA: never in words
     about what would be, about plans in general, or about a savings or
     spending account."""
     for found in _NOT_UNDER_ERISA.finditer(squashed):
         lead = _lead(squashed, found.start())
-        rest = squashed[found.end() : found.end() + SENTENCE_CHARS]
-        end = _FULL_STOP_OR_LINE.search(rest)
-        if end:
-            rest = rest[: end.start()]
+        # Never through brackets: words in or after a citation undo no denial.
+        rest = _rest(squashed, found.end())
         own = bool(found.group("own"))
         if _would_be(lead, names_plan=own):
             continue

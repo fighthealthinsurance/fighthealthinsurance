@@ -16,11 +16,12 @@ reading then skips this check.
 
 A plan's text that gives its reader the statement of ERISA rights is read
 as an employer plan under ERISA, by the file's own words
-(read_erisa_rights). The text is then read for its company
-(alink_company), and in the same model reading for its insurer, plan year
-and plan type, which fill only the ones the row has empty
-(afill_plan_facts). A lookup that does not finish is counted on the row,
-and the hourly sweep looks again (aretry_company_lookups).
+(read_erisa_rights): the first step of every look at its company
+(alink_company). The text is then read for its company, and in the same
+model reading for its insurer, plan year and plan type, which fill only
+the ones the row has empty (afill_plan_facts). A look that does not finish
+(the file's own words could not be read, or no model answered) is counted
+on the row, and the hourly sweep looks again (aretry_company_lookups).
 
 A PDF page with no text, or with text that reads as garbage
 (text_quality.is_garbled: a font with its own encoding gives dots or shifted
@@ -465,18 +466,9 @@ async def aprocess_document(document_id: str) -> str:
                 f"Could not label policy document {document_id}'s kind: "
                 f"{type(e).__name__}"
             )
-        # Before our model's reading, which fills only a plan type still
-        # empty. From the text as stored, as link_plan_sponsors reads it.
-        try:
-            await database_sync_to_async(read_erisa_rights)(document_id, cleaned)
-        except Exception as e:
-            # link_plan_sponsors reads the row later. The class only, as above.
-            logger.warning(
-                f"Could not read policy document {document_id} for a statement "
-                f"of ERISA rights: {type(e).__name__}"
-            )
-        # The company is read from the text before cleaning, which may have
-        # taken a line that looked personal.
+        # The file's own words on ERISA are read first there, from the text
+        # as stored. The company is read from the text before cleaning,
+        # which may have taken a line that looked personal.
         await alink_company(document_id, text, cleaned)
     return stored
 
@@ -938,18 +930,32 @@ def lookup_finished(reading: "PlanReading") -> bool:
 
 
 async def alink_company(document_id: str, text: str, cleaned_text: str) -> bool:
-    """Link the shared row to the company its text names as plan sponsor,
+    """Read the shared row's own words for a statement of ERISA rights
+    (read_erisa_rights), from ``cleaned_text``, the text as stored. Then
+    link the row to the company its text names as plan sponsor,
     adding the company to the list if it's new (a plan through work only:
     PolicyDocument.through_work); then settle an insurer copied from the
     appeal (asettle_carried_insurer), and fill the insurer, plan year and
     plan type our model found where the row has none (afill_plan_facts),
-    checked against ``cleaned_text``, the text as stored. The order
-    link_plan_sponsors uses: a failure settling or filling never costs the
-    row its company. True when the lookup finished. One that did not (an
-    error, or not lookup_finished) is counted on the row
-    (company_lookup_failures); the reading itself stands."""
+    checked against ``cleaned_text``. The order link_plan_sponsors uses: the
+    file's own words come before our model's plan type, so when they could
+    not be read no model is asked in this look, and the next look reads
+    them first; and a failure settling or filling never costs the row its
+    company. True when the lookup finished. One that did not (an error, or
+    not lookup_finished) is counted on the row (company_lookup_failures);
+    the reading itself stands."""
     from fighthealthinsurance.plan_sponsors import link_sponsor
 
+    try:
+        await database_sync_to_async(read_erisa_rights)(document_id, cleaned_text)
+    except Exception as e:
+        # Else our model's plan type would fill first. The class only, as below.
+        logger.warning(
+            f"Could not read policy document {document_id} for a statement "
+            f"of ERISA rights, so no model is asked: {type(e).__name__}"
+        )
+        await _acount_lookup_failure(document_id)
+        return False
     try:
         found = await afind_company(text, cleaned_text)
         # Only a plan through work has a company. A plan type our model reads
@@ -1016,8 +1022,10 @@ async def aretry_company_lookups(limit: int = MAX_LOOKUPS_PER_RUN) -> int:
     """Look again, from their cleaned text, for the companies of up to
     ``limit`` shared rows whose lookup did not finish, fewer than
     MAX_COMPANY_LOOKUPS times. Starts none after LOOKUP_RUN_SECONDS, and
-    stops at the first that does not finish: the models are likely down,
-    and the rest keep their tries. Returns how many finished."""
+    stops at the first that does not finish, whether no model answered or
+    the row's own words on ERISA could not be read (alink_company): the
+    models, or the database, are likely down, and the rest keep their
+    tries. Returns how many finished."""
     started = time.monotonic()
     ids = [pk async for pk in _lookups_due().values_list("pk", flat=True)[:limit]]
     finished = 0
