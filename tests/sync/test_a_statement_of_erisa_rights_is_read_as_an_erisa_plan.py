@@ -244,10 +244,35 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
             # After a citation, whose full stops end no sentence.
             " (29 U.S.C. 1001 et seq.), if applicable.",
             " (29 U.S.C. 1003(b)), unless your employer is a church.",
+            " [29 U.S.C. 1001], if eligible.",
         ):
             with self.subTest(after):
                 hedged = booklet(statement=entitled + after)
                 self.assertFalse(states_erisa_rights(hedged))
+
+    def test_a_condition_on_a_short_line_of_its_own_under_it_hedges_it(self):
+        for statement in (
+            "You are entitled to certain rights and\nprotections under ERISA\n"
+            "IF ELIGIBLE.",
+            "You have certain rights and protections under ERISA\nUnless your "
+            "employer is a church.",
+            "You are entitled to certain rights and\nprotections under ERISA "
+            "(29 U.S.C. 1001)\nIF ELIGIBLE.",
+        ):
+            with self.subTest(statement):
+                self.assertFalse(states_erisa_rights(booklet(statement=statement)))
+
+    def test_the_line_under_it_hedges_it_only_by_how_it_opens(self):
+        entitled = "You are entitled to certain rights and\nprotections under ERISA"
+        for under in (
+            # A heading under the statement's full stop.
+            ".\nIf You Have Questions\nContact the plan administrator.",
+            # Another sentence, with its own condition later in it.
+            "\nContact the plan administrator if you have questions.",
+        ):
+            with self.subTest(under):
+                stated = booklet(statement=entitled + under)
+                self.assertTrue(states_erisa_rights(stated))
 
     def test_what_the_next_sentence_says_does_not_hedge_it(self):
         for after in (
@@ -263,6 +288,8 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
         for after in (
             " (29 U.S.C. 1001 et seq.). You may also have other rights.",
             " (see the Act. You may also have other rights under state law.",
+            " [29 U.S.C. 1001]. You may also have other rights.",
+            " [see the Act. You may also have other rights under state law.",
         ):
             with self.subTest(after):
                 stated = booklet(statement=entitled + after)
@@ -557,6 +584,10 @@ class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
             "ERISA does not apply to governmental plans or church plans.",
             "ERISA does not apply for governmental plans.",
             "ERISA does not apply to church plans because they are exempt.",
+            # An example of what they are said of, not a reason.
+            "ERISA does not apply to accounts such as Health Savings Accounts.",
+            "ERISA does not apply to benefits such as your Health Savings "
+            "Account.",
             # A condition before the words: what would be, with its reason.
             "If your plan is a governmental plan, ERISA does not apply because "
             "governmental plans are exempt.",

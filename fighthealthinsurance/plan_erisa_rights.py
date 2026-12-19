@@ -16,7 +16,8 @@ Rules only, no model, and empty is better than wrong:
   notices name a person's "rights under ERISA" in passing. Neither does a
   mention of ERISA, or of a civil action under section 502(a), or a
   sentence that hedges the statement, before it ("you may be entitled", "if
-  eligible, you are") or after it ("under ERISA if eligible").
+  eligible, you are") or after it ("under ERISA if eligible"), in its
+  sentence or on a short line of its own over or under it.
 - An insurer's booklet for many employers carries the statement for the
   plans it applies to ("If your group's plan is subject to ERISA, ..."). A
   doubt like that beside the statement (DOUBT_BEFORE characters before it,
@@ -33,7 +34,8 @@ Rules only, no model, and empty is better than wrong:
   that is under it. Each is read from the words' own clause, and a clause
   that names the plan itself is about the plan. A reason after the words is
   not what they are said of: "ERISA does not apply because governmental
-  plans are exempt" is about this plan. A public body's name or
+  plans are exempt" is about this plan. An example after "such as" is:
+  "to accounts such as Health Savings Accounts". A public body's name or
   boilerplate alone ("a governmental entity") says nothing either way.
 
 English only: the doubts are read in English, so a statement in another
@@ -243,8 +245,8 @@ SENTENCE_CHARS = 300
 _FULL_STOP = re.compile(r"[.!?:;]\s")
 _FULL_STOP_OR_LINE = re.compile(r"[.!?:;]\s|\n")
 #: Closed brackets, whose full stops are a citation's and end no sentence:
-#: "(29 U.S.C. 1003(b))".
-_BRACKETS = re.compile(r"\((?:[^()\n]|\([^()\n]*\))*\)")
+#: "(29 U.S.C. 1003(b))", "[29 U.S.C. 1001]".
+_BRACKETS = re.compile(r"\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\[\]\n]*\]")
 #: What opens words about what would be, never about this plan.
 _WOULD_BE = re.compile(
     r"\b(?:if|whether|unless|regardless|in\s+the\s+event|to\s+the\s+extent)\b",
@@ -268,9 +270,10 @@ _ACCOUNT = re.compile(
 _PLANS = re.compile(r"\b(?:plans|groups|employers|programs)\b", re.IGNORECASE)
 #: What opens a reason, a condition or an aside after words that deny ERISA:
 #: "because governmental plans are exempt" is not what they are said of.
+#: "Such as" opens an example of what they are said of, not a reason.
 _REASON = re.compile(
-    r"\b(?:because|since|as|given|due|so|while|whereas|although|though|when"
-    r"|where|if|unless)\b|[(\[]|\s[-\u2013\u2014]\s",
+    r"\b(?:because|since|(?<!\bsuch\s)as|given|due|so|while|whereas|although"
+    r"|though|when|where|if|unless)\b|[(\[]|\s[-\u2013\u2014]\s",
     re.IGNORECASE,
 )
 _OURS = re.compile(
@@ -323,7 +326,7 @@ def _statements(squashed: str) -> list[tuple[int, int, bool]]:
     for found in _RIGHTS_STATEMENT.finditer(squashed):
         hedged = bool(
             _HEDGED.search(_lead(squashed, found.start(), lines=2))
-            or _HEDGED.search(_rest(squashed, found.end(), through_brackets=True))
+            or _hedged_after(squashed, found.end())
         )
         if spans and found.start() - spans[-1][1] <= SAME_STATEMENT:
             spans[-1] = (spans[-1][0], found.end(), spans[-1][2] or hedged)
@@ -352,6 +355,20 @@ def _rest(squashed: str, end: int, through_brackets: bool = False) -> str:
         plain = _BRACKETS.sub(lambda found: "_" * len(found.group()), rest)
     stop = _FULL_STOP_OR_LINE.search(plain)
     return rest[: stop.start()] if stop else rest
+
+
+def _hedged_after(squashed: str, end: int) -> bool:
+    """Whether the statement's sentence hedges it from ``end`` on, a
+    citation in brackets read through, or the kept line (_squash) under it
+    opens with a hedge: a condition may sit on a short line of its own
+    below the statement, as above it (_lead)."""
+    rest = _rest(squashed, end, through_brackets=True)
+    if _HEDGED.search(rest):
+        return True
+    below = end + len(rest)
+    return squashed[below : below + 1] == "\n" and bool(
+        _HEDGED.match(squashed, below + 1)
+    )
 
 
 def _says_not_under_erisa(squashed: str) -> bool:
