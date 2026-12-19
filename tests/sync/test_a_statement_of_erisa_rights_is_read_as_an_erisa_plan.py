@@ -258,6 +258,10 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
             "employer is a church.",
             "You are entitled to certain rights and\nprotections under ERISA "
             "(29 U.S.C. 1001)\nIF ELIGIBLE.",
+            "You are entitled to certain rights and\nprotections under ERISA "
+            "(29 U.S.C. 1001 et seq.)\nIF ELIGIBLE.",
+            "You are entitled to certain rights and\nprotections under ERISA\u00b9\n"
+            "IF ELIGIBLE.",
         ):
             with self.subTest(statement):
                 self.assertFalse(states_erisa_rights(booklet(statement=statement)))
@@ -269,6 +273,13 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
             ".\nIf You Have Questions\nContact the plan administrator.",
             # Another sentence, with its own condition later in it.
             "\nContact the plan administrator if you have questions.",
+            # The same heading under a footnote mark on the full stop.
+            ".\u00b9\nIf You Have Questions\nContact the plan administrator.",
+            ".1\nIf You Have Questions\nContact the plan administrator.",
+            '."\nIf You Have Questions\nContact the plan administrator.',
+            # A long line is a new sentence, not a condition on its own line.
+            "\nIf you have questions about your plan, contact the plan "
+            "administrator at the address shown in this booklet.",
         ):
             with self.subTest(under):
                 stated = booklet(statement=entitled + under)

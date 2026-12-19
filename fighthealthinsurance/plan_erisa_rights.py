@@ -244,6 +244,10 @@ SENTENCE_CHARS = 300
 #: A sentence's end, and the same or a kept line break (_squash).
 _FULL_STOP = re.compile(r"[.!?:;]\s")
 _FULL_STOP_OR_LINE = re.compile(r"[.!?:;]\s|\n")
+#: A sentence ended at the end of its line, under a footnote mark: "ERISA.\u00b9".
+_ENDED = re.compile(
+    r"[.!?:;][\d\u00b9\u00b2\u00b3\u2070-\u2079*\u2020\u2021\u00a7\"')\]\u201d\u2019]*$"
+)
 #: Closed brackets, whose full stops are a citation's and end no sentence:
 #: "(29 U.S.C. 1003(b))", "[29 U.S.C. 1001]".
 _BRACKETS = re.compile(r"\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\[\]\n]*\]")
@@ -360,15 +364,18 @@ def _rest(squashed: str, end: int, through_brackets: bool = False) -> str:
 def _hedged_after(squashed: str, end: int) -> bool:
     """Whether the statement's sentence hedges it from ``end`` on, a
     citation in brackets read through, or the kept line (_squash) under it
-    opens with a hedge: a condition may sit on a short line of its own
-    below the statement, as above it (_lead)."""
+    is short and opens with a hedge: a condition may sit on a short line of
+    its own below the statement, as above it (_lead). Not once the sentence
+    has ended, even under a footnote mark."""
     rest = _rest(squashed, end, through_brackets=True)
     if _HEDGED.search(rest):
         return True
     below = end + len(rest)
-    return squashed[below : below + 1] == "\n" and bool(
-        _HEDGED.match(squashed, below + 1)
-    )
+    # A citation's own full stop, in its brackets, ends no sentence.
+    if squashed[below : below + 1] != "\n" or _ENDED.search(_BRACKETS.sub("", rest)):
+        return False
+    line = squashed[below + 1 :].split("\n", 1)[0]
+    return len(line) < SHORT_LINE and bool(_HEDGED.match(line))
 
 
 def _says_not_under_erisa(squashed: str) -> bool:
