@@ -9,6 +9,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.models import Count, DateTimeField, IntegerField
 from django.db.models.expressions import RawSQL
+from django.forms.formsets import DELETION_FIELD_NAME
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -73,6 +74,7 @@ from fighthealthinsurance.models import (
     PlanDocuments,
     PlanSource,
     PlanSponsor,
+    PlanSponsorOtherName,
     PlanSourceRelation,
     PlanType,
     PlanTypesRelation,
@@ -2365,35 +2367,111 @@ class PlanSponsorForm(forms.ModelForm):
                     f"{same.first()} is already on the list with no EIN. "
                     "Use that one, or give this one its EIN.",
                 )
+        # A new name that another company goes by would make a second
+        # company of it (PlanSponsorOtherName).
+        if normalized and normalized != normalize_name(self.initial.get("name") or ""):
+            held = (
+                PlanSponsorOtherName.objects.filter(normalized_name=normalized)
+                .exclude(sponsor_id=self.instance.pk or 0)
+                .select_related("sponsor")
+                .first()
+            )
+            if held is not None:
+                self.add_error(
+                    "name",
+                    f"{held.sponsor} already goes by that name. Use that one, "
+                    "or remove the name there first.",
+                )
         return cleaned
+
+
+class PlanSponsorOtherNameFormSet(forms.BaseInlineFormSet):
+    """A company's other names as one request leaves them: one typed twice
+    is refused here rather than at the database."""
+
+    def clean(self):
+        from fighthealthinsurance.plan_sponsors import normalize_name
+
+        super().clean()
+        seen: set[str] = set()
+        for form in self.forms:
+            cleaned = getattr(form, "cleaned_data", {})
+            if cleaned.get(DELETION_FIELD_NAME):
+                continue
+            normalized = normalize_name(cleaned.get("name") or "")
+            if normalized and normalized in seen:
+                form.add_error("name", "That name is here twice.")
+            seen.add(normalized)
+
+
+class PlanSponsorOtherNameInline(admin.TabularInline):
+    """Other names a company goes by, so a file that uses one finds it."""
+
+    model = PlanSponsorOtherName
+    formset = PlanSponsorOtherNameFormSet
+    fields = ("name",)
+    extra = 1
+    verbose_name = "other name"
+    verbose_name_plural = "other names (also known as)"
 
 
 @admin.register(PlanSponsor)
 class PlanSponsorAdmin(admin.ModelAdmin):
     """The running list of companies behind shared plan documents. Staff fix
-    a name or EIN here, or add a company to link a document to by hand."""
+    a name or EIN here, add a company to link a document to by hand, or
+    give a company the other names its documents use."""
 
     form = PlanSponsorForm
-    list_display = ("name", "ein", "documents", "created_at")
-    search_fields = ("name", "normalized_name", "ein")
+    inlines = (PlanSponsorOtherNameInline,)
+    # Named here: the model's own ordering is dropped once documents are counted.
+    ordering = ("name",)
+    list_display = ("name", "also_known_as", "ein", "documents", "created_at")
+    search_fields = (
+        "name",
+        "normalized_name",
+        "ein",
+        "other_names__name",
+        "other_names__normalized_name",
+    )
     readonly_fields = ("normalized_name", "first_document", "created_at")
 
     def get_queryset(self, request):
         return (
             super()
             .get_queryset(request)
-            .annotate(document_count=Count("policy_documents"))
+            # Each document once, however many other names a search joins.
+            .annotate(document_count=Count("policy_documents", distinct=True))
+            .prefetch_related("other_names")
         )
 
     @admin.display(description="Documents", ordering="document_count")
     def documents(self, obj: PlanSponsor) -> int:
         return getattr(obj, "document_count", 0)
 
+    @admin.display(description="Other names")
+    def also_known_as(self, obj: PlanSponsor) -> str:
+        return ", ".join(other.name for other in obj.other_names.all())
+
     def save_model(self, request, obj, form, change):
         from fighthealthinsurance.plan_sponsors import normalize_name
 
         obj.normalized_name = normalize_name(obj.name)
         super().save_model(request, obj, form, change)
+
+    def save_related(self, request, form, formsets, change):
+        from fighthealthinsurance.plan_sponsors import keep_old_name
+
+        # After the other names typed in this request are saved.
+        super().save_related(request, form, formsets, change)
+        if change and "name" in form.changed_data:
+            kept = keep_old_name(form.instance, form.initial.get("name") or "")
+            if kept is not None:
+                self.message_user(
+                    request,
+                    f'"{kept.name}" is kept as another name for this company, '
+                    "so a file that still uses it finds it. Remove it under "
+                    "other names if it was wrong.",
+                )
 
 
 class CompanyCheckFilter(admin.SimpleListFilter):
