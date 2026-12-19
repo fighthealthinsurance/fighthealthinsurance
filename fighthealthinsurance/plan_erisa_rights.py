@@ -243,7 +243,10 @@ _NOT_UNDER_ERISA = re.compile(
 SENTENCE_CHARS = 300
 #: A sentence's end, and the same or a kept line break (_squash).
 _FULL_STOP = re.compile(r"[.!?:;]\s")
-_FULL_STOP_OR_LINE = re.compile(r"[.!?:;]\s|\n")
+#: A footnote mark or a closing quote after the full stop: "ERISA.\u00b9", "ERISA.1 If".
+#: Not a decimal ("1.5 If").
+_MARKED = r"(?:[\u00b9\u00b2\u00b3\u2070-\u2079*\u2020\u2021\"'\u201d\u2019]+|(?<!\d.)\d{1,2}(?=\s+[A-Z]))?"
+_FULL_STOP_OR_LINE = re.compile(r"[.!?:;]" + _MARKED + r"\s|\n")
 #: A sentence ended at the end of its line, under a footnote mark: "ERISA.\u00b9".
 _ENDED = re.compile(
     r"[.!?:;][\d\u00b9\u00b2\u00b3\u2070-\u2079*\u2020\u2021\u00a7\"')\]\u201d\u2019]*$"

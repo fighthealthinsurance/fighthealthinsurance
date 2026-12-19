@@ -262,6 +262,9 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
             "(29 U.S.C. 1001 et seq.)\nIF ELIGIBLE.",
             "You are entitled to certain rights and\nprotections under ERISA\u00b9\n"
             "IF ELIGIBLE.",
+            # A decimal is no full stop under a footnote mark.
+            "You are entitled to certain rights and protections under ERISA "
+            "1.5 If eligible.",
         ):
             with self.subTest(statement):
                 self.assertFalse(states_erisa_rights(booklet(statement=statement)))
@@ -277,6 +280,11 @@ class TheStatementInItsOwnWordsTest(SimpleTestCase):
             ".\u00b9\nIf You Have Questions\nContact the plan administrator.",
             ".1\nIf You Have Questions\nContact the plan administrator.",
             '."\nIf You Have Questions\nContact the plan administrator.',
+            # The same on one long line, where no line break is kept.
+            " as described in this summary plan description.\u00b9\n"
+            "If You Have Questions\nContact the plan administrator.",
+            " as described in this summary plan description.1\n"
+            "If You Have Questions\nContact the plan administrator.",
             # A long line is a new sentence, not a condition on its own line.
             "\nIf you have questions about your plan, contact the plan "
             "administrator at the address shown in this booklet.",
