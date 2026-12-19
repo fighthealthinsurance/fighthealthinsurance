@@ -28,6 +28,8 @@ _AMBIENT_BACKEND_ENV_VARS = (
     "AZURE_OPENAI_ENDPOINT",
     "AZURE_OPENAI_MODELS",
     "DEEPINFRA_API",
+    # Not a key, but an allow-list that omits a model keeps it out of routing.
+    "ENABLED_REMOTE_MODELS",
     "FINE_TUNE_HEALTH_BACKEND_BASE_MODEL",
     "FINE_TUNE_HEALTH_BACKEND_HOST",
     "FINE_TUNE_HEALTH_BACKEND_MODEL",
