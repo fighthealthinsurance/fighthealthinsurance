@@ -653,7 +653,9 @@ def _name_its_line_shortens(
 #: Words that give a company as the plan's insurer, in its own sentence.
 _INSURER_ROLE = re.compile(
     r"\binsurers?\b|\binsurance\s+(?:company|carrier)\b|\bcarrier\b|\bunderwrit"
-    r"|\b(?:insured|issued|offered|provided|administered|paid|processed)\s+by\b"
+    # "Self-insured by" gives the employer that funds the plan, no insurer.
+    r"|(?<!self-)(?<!self\s)\b(?:insured|issued|offered|provided|administered"
+    r"|paid|processed)\s+by\b"
     r"|\bclaims\s+administrator\b|\bcoverage\s+period\b",
     re.IGNORECASE,
 )

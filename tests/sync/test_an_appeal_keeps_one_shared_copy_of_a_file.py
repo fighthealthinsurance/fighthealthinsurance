@@ -369,6 +369,17 @@ class EachFileIsCountedOnceTest(TestCase):
             (counts["read"], counts["unreadable"], counts["unreadable"]),
         )
 
+    def test_a_file_read_as_not_a_plan_after_an_unreadable_copy_is_not_unreadable(
+        self,
+    ):
+        stored("g" * 64, status=UNREADABLE, text="")
+        stored("g" * 64, status=PolicyDocument.PROCESSING_NOT_A_PLAN)
+        counts = window_counts(self.today, self.today)
+        self.assertEqual(
+            (shared.unreadable_file_count(), counts["unreadable"], counts["not_a_plan"]),
+            (1, 1, 1),
+        )
+
     def test_a_repeat_of_an_older_file_is_not_a_new_file_this_week(self):
         old = stored("e" * 64)
         PolicyDocument.objects.filter(pk=old.pk).update(

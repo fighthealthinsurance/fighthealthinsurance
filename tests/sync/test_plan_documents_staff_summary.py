@@ -37,6 +37,8 @@ SUNDAY = MONDAY - datetime.timedelta(days=1)
 TUESDAY = MONDAY + datetime.timedelta(days=1)
 WEDNESDAY = MONDAY + datetime.timedelta(days=2)
 THURSDAY = MONDAY + datetime.timedelta(days=3)
+# The week's summary counts the 7 days up to the Sunday before its Monday.
+NEXT_MONDAY = MONDAY + datetime.timedelta(days=7)
 COPIES_WAITING = "fighthealthinsurance.shared_copy_retries.copies_waiting"
 
 
@@ -123,13 +125,13 @@ def section(body: str, heading: str) -> list[str]:
 
 class TheCountsTest(TestCase):
     def test_each_kind_of_file_is_counted(self):
-        yesterday = WEDNESDAY - datetime.timedelta(days=1)
+        yesterday = NEXT_MONDAY - datetime.timedelta(days=1)
         received(yesterday, company="Crumpler Cooperative")
         received(yesterday)  # read, naming no company
         received(yesterday, PolicyDocument.PROCESSING_UNREADABLE, text="")
         stuck(yesterday)
         counted(yesterday, Day.DROPPED_REFUSED, 2)
-        counts = summary.summary_counts(WEDNESDAY)["week"]
+        counts = summary.summary_counts(NEXT_MONDAY)["week"]
         self.assertEqual(
             counts,
             {
@@ -145,43 +147,43 @@ class TheCountsTest(TestCase):
         )
 
     def test_a_company_only_the_person_typed_is_its_own_count(self):
-        yesterday = WEDNESDAY - datetime.timedelta(days=1)
+        yesterday = NEXT_MONDAY - datetime.timedelta(days=1)
         doc = received(yesterday, company="Crumpler Cooperative")
         PolicyDocument.objects.filter(pk=doc.pk).update(plan_sponsor_source="person")
-        counts = summary.summary_counts(WEDNESDAY)["week"]
+        counts = summary.summary_counts(NEXT_MONDAY)["week"]
         self.assertEqual((counts["no_company"], counts["company_typed"]), (0, 1))
 
     def test_the_week_is_the_7_days_up_to_yesterday(self):
-        received(WEDNESDAY - datetime.timedelta(days=1))
-        received(WEDNESDAY - datetime.timedelta(days=5))
-        received(WEDNESDAY - datetime.timedelta(days=7))
-        received(WEDNESDAY - datetime.timedelta(days=8))  # before the week
-        received(WEDNESDAY)  # today: next week's
-        counted(WEDNESDAY - datetime.timedelta(days=3), Day.DROPPED_OVER_BUDGET, 4)
-        counted(WEDNESDAY - datetime.timedelta(days=9), Day.DROPPED_OVER_BUDGET, 9)
-        counts = summary.summary_counts(WEDNESDAY)["week"]
+        received(NEXT_MONDAY - datetime.timedelta(days=1))
+        received(NEXT_MONDAY - datetime.timedelta(days=5))
+        received(NEXT_MONDAY - datetime.timedelta(days=7))
+        received(NEXT_MONDAY - datetime.timedelta(days=8))  # before the week
+        received(NEXT_MONDAY)  # today: next week's
+        counted(NEXT_MONDAY - datetime.timedelta(days=3), Day.DROPPED_OVER_BUDGET, 4)
+        counted(NEXT_MONDAY - datetime.timedelta(days=9), Day.DROPPED_OVER_BUDGET, 9)
+        counts = summary.summary_counts(NEXT_MONDAY)["week"]
         self.assertEqual((counts["received"], counts["dropped_over_budget"]), (3, 4))
 
     def test_copies_left_out_are_counted_by_why(self):
-        yesterday = WEDNESDAY - datetime.timedelta(days=1)
+        yesterday = NEXT_MONDAY - datetime.timedelta(days=1)
         for count, name in enumerate(Day.DROPPED, start=1):
             counted(yesterday, name, count)
-        counts = summary.summary_counts(WEDNESDAY)["week"]
+        counts = summary.summary_counts(NEXT_MONDAY)["week"]
         self.assertEqual([counts[name] for name in Day.DROPPED], [1, 2, 3, 4])
 
     def test_removed_files_and_spam_are_left_out(self):
-        yesterday = WEDNESDAY - datetime.timedelta(days=1)
+        yesterday = NEXT_MONDAY - datetime.timedelta(days=1)
         received(yesterday, PolicyDocument.PROCESSING_REMOVED, text="")
         received(yesterday, PolicyDocument.PROCESSING_SPAM)
-        self.assertEqual(summary.summary_counts(WEDNESDAY)["week"]["received"], 0)
+        self.assertEqual(summary.summary_counts(NEXT_MONDAY)["week"]["received"], 0)
 
     def test_links_and_other_uploads_are_not_files_shared(self):
-        yesterday = WEDNESDAY - datetime.timedelta(days=1)
+        yesterday = NEXT_MONDAY - datetime.timedelta(days=1)
         received(yesterday, source=PolicyDocument.SOURCE_EXPLAIN_POLICY)
-        self.assertEqual(summary.summary_counts(WEDNESDAY)["week"]["received"], 0)
+        self.assertEqual(summary.summary_counts(NEXT_MONDAY)["week"]["received"], 0)
 
     def test_each_reason_a_file_was_not_readable_is_counted(self):
-        yesterday = WEDNESDAY - datetime.timedelta(days=1)
+        yesterday = NEXT_MONDAY - datetime.timedelta(days=1)
         for reason in (
             PolicyDocument.UNREADABLE_GARBLED,
             PolicyDocument.UNREADABLE_GARBLED,
@@ -194,7 +196,7 @@ class TheCountsTest(TestCase):
                 text="",
                 unreadable_reason=reason,
             )
-        counts = summary.summary_counts(WEDNESDAY)["week"]
+        counts = summary.summary_counts(NEXT_MONDAY)["week"]
         self.assertEqual(counts["unreadable"], 4)
         self.assertEqual(counts["unreadable_garbled_text"], 2)
         self.assertEqual(counts["unreadable_cannot_open"], 1)
@@ -202,10 +204,10 @@ class TheCountsTest(TestCase):
         self.assertEqual(counts["unreadable_ocr_unavailable"], 0)
 
     def test_personal_papers_and_not_a_plan_are_their_own_counts(self):
-        yesterday = WEDNESDAY - datetime.timedelta(days=1)
+        yesterday = NEXT_MONDAY - datetime.timedelta(days=1)
         received(yesterday, PolicyDocument.PROCESSING_PERSONAL, text="")
         received(yesterday, PolicyDocument.PROCESSING_NOT_A_PLAN)
-        counts = summary.summary_counts(WEDNESDAY)["week"]
+        counts = summary.summary_counts(NEXT_MONDAY)["week"]
         self.assertEqual(
             (counts["received"], counts["personal"], counts["not_a_plan"]),
             (2, 1, 1),
@@ -214,37 +216,37 @@ class TheCountsTest(TestCase):
 
     def test_a_file_waiting_to_be_read_again_is_not_a_stuck_reading(self):
         received(
-            WEDNESDAY - datetime.timedelta(days=1),
+            NEXT_MONDAY - datetime.timedelta(days=1),
             PolicyDocument.PROCESSING_RECEIVED,
             text="",
             read_attempts=2,
             unreadable_reason=PolicyDocument.UNREADABLE_DID_NOT_FINISH,
         )
-        counts = summary.summary_counts(WEDNESDAY)
+        counts = summary.summary_counts(NEXT_MONDAY)
         now = counts["now"]
         self.assertEqual((now[summary.STUCK], now[summary.READ_AGAIN]), (0, 1))
         # Still waiting, so not counted as not readable, whatever its reason.
         self.assertEqual(counts["week"]["unreadable"], 0)
 
     def test_a_failed_reading_waits_to_be_read_again_whenever_the_file_came(self):
-        for day in (WEDNESDAY - datetime.timedelta(days=40), WEDNESDAY):
+        for day in (NEXT_MONDAY - datetime.timedelta(days=40), NEXT_MONDAY):
             received(day, PolicyDocument.PROCESSING_RECEIVED, text="", read_attempts=1)
-        counts = summary.summary_counts(WEDNESDAY)
+        counts = summary.summary_counts(NEXT_MONDAY)
         self.assertEqual(counts["now"][summary.READ_AGAIN], 2)
 
     def test_a_stuck_reading_is_counted_however_long_ago_the_file_came(self):
-        stuck(WEDNESDAY - datetime.timedelta(days=40))
-        stuck(WEDNESDAY - datetime.timedelta(days=1))
-        stuck(WEDNESDAY)  # today's: its reading may still be under way
-        counts = summary.summary_counts(WEDNESDAY)
+        stuck(NEXT_MONDAY - datetime.timedelta(days=40))
+        stuck(NEXT_MONDAY - datetime.timedelta(days=1))
+        stuck(NEXT_MONDAY)  # today's: its reading may still be under way
+        counts = summary.summary_counts(NEXT_MONDAY)
         self.assertEqual(counts["now"][summary.STUCK], 2)
 
     def test_the_last_file_check_is_the_one_counted(self):
-        older = WEDNESDAY - datetime.timedelta(days=2)
-        latest = WEDNESDAY - datetime.timedelta(days=1)
+        older = NEXT_MONDAY - datetime.timedelta(days=2)
+        latest = NEXT_MONDAY - datetime.timedelta(days=1)
         counted(older, Day.FILE_CHECK_MISSING, 9)
         checked(latest, **{Day.FILE_CHECK_MISSING: 1, Day.FILE_CHECK_APPEAL_WHOLE: 18})
-        check = summary.summary_counts(WEDNESDAY)["now"]["file_check"]
+        check = summary.summary_counts(NEXT_MONDAY)["now"]["file_check"]
         self.assertEqual(check["day"], latest)
         self.assertEqual(check["counts"][Day.FILE_CHECK_WHOLE], 40)
         self.assertEqual(check["counts"][Day.FILE_CHECK_MISSING], 1)
@@ -810,9 +812,17 @@ class WhichDaySendsTheWeekTest(TestCase):
         checked(MONDAY)
         message = look(TUESDAY)
         self.assertIn("this week", message.subject)
-        self.assertIn(f"the 7 days up to {MONDAY}", message.body)
+        self.assertIn(f"the 7 days up to {SUNDAY}", message.body)
         checked(TUESDAY)
         self.assertIsNone(look(WEDNESDAY))
+
+    def test_a_late_week_still_counts_the_monday_before(self):
+        # Monday's look did not finish, so Tuesday's sends the week. The
+        # Monday before is in that week: the last summary ended on its eve.
+        received(MONDAY - datetime.timedelta(days=7))
+        looked(SUNDAY)
+        checked(MONDAY)
+        self.assertNotIn("No files arrived", look(TUESDAY).body)
 
     def test_with_no_finished_look_on_record_the_week_is_sent(self):
         # A day claimed by the daily summary this replaces is no finished look.

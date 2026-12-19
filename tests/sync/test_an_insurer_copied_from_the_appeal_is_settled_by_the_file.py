@@ -44,6 +44,7 @@ from fighthealthinsurance.plan_documents_processing import (
     settled_insurer,
 )
 from fighthealthinsurance.plan_sponsor_reader import PlanFacts, PlanReading, aread_plan
+from fighthealthinsurance.plan_sponsors import Sponsor
 from fighthealthinsurance.shared_plan_documents import details_from_denial
 
 PAGE_ONE = (
@@ -213,6 +214,19 @@ class WhatTheFileDecidesTest(TestCase):
             self.settle("Crumpler Health Mutual", read="Crumpler Health", text=text),
             ("Crumpler Health", "model", REPLACED),
         )
+
+    def test_the_employer_that_self_insures_the_plan_waits(self):
+        text = "Benefit summary\nThe Plan is self-insured by Mahoney Clinic.\n" + (
+            "What the plan pays. " * 20
+        )
+        self.assertIsNone(self.settle("Mahoney Clinic", text=text))
+
+    def test_the_plans_sponsor_waits_even_where_the_text_says_it_pays(self):
+        text = "Benefit summary\nBenefits are paid by Mahoney Clinic.\n" + (
+            "What the plan pays. " * 20
+        )
+        sponsored = PlanReading(Sponsor("Mahoney Clinic", "12-3456789"), True)
+        self.assertIsNone(settled_insurer("Mahoney Clinic", sponsored, text))
 
     def test_one_the_text_names_waits_when_no_model_answered(self):
         self.assertIsNone(self.settle("Medicare", answered=False))

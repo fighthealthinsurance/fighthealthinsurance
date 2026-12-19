@@ -783,7 +783,8 @@ def settled_insurer(
     different companies (``other_company``). With none read, the carried
     one is kept when the text gives it as the insurer
     (plan_sponsor_reader.names_as_insurer) and dropped when it never names
-    it. One the text only mentions waits, as does any when no model
+    it. The plan's sponsor waits, as the reading never takes it for the
+    insurer. One the text only mentions waits, as does any when no model
     answered: a mention alone is not the plan's insurer."""
     from fighthealthinsurance.plan_sponsor_reader import names_as_insurer
 
@@ -796,6 +797,11 @@ def settled_insurer(
         return read, SOURCE_MODEL, REPLACED
     if not named:
         return "", "", DROPPED
+    sponsor = reading.sponsor
+    if sponsor is not None and normalize_name(sponsor.name) == normalize_name(carried):
+        # The plan's employer, which the reading refuses as its insurer
+        # (a self-funded plan's employer is not its insurer): staff decide.
+        return None
     if reading.answered and names_as_insurer(cleaned_text, carried):
         return carried, PolicyDocument.INSURER_APPEAL_CHECKED, KEPT
     return None
