@@ -31,7 +31,9 @@ Rules only, no model, and empty is better than wrong:
   ERISA"), of plans in general ("plans that are not subject to ERISA"), or
   of a savings or spending account, which is often outside ERISA in a plan
   that is under it. Each is read from the words' own clause, and a clause
-  that names the plan itself is about the plan. A public body's name or
+  that names the plan itself is about the plan. A reason after the words is
+  not what they are said of: "ERISA does not apply because governmental
+  plans are exempt" is about this plan. A public body's name or
   boilerplate alone ("a governmental entity") says nothing either way.
 
 English only: the doubts are read in English, so a statement in another
@@ -264,6 +266,13 @@ _ACCOUNT = re.compile(
 )
 #: Plans in general, unless a word makes them this file's own.
 _PLANS = re.compile(r"\b(?:plans|groups|employers|programs)\b", re.IGNORECASE)
+#: What opens a reason, a condition or an aside after words that deny ERISA:
+#: "because governmental plans are exempt" is not what they are said of.
+_REASON = re.compile(
+    r"\b(?:because|since|as|given|due|so|while|whereas|although|though|when"
+    r"|where|if|unless)\b|[(\[]|\s[-\u2013\u2014]\s",
+    re.IGNORECASE,
+)
 _OURS = re.compile(
     r"\b(?:the|this|these|those|our|your|its|their|both)\b|['’]s\b", re.IGNORECASE
 )
@@ -389,17 +398,21 @@ def _of_something_else(lead: str, rest: str) -> bool:
     or spending account, or of plans in general, and not of this file's
     plan: by what comes before the words in their clause ("the HSA is",
     "governmental plans are"), or with nothing there, by what comes after
-    ("does not apply to your HSA"). A clause that names the plan itself
-    ("this plan is offered with an HSA and is") is about the plan."""
+    ("does not apply to your HSA"), up to a reason for it: "because
+    governmental plans are exempt" says why of this plan. A clause that
+    names the plan itself ("this plan is offered with an HSA and is") is
+    about the plan."""
     before = lead.rpartition(",")[2]
-    for clause in (before, rest.partition(",")[0]):
+    for first, clause in ((True, before), (False, rest.partition(",")[0])):
         if _OWN_PLAN.search(clause):
             return False
+        if not first:
+            clause = _REASON.split(clause, maxsplit=1)[0]
         if _ACCOUNT.search(clause):
             return True
         plans = _PLANS.search(clause)
         if plans:
             # Before the words, or between them and the plans they speak of.
-            said = clause if clause is before else before + " " + clause[: plans.end()]
+            said = clause if first else before + " " + clause[: plans.end()]
             return not _OURS.search(said)
     return False

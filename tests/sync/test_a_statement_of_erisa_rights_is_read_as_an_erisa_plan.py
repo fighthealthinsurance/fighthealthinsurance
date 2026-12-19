@@ -537,6 +537,33 @@ class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
             with self.subTest(words):
                 self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
 
+    def test_a_reason_after_the_words_is_not_what_they_are_said_of(self):
+        for words in (
+            "ERISA does not apply because governmental plans are exempt.",
+            "ERISA does not apply (governmental plans are exempt).",
+            "ERISA does not apply since church plans are exempt from it.",
+            "It is not subject to ERISA as governmental plans are exempt.",
+            "ERISA does not apply because it is paired with a Health Savings "
+            "Account.",
+            "ERISA does not apply - governmental plans are exempt.",
+            # The plan itself, named after plans in general.
+            "ERISA does not apply to governmental plans such as this plan.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_what_the_words_are_said_of_is_still_read_after_them(self):
+        for words in (
+            "ERISA does not apply to governmental plans or church plans.",
+            "ERISA does not apply for governmental plans.",
+            "ERISA does not apply to church plans because they are exempt.",
+            # A condition before the words: what would be, with its reason.
+            "If your plan is a governmental plan, ERISA does not apply because "
+            "governmental plans are exempt.",
+        ):
+            with self.subTest(words):
+                self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
+
     def test_words_in_or_after_a_citation_undo_none_of_it(self):
         # Even where the same words with no citation are of plans in general.
         for words in (
