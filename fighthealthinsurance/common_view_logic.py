@@ -1404,6 +1404,7 @@ class FollowUpHelper:
         name_for_quote: Optional[str] = None,
         use_quote: bool = False,
         followup_documents=None,
+        letter_sent: Optional[str] = None,
     ):
         if followup_documents is None:
             followup_documents = []
@@ -1431,6 +1432,7 @@ class FollowUpHelper:
             user_comments=user_comments,
             appeal_result=appeal_result,
             appeal_outcome=outcome,
+            letter_sent=letter_sent or None,
         )
         # If they asked for additional follow up, schedule from today
         # so they get a fresh round of check-ins rather than re-using

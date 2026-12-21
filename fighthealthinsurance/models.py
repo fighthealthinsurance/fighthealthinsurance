@@ -468,6 +468,15 @@ class AppealOutcome(models.TextChoices):
         return _FOLLOWUP_ANSWER_OUTCOMES.get(answer.strip(), cls.OTHER)
 
     @classmethod
+    def followup_answer_for(cls, outcome: typing.Optional[str]) -> str:
+        """The follow-up form's answer for an outcome named in a link
+        (``?result=won``), or "" when it names none the form offers."""
+        for answer, value in _FOLLOWUP_ANSWER_OUTCOMES.items():
+            if value == outcome:
+                return answer
+        return ""
+
+    @classmethod
     def success_for(cls, outcome: typing.Optional[str]) -> typing.Optional[bool]:
         """``Appeal.success`` for an outcome: True for a win in whole or in
         part, False for a loss, None while the insurer has not decided."""
@@ -518,6 +527,22 @@ _OUTCOME_RANK: dict[str, int] = {
     AppealOutcome.UNDISCLOSED: 1,
     AppealOutcome.OTHER: 1,
 }
+
+
+class LetterSent(models.TextChoices):
+    """Which letter a reported outcome is the insurer's answer to. Without it
+    a win is credited to the letter we recorded as picked, which the person
+    may never have sent."""
+
+    AS_WRITTEN = "as_written", "The letter from this site, as written"
+    EDITED = "edited", "The letter from this site, with my changes"
+    DIFFERENT = "different", "A different letter"
+    NONE = "none", "I haven't sent one"
+
+    @classmethod
+    def not_ours(cls) -> "tuple[LetterSent, ...]":
+        """Answers that say the outcome is not about our letter."""
+        return (cls.DIFFERENT, cls.NONE)
 
 
 class OutcomeFieldsMixin:
@@ -635,6 +660,10 @@ class FollowUp(models.Model):
     # answered. appeal_result keeps the answer as the form gave it.
     appeal_outcome = models.CharField(
         max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
+    # Which letter they sent; null when they did not say.
+    letter_sent = models.CharField(
+        max_length=16, choices=LetterSent.choices, null=True, blank=True
     )
     response_date = models.DateField(auto_now=False, auto_now_add=True)
 
