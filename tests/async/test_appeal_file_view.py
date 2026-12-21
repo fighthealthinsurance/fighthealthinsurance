@@ -275,7 +275,7 @@ class AppealFileViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
 
-    def expired_appeal(self, with_fax):
+    def expired_appeal(self, with_fax, linked=True):
         """One of the patient's own appeals whose stored PDF has expired."""
         from fighthealthinsurance.models import Denial, FaxesToSend
 
@@ -288,10 +288,16 @@ class AppealFileViewTest(TestCase):
         appeal.document_enc.storage.delete(appeal.document_enc.name)
         if with_fax:
             denial = Denial.objects.create(hashed_email="h")
-            appeal.fax = FaxesToSend.objects.create(
-                hashed_email="h", email="p@example.com", denial_id=denial, paid=False
+            fax = FaxesToSend.objects.create(
+                hashed_email="h",
+                email="p@example.com",
+                denial_id=denial,
+                paid=False,
+                combined_document_enc=appeal.document_enc,
             )
-            appeal.save()
+            if linked:
+                appeal.fax = fax
+                appeal.save()
         self.do_login(
             username="initiial_patient@example.com", password=self.user_password
         )
@@ -310,6 +316,17 @@ class AppealFileViewTest(TestCase):
             response = self.expired_appeal(with_fax=True)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b"%PDF rebuilt")
+
+    def test_an_expired_appeal_pdf_is_rebuilt_from_a_fax_it_was_never_linked_to(self):
+        from unittest.mock import patch
+
+        from fighthealthinsurance.models import FaxesToSend
+
+        with patch.object(
+            FaxesToSend, "get_fax_document", return_value=b"%PDF rebuilt"
+        ):
+            response = self.expired_appeal(with_fax=True, linked=False)
+        self.assertEqual(response.status_code, 200)
 
     def test_an_expired_appeal_pdf_with_no_fax_is_not_found(self):
         response = self.expired_appeal(with_fax=False)

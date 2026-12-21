@@ -3878,10 +3878,18 @@ class AppealFileView(View):
                 f"Appeal {appeal.uuid}'s stored PDF could not be read "
                 f"({type(e).__name__}); rebuilding it from its fax"
             )
-            if appeal.fax is None:
+            # The link is saved after the fax is dispatched and can fail on
+            # its own, so a fax that shares the PDF's name serves as well.
+            fax = (
+                appeal.fax
+                or models.FaxesToSend.objects.filter(
+                    combined_document_enc=appeal.document_enc.name
+                ).first()
+            )
+            if fax is None:
                 return HttpResponse(status=404)
             try:
-                content = appeal.fax.get_fax_document()
+                content = fax.get_fax_document()
             except Exception:
                 logger.opt(exception=True).warning(
                     f"Could not rebuild the PDF of appeal {appeal.uuid}"
