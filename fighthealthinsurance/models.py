@@ -4117,6 +4117,14 @@ class Appeal(OutcomeFieldsMixin, ExportModelOperationsMixin("Appeal"), models.Mo
         except PatientUser.DoesNotExist:
             pass
 
+        return query_set | cls.filter_to_professionals_appeals(current_user)
+
+    @classmethod
+    def filter_to_professionals_appeals(cls, current_user: User):
+        """The appeals ``current_user`` works on as an active professional:
+        none they can see only as the patient, or as staff."""
+        query_set = Appeal.objects.none()
+
         # Providers can view appeals they created or were added to as a provider
         # or are a domain admin in.
         try:

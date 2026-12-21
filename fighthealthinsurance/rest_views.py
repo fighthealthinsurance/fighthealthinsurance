@@ -1103,9 +1103,10 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         denial, which keeps the most definite one reported
         (Denial.record_outcome). Recording again corrects the outcome.
 
-        Only an active professional may record one: a patient can see their
-        appeal but does not write the professional's record of it (they
-        report outcomes through the follow-up form).
+        Only an active professional may record one, and only on an appeal
+        they work on: a patient can see their appeal but does not write the
+        professional's record of it (they report outcomes through the
+        follow-up form), even if they are a professional elsewhere.
         """
         current_user: User = request.user  # type: ignore
         if not is_professional_user(current_user):
@@ -1118,7 +1119,7 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         serializer = self.deserialize(data=request.data)
         serializer.is_valid(raise_exception=True)
         allowed = get_object_or_404(
-            Appeal.filter_to_allowed_appeals(current_user),
+            Appeal.filter_to_professionals_appeals(current_user),
             id=serializer.validated_data["appeal_id"],
         )
         outcome = serializer.validated_data["outcome"]

@@ -510,6 +510,17 @@ class TestRecordAppealOutcome(APITestCase):
         self.appeal.refresh_from_db()
         self.assertIsNone(self.appeal.outcome)
 
+    def test_professional_cannot_record_on_an_appeal_they_are_the_patient_of(self):
+        user = self._make_professional("clinicianpatient").user
+        patient = PatientUser.objects.create(user=user, active=True)
+        Appeal.objects.filter(pk=self.appeal.pk).update(
+            patient_user=patient, patient_visible=True
+        )
+        self._login("clinicianpatient")
+        self.assertIn(self.appeal, Appeal.filter_to_allowed_appeals(user))
+        response = self._post(outcome="won")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
     def test_another_professionals_appeal_is_not_found(self):
         self._make_professional("otherpro")
         self._login("otherpro")
