@@ -226,6 +226,13 @@ def make_regulator_letter_prompt(
         extras.append(f"- Plan ID: {plan_id}")
 
     extras_block = "\n".join(extras)
+    if recipient.address:
+        address = recipient.address
+    elif recipient.recipient_type == RECIPIENT_DOI:
+        # Filed on the regulator's complaint page (escalation_addresses).
+        address = "(none: this goes in through their website, so leave it out)"
+    else:
+        address = "(see denial letter for address)"
     appeal_status = _APPEAL_STATUS_BY_LEVEL.get(
         appeal_level(denial) or "", _DEFAULT_APPEAL_STATUS
     )
@@ -241,7 +248,7 @@ or fax.
 
 Recipient: {recipient.name}
 Recipient role: {role_label}
-Recipient address: {recipient.address or "(see denial letter for address)"}
+Recipient address: {address}
 
 {framing}
 

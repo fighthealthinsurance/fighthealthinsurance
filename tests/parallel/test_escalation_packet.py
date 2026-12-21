@@ -175,6 +175,22 @@ class EscalationAddressesTest(TestCase):
         doi = next(r for r in recipients if r.recipient_type == "doi")
         self.assertEqual(doi.phone, "800-927-4357")
 
+    @patch("fighthealthinsurance.escalation_addresses.get_state_help_by_abbreviation")
+    def test_doi_recipient_links_the_complaint_page(self, mock_state):
+        mock_state.return_value = StateHelp(CALIFORNIA_DATA)
+        denial = _FakeDenial(
+            state="CA",
+            denial_text="You may contact the California Department of Insurance.",
+        )
+        doi = get_recipients_for_denial(denial)[0]
+        self.assertEqual(doi.url, "https://cdi.ca.gov/complaint")
+
+    def test_state_regulators_never_show_a_web_page_as_an_address(self):
+        for state in ("CA", "NY", "TX"):
+            with self.subTest(state=state):
+                doi = get_recipients_for_denial(_FakeDenial(state=state))[0]
+                self.assertEqual(doi.address, "")
+
     def test_medical_director_uses_insurer_appeal_contact_info(self):
         denial = _FakeDenial(state="", insurance_company="Aetna")
         denial.insurance_company_obj = _make_ico(
@@ -1049,6 +1065,9 @@ class EscalationPacketViewTest(TestCase):
         )
         self.denial.plan_source.add(source)
 
+    def test_the_state_regulator_link_says_what_it_is_for(self):
+        self.assertContains(self._post_packet(), ">File your complaint online</a>")
+
     def test_a_medicare_plan_shows_its_overseer(self):
         self._set_plan_source("Medicare Advantage")
         response = self._post_packet()
@@ -1355,6 +1374,32 @@ class EscalationStreamReusesExistingTest(TestCase):
         self.assertEqual(
             RegulatorEscalation.objects.filter(for_denial=self.denial).count(),
             1,
+        )
+
+    def test_a_reused_draft_gets_the_current_contact_details(self):
+        """Drafts saved before regulators linked their complaint page hold it
+        as the address."""
+        self.denial.your_state = "NY"
+        self.denial.save()
+        doi = get_recipients_for_denial(self.denial)[0]
+        existing = RegulatorEscalation.objects.create(
+            for_denial=self.denial,
+            hashed_email=self.denial.hashed_email,
+            recipient_type=doi.recipient_type,
+            recipient_name=doi.name,
+            recipient_address="https://example.com/complaint",
+            recipient_url="https://example.com/",
+            letter_text="My edited letter.",
+        )
+        with patch(
+            "fighthealthinsurance.generate_regulator_letter.generate_regulator_letter",
+            new=AsyncMock(return_value="A fresh letter."),
+        ):
+            _collect_stream(self._params())
+        existing.refresh_from_db()
+        self.assertEqual(
+            (existing.recipient_address, existing.recipient_url, existing.letter_text),
+            ("", doi.url, "My edited letter."),
         )
 
     def test_a_draft_to_another_regulator_is_not_reused(self):

@@ -8528,6 +8528,16 @@ class EscalationPacketHelper:
             existing = existing_by_type.get(recipient.recipient_type)
             if existing is None:
                 continue
+            # The letter is reused; where to send it is what we know now.
+            contact = {
+                "recipient_address": recipient.address,
+                "recipient_phone": recipient.phone,
+                "recipient_url": recipient.url,
+            }
+            if any(getattr(existing, k) != v for k, v in contact.items()):
+                for field, value in contact.items():
+                    setattr(existing, field, value)
+                await existing.asave(update_fields=[*contact, "mod_date"])
             yield json.dumps(
                 {
                     "type": "letter",

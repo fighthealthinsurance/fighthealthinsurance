@@ -108,9 +108,10 @@ def _doi_recipient(state: StateHelp) -> Optional[EscalationRecipient]:
     return EscalationRecipient(
         recipient_type=RECIPIENT_DOI,
         name=dept.name,
-        address=dept.complaint_url or dept.url or "",
+        # Complaints are filed on the department's site, and we have no
+        # mailing address on file, so there is none to show as one.
         phone=dept.consumer_line or dept.phone or "",
-        url=sanitize_http_url(dept.url),
+        url=sanitize_http_url(dept.complaint_url) or sanitize_http_url(dept.url),
         rationale=rationale,
         extra={
             "state_name": state.name,
@@ -309,7 +310,6 @@ def _dmhc_recipient(state: StateHelp) -> EscalationRecipient:
     return EscalationRecipient(
         recipient_type=RECIPIENT_DOI,
         name=config["regulator_name"],
-        address=config["external_review_url"],
         phone=config["phone"],
         url=sanitize_http_url(config["external_review_url"]),
         rationale=(

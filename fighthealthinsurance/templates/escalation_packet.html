@@ -70,7 +70,7 @@ Fight Your Health Insurance Denial: Regulator Escalation Letters
       <li>
         <strong>{{ r.name }}</strong>
         {% if r.phone %}<br><span style="font-size:0.9rem;">📞 {{ r.phone }}</span>{% endif %}
-        {% if r.url %}<br><span style="font-size:0.9rem;">🔗 <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{{ r.url }}</a></span>{% endif %}
+        {% if r.url %}<br><span style="font-size:0.9rem;">🔗 <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{% if r.recipient_type == 'doi' %}File your complaint online{% else %}{{ r.url }}{% endif %}</a></span>{% endif %}
         {% if r.rationale %}<br><span style="color:#555; font-size:0.9rem;">{{ r.rationale }}</span>{% endif %}
       </li>
     {% endfor %}
@@ -181,7 +181,8 @@ would be lost with it (only its own Save button stores an edit).
         link.href = payload.recipient_url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = payload.recipient_url;
+        link.textContent =
+          payload.recipient_type === 'doi' ? 'File your complaint online' : payload.recipient_url;
         linkLine.appendChild(link);
         wrapper.appendChild(linkLine);
       }
