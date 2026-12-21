@@ -2009,3 +2009,130 @@ class TestNemotronLeadsOutsideWriters(unittest.TestCase):
             best = router.best_external_models(limit=3)
         # Equal to the frontier tier, so the cheaper one goes first.
         self.assertEqual(best, [nemotron, frontier, premium])
+
+
+class TestFireworksFineTune(unittest.TestCase):
+    """Our fine-tune hosted on Fireworks: external, and under its own name."""
+
+    ENV = {
+        "FIREWORKS_API_KEY": "test-key",
+        "FIREWORKS_FHI_MODEL": "accounts/test/models/test-tune",
+    }
+
+    def test_fireworks_fine_tune_is_external(self):
+        with patch.dict("os.environ", self.ENV):
+            model = ml_models.FireworksFineTune(model="accounts/test/models/test-tune")
+        self.assertTrue(model.external)
+
+    def test_fireworks_fine_tune_ranks_below_internal_models(self):
+        with patch.dict("os.environ", self.ENV):
+            model = ml_models.FireworksFineTune(model="accounts/test/models/test-tune")
+        self.assertLess(model.quality(), 101)
+
+    def test_fireworks_fine_tune_is_named_for_its_host_by_default(self):
+        with patch.dict("os.environ", self.ENV):
+            names = [d.name for d in ml_models.FireworksFineTune.models()]
+        self.assertEqual(names, ["fireworks/fhiv0.9"])
+
+    def test_fireworks_fine_tune_name_follows_its_setting(self):
+        with patch.dict(
+            "os.environ", {**self.ENV, "FIREWORKS_FHI_MODEL_NAME": "fhi-other"}
+        ):
+            names = [d.name for d in ml_models.FireworksFineTune.models()]
+        self.assertEqual(names, ["fhi-other"])
+
+    def test_fireworks_fine_tune_registers_nothing_without_a_model(self):
+        with patch.dict("os.environ", {"FIREWORKS_API_KEY": "test-key"}):
+            self.assertEqual(ml_models.FireworksFineTune.models(), [])
+
+    def test_fireworks_key_alone_is_missing_credentials(self):
+        with patch.dict("os.environ", {"FIREWORKS_API_KEY": "test-key"}):
+            status, _ = ml_models.FireworksFineTune.config_status()
+        self.assertEqual(status, "missing_credentials")
+
+
+class TestFineTuneOnOurOwnGpu(unittest.TestCase):
+    """The fine-tune on our vLLM beside Fireworks' copy, and the base model
+    the same server offers the arena."""
+
+    BASE = "muse-glimmer-30b-nvfp4"
+
+    def setUp(self):
+        env = {**TestFireworksFineTune.ENV, "FINE_TUNE_HEALTH_BACKEND_HOST": "gpu"}
+        with patch.dict("os.environ", env):
+            self.router = MLRouter()
+
+    def test_our_copy_is_internal(self):
+        [ours] = self.router.models_by_name["fhiv0.9"]
+        self.assertIn(ours, self.router.internal_models_by_cost)
+
+    def test_fireworks_copy_stays_available_as_external(self):
+        [remote] = self.router.models_by_name["fireworks/fhiv0.9"]
+        self.assertIn(remote, self.router.external_models_by_cost)
+
+    def test_our_copy_calls_the_fine_tune_server(self):
+        [ours] = self.router.models_by_name["fhiv0.9"]
+        self.assertEqual((ours.api_base, ours.model), ("http://gpu:8001/v1", "fhiv0.9"))
+
+    def test_base_model_is_offered_to_the_arena(self):
+        self.assertIn(self.BASE, self.router.chat_outside_models_by_name)
+
+    def test_base_model_joins_no_general_pool(self):
+        self.assertNotIn(self.BASE, self.router.models_by_name)
+        self.assertNotIn(self.BASE, [str(m) for m in self.router.all_models_by_cost])
+
+    def test_base_model_is_refused_to_chat_even_when_named(self):
+        self.assertEqual(self.router.chat_outside_models([self.BASE]), [])
+
+    def test_nothing_registers_without_a_host(self):
+        router = MLRouter()
+        self.assertNotIn("fhiv0.9", router.models_by_name)
+        self.assertNotIn(self.BASE, router.chat_outside_models_by_name)
+
+
+class TestNameIsInternalOrExternal(unittest.TestCase):
+    """A name never holds both an internal and an external backend: calls go
+    by name, and an opted-out person's call must not reach an outside one."""
+
+    def _router_with(self, descriptions):
+        class FakeBackend:
+            @classmethod
+            def models(cls):
+                return descriptions
+
+        with patch(
+            "fighthealthinsurance.ml.ml_router.candidate_model_backends",
+            [FakeBackend],
+        ):
+            return MLRouter()
+
+    def _shared_name_router(self):
+        self.ours = make_routed_mock(150)
+        self.outside = make_routed_mock(100, external=True)
+        self.outside.context_only = False
+        self.ours.context_only = False
+        return self._router_with(
+            [
+                ModelDescription(
+                    cost=3, name="fhiv0.9", internal_name="a", model=self.ours
+                ),
+                ModelDescription(
+                    cost=1, name="fhiv0.9", internal_name="b", model=self.outside
+                ),
+            ]
+        )
+
+    def test_shared_name_keeps_only_the_internal_backend(self):
+        router = self._shared_name_router()
+        self.assertEqual(router.models_by_name["fhiv0.9"], [self.ours])
+
+    def test_shared_name_external_backend_leaves_the_pools(self):
+        router = self._shared_name_router()
+        self.assertNotIn(self.outside, router.all_models_by_cost)
+        self.assertNotIn(self.outside, router.external_models_by_cost)
+
+    def test_external_fhi_named_backend_never_leads_chat(self):
+        router = self._router_with([])
+        outside = make_routed_mock(300, external=True)
+        router.models_by_name = {"fhi-hosted": [outside]}
+        self.assertEqual(router._chat_lead(), [])

@@ -41,8 +41,17 @@ def _bare_router() -> MLRouter:
     return router
 
 
+class _InternalOpenLike(RemoteFullOpenLike):
+    """One of ours: RemoteFullOpenLike alone reports external, and only our
+    own backends lead chat."""
+
+    @property
+    def external(self):
+        return False
+
+
 def _internal_model(name: str, quality: Optional[int] = None) -> RemoteFullOpenLike:
-    m = RemoteFullOpenLike(f"http://{name}.internal/v1", "tok", name)
+    m = _InternalOpenLike(f"http://{name}.internal/v1", "tok", name)
     m.name = name
     if quality is not None:
         # RemoteFullOpenLike reports 100; the chat lead is picked by quality.

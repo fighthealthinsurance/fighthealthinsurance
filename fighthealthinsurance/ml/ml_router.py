@@ -227,6 +227,39 @@ class MLRouter(object):
                     name = getattr(m, "name", None)
                     if name:
                         self.skipped_models[name] = _skip_reason(backend, e)
+        # A name is all ours or all outside, never both. Calls are made by
+        # name, and a name holding both would let a person who did not allow
+        # outside models reach the outside one (an internal name fails open
+        # to every backend under it). The internal backend keeps the name.
+        dropped: set[int] = set()
+        for name, descriptions in building_models_by_name.items():
+            if not any(
+                x.model is not None and x.model.external is not True
+                for x in descriptions
+            ):
+                continue
+            outside = [
+                x
+                for x in descriptions
+                if x.model is not None and x.model.external is True
+            ]
+            if outside:
+                logger.error(
+                    f"MLRouter: {name} names both an internal and an external "
+                    f"backend; leaving out the external "
+                    f"{[type(x.model).__name__ for x in outside]}"
+                )
+                dropped.update(id(x) for x in outside)
+                building_models_by_name[name] = [
+                    x for x in descriptions if id(x) not in dropped
+                ]
+        if dropped:
+            building_external_models_by_cost = [
+                x for x in building_external_models_by_cost if id(x) not in dropped
+            ]
+            building_all_models_by_cost = [
+                x for x in building_all_models_by_cost if id(x) not in dropped
+            ]
         for k, v in building_models_by_name.items():
             sorted_model_descriptions: list[ModelDescription] = sorted(v)
             self.models_by_name[k] = [
@@ -1062,6 +1095,10 @@ class MLRouter(object):
         for name, backends in self.models_by_name.items():
             if name.startswith("fhi-"):
                 for m in backends:
+                    # Only ours lead: the lead is asked whether or not the
+                    # person allowed outside models.
+                    if getattr(m, "external", False) is True:
+                        continue
                     registry_name[id(m)] = name
                     fhi.append(m)
         candidates = self._filter_available(

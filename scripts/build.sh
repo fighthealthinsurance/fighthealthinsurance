@@ -1,5 +1,8 @@
 #!/bin/bash
 set -ex
+# Version
+FHI_VERSION=v0.23.55a
+
 # Every pipe in this script is `envsubst < manifest | kubectl apply -f -`.
 # Without pipefail only kubectl's status counts, so an envsubst that died
 # partway through a multi-document manifest would apply the prefix it had
@@ -82,7 +85,6 @@ else
 fi
 
 # BUILDKIT_NO_CLIENT_TOKEN=true
-FHI_VERSION=v0.23.51a
 
 
 MYORG=${MYORG:-totallylegitco}

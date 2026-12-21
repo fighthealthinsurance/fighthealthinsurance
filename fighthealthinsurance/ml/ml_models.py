@@ -6663,6 +6663,112 @@ class AlphaRemoteInternal(RemoteFullOpenLike):
         ]
 
 
+class FineTuneInternal(RemoteFullOpenLike):
+    """Our fine-tune on our own GPU, registered as ``fhiv0.9``.
+
+    The same weights Fireworks hosts (FireworksFineTune), served by our vLLM,
+    so a person's case stays with us and this is an internal model. Its own
+    slot, so fhi-local's (AlphaRemoteInternal) is left alone and neither
+    model's letters are counted as the other's.
+    """
+
+    PROVIDER_LABEL: ClassVar[str] = "FHI Internal (fine-tune)"
+
+    def quality(self) -> int:
+        # Below the alpha model (210), which keeps its place, above the rest
+        # of ours.
+        return 205
+
+    @classmethod
+    def config_status(cls) -> Tuple[str, Optional[str]]:
+        if get_env_variable("FINE_TUNE_HEALTH_BACKEND_HOST"):
+            return ("configured", None)
+        return ("not_configured", "FINE_TUNE_HEALTH_BACKEND_HOST not set")
+
+    def __init__(self, model: str, dual_mode: bool = False):
+        # `or` (not getenv defaults): templating can leave these empty, which
+        # must mean "unset".
+        self.port = get_env_variable("FINE_TUNE_HEALTH_BACKEND_PORT") or "8001"
+        self.host = get_env_variable("FINE_TUNE_HEALTH_BACKEND_HOST") or None
+        if self.host is None:
+            raise Exception("Can not construct the fine-tune backend without a host")
+        super().__init__(
+            f"http://{self.host}:{self.port}/v1",
+            token="",
+            model=model,
+            # The server's --max-model-len.
+            max_len=32768,
+            dual_mode=dual_mode,
+        )
+
+    @property
+    def external(self):
+        return False
+
+    @property
+    def supports_system(self):
+        return True
+
+    @classmethod
+    def model_catalog(cls) -> List[ModelDescription]:
+        """Listed whether or not it is configured, so CHOOSER_FORCE_MODEL can
+        name it and the health check can report it."""
+        model_path = get_env_variable("FINE_TUNE_HEALTH_BACKEND_MODEL") or "fhiv0.9"
+        return [
+            ModelDescription(
+                cost=3,
+                name=_internal_model_name(model_path),
+                internal_name=model_path,
+            ),
+        ]
+
+    @classmethod
+    def models(cls) -> List[ModelDescription]:
+        if not get_env_variable("FINE_TUNE_HEALTH_BACKEND_HOST"):
+            return []
+        return cls.model_catalog()
+
+
+class FineTuneBaseInternal(FineTuneInternal):
+    """The model our fine-tune was trained from, without the fine-tuning, for
+    the Appeal Arena to compare the two. The same vLLM serves both (the
+    fine-tune is a LoRA on this base).
+
+    Synthetic-only: nobody chose this model for a person's case, so it is
+    registered by name outside every general pool and only ever sees the
+    arena's made-up ones.
+    """
+
+    PROVIDER_LABEL: ClassVar[str] = "FHI Internal (fine-tune's base)"
+
+    @property
+    def synthetic_only(self):
+        return True
+
+    @classmethod
+    def model_catalog(cls) -> List[ModelDescription]:
+        """None in the general pools; see chat_models."""
+        return []
+
+    @classmethod
+    def models(cls) -> List[ModelDescription]:
+        return []
+
+    @classmethod
+    def chat_models(cls) -> List[ModelDescription]:
+        model_path = (
+            get_env_variable("FINE_TUNE_HEALTH_BACKEND_BASE_MODEL")
+            or "muse-glimmer-30b-nvfp4"
+        )
+        return [
+            ModelDescription(
+                cost=0,
+                name=_internal_model_name(model_path),
+                internal_name=model_path,
+            )
+        ]
+
+
 class RemotePerplexity(RemoteFullOpenLike):
     """Use RemotePerplexity for denial magic calls a service"""
 
@@ -6862,6 +6968,66 @@ class DeepInfra(RemoteFullOpenLike):
                 internal_name="google/gemma-4-26B-A4B-it",
             ),
         ]
+
+
+class FireworksFineTune(RemoteFullOpenLike):
+    """Our own fine-tune, served by Fireworks as a serverless LoRA.
+
+    The weights are ours, but Fireworks hosts them, so the person's case goes
+    to an outside company and this is an external model, asked only when
+    ``Denial.use_external`` allows. It is registered as ``fireworks/fhiv0.9``
+    (``FIREWORKS_FHI_MODEL_NAME``): plain ``fhiv0.9`` is the copy on our own
+    GPU (FineTuneInternal). The names must differ, since a name is never
+    shared by an internal and an external backend: the router would keep ours
+    and leave this one out.
+    """
+
+    PROVIDER_LABEL: ClassVar[str] = "Fireworks (FHI fine-tune)"
+    SPEND_PROVIDER: ClassVar[Optional[str]] = spend.FIREWORKS
+
+    @classmethod
+    def config_status(cls) -> Tuple[str, Optional[str]]:
+        return cls._classify_env_keys("FIREWORKS_API_KEY", "FIREWORKS_FHI_MODEL")
+
+    def __init__(self, model: str, dual_mode: bool = False):
+        token = get_env_variable("FIREWORKS_API_KEY")
+        if token is None or len(token) < 1:
+            raise Exception("No token found for Fireworks")
+        super().__init__(
+            "https://api.fireworks.ai/inference/v1",
+            api_keys_from_env("FIREWORKS_API_KEY"),
+            model=model,
+            dual_mode=dual_mode,
+            max_len=131072,
+        )
+
+    @property
+    def supports_system(self):
+        return True
+
+    def quality(self) -> int:
+        # Below the internal range (>=101), so ours on our own hardware stay
+        # first; among the hosted models, our fine-tune leads.
+        return 100
+
+    @classmethod
+    def model_catalog(cls) -> List[ModelDescription]:
+        """The fine-tune's name whether or not it is configured, so the
+        health check can report it and CHOOSER_FORCE_MODEL can name it."""
+        return [
+            ModelDescription(
+                cost=40,
+                name=get_env_variable("FIREWORKS_FHI_MODEL_NAME")
+                or "fireworks/fhiv0.9",
+                internal_name=get_env_variable("FIREWORKS_FHI_MODEL") or "",
+            ),
+        ]
+
+    @classmethod
+    def models(cls) -> List[ModelDescription]:
+        if not get_env_variable("FIREWORKS_FHI_MODEL"):
+            return []
+        return cls.model_catalog()
 
 
 class LocalConcurrencyGate:
@@ -7547,6 +7713,46 @@ class RemoteAnthropic(RateLimitedRemoteOpenLike):
             )
             return False
         return True
+
+
+class AnthropicArena(RemoteAnthropic):
+    """Claude models called with our own ANTHROPIC_API_KEY for the Appeal
+    Arena only, registered as ``anthropic-arena/<Anthropic model id>``.
+
+    Synthetic-only, like OpenRouterArena and LunaRoute: registered by name
+    outside every general pool (``chat_models``) and refused to chat, so they
+    only ever see the arena's model-written cases.
+    """
+
+    PROVIDER_LABEL: ClassVar[str] = "Anthropic (Appeal Arena)"
+    # Friendly name -> Anthropic model id. Opus, one step below the flagship
+    # (Claude Fable 5.2), which costs twice as much.
+    ARENA_MODELS: ClassVar[dict[str, str]] = {
+        "anthropic-arena/claude-opus-5-5": "claude-opus-5-5",
+    }
+
+    @property
+    def synthetic_only(self):
+        return True
+
+    def get_tier(self) -> str:
+        return "frontier"
+
+    @classmethod
+    def model_catalog(cls) -> List[ModelDescription]:
+        """None in the general pools; see chat_models."""
+        return []
+
+    @classmethod
+    def models(cls) -> List[ModelDescription]:
+        return []
+
+    @classmethod
+    def chat_models(cls) -> List[ModelDescription]:
+        return [
+            ModelDescription(cost=0, name=name, internal_name=model_id)
+            for name, model_id in cls.ARENA_MODELS.items()
+        ]
 
 
 class RemoteAzureOpenLike(RateLimitedRemoteOpenLike):
@@ -8604,22 +8810,19 @@ class OpenRouterArena(OpenRouter):
     roster names one, so they only ever see the arena's model-written cases
     (CHOOSER_FORCE_MODEL seats them). Requests carry OpenRouter's usual
     provider preferences (no data collection, zero data retention unless
-    OPENROUTER_REQUIRE_ZDR is off); both models had ZDR endpoints on
-    2026-11-11.
+    OPENROUTER_REQUIRE_ZDR is off); GPT-6.1 Sol had a ZDR endpoint on
+    2026-11-11. Claude is called directly instead: AnthropicArena.
 
     Needs OPENROUTER_API_KEY, as OpenRouter does.
     """
 
     NAME_PREFIX: ClassVar[str] = "openrouter-arena"
     PROVIDER_LABEL: ClassVar[str] = "OpenRouter (Appeal Arena)"
-    # Friendly name -> OpenRouter model id. Each lab's model one step below
-    # its flagship, rather than the flagship itself (Claude Fable 5.2, GPT-6
-    # Astra), which costs several times as much (OpenRouter's catalog,
-    # 2026-11-11): Claude Opus 5.5 ($4/$20 per million tokens in/out) and
-    # GPT-6.1 Sol ($2/$10), OpenAI's "high-end model, positioned below the
-    # flagship".
+    # Friendly name -> OpenRouter model id. GPT-6.1 Sol ($2/$10 per million
+    # tokens in/out), OpenAI's "high-end model, positioned below the
+    # flagship", rather than the flagship itself (GPT-6 Astra), which costs
+    # several times as much (OpenRouter's catalog, 2026-11-11).
     ARENA_MODELS: ClassVar[dict[str, str]] = {
-        "openrouter-arena/anthropic/claude-opus-5.5": "anthropic/claude-opus-5.5",
         "openrouter-arena/openai/gpt-6.1-sol": "openai/gpt-6.1-sol",
     }
     # Separate rate-limit state from the general OpenRouter models'.

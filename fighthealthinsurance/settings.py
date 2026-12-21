@@ -451,23 +451,23 @@ class Base(Configuration):
     # task, to try a model out against the rest; arena only, unlike FORCE_MODEL.
     # With more names than CHOOSER_NUM_CANDIDATES slots, the names are the
     # pool every slot is drawn from, least-covered first, and no other model
-    # is seated while enough of them are up. By default: DeepSeek 4.1 Flash
-    # and GLM-5.3 (LunaRoute), Claude Opus 5.5 and GPT-6.1 Sol (OpenRouter,
-    # arena only: ml_models.OpenRouterArena), and DeepSeek V4 Pro
-    # (DeepInfra). Set CHOOSER_FORCE_MODEL="" to
-    # stop. A name with no backend registered (no LUNA_ROUTE_KEY,
-    # OPENROUTER_API_KEY or DEEPINFRA_API) is logged once and skipped; if
-    # that leaves fewer than CHOOSER_NUM_CANDIDATES, the usual rotation fills
-    # the rest.
+    # is seated while enough of them are up. By default: our fine-tune fhiv0.9
+    # and the model it was trained from, both on our own GPU, against Claude
+    # Opus 5.5 (our Anthropic key, ml_models.AnthropicArena) and GPT-6.1 Sol
+    # (OpenRouter, ml_models.OpenRouterArena), both arena only: four, one per
+    # slot, so every task compares all of them. Set CHOOSER_FORCE_MODEL="" to
+    # stop. A name with no backend registered (no
+    # FINE_TUNE_HEALTH_BACKEND_HOST, ANTHROPIC_API_KEY or OPENROUTER_API_KEY)
+    # is logged once and skipped; if that leaves fewer than
+    # CHOOSER_NUM_CANDIDATES, the usual rotation fills the rest.
     CHOOSER_FORCE_MODEL = os.getenv(
         "CHOOSER_FORCE_MODEL",
         ",".join(
             [
-                "lunaroute/deepseek-4.1-flash",
-                "lunaroute/glm-5.3",
-                "openrouter-arena/anthropic/claude-opus-5.5",
+                "fhiv0.9",
+                "muse-glimmer-30b-nvfp4",
+                "anthropic-arena/claude-opus-5-5",
                 "openrouter-arena/openai/gpt-6.1-sol",
-                "deepseek-ai/DeepSeek-V4-Pro-0813",
             ]
         ),
     )
