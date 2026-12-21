@@ -233,7 +233,9 @@ class UCREnrichmentHelper:
             logger.debug("UCR enrich short-circuit (hash match) for {}", denial.pk)
             return comparison
 
-        cls._persist(denial, comparison)
+        if not cls._persist(denial, comparison):
+            logger.debug("UCR enrich dropped: denial {} was finalized", denial.pk)
+            return None
         cls.prune_lookups(denial)
         return comparison
 
@@ -569,8 +571,15 @@ class UCREnrichmentHelper:
         denial.save(update_fields=["ucr_refreshed_at"])
 
     @classmethod
-    def _persist(cls, denial: Denial, comparison: Comparison) -> None:
+    def _persist(cls, denial: Denial, comparison: Comparison) -> bool:
+        """Store the comparison, unless the appeal's result came in after
+        ``denial`` was loaded; returns whether it was stored. The row lock is
+        the one Denial.record_outcome takes, so a result cannot land between
+        the check and the write."""
         with transaction.atomic():
+            current = Denial.objects.select_for_update().filter(pk=denial.pk).first()
+            if current is None or cls._is_finalized(current):
+                return False
             lookup = UCRLookup.objects.create(
                 denial=denial,
                 procedure_code=comparison.procedure_code,
@@ -588,6 +597,7 @@ class UCREnrichmentHelper:
                     "ucr_refreshed_at",
                 ]
             )
+        return True
 
     @staticmethod
     def _area_id_from_comparison(comparison: Comparison) -> Optional[int]:

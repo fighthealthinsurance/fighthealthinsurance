@@ -3462,9 +3462,8 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
     @staticmethod
     def appeal_unfinalized_q() -> Q:
         """The denials ``appeal_finalized`` is False for, as a filter."""
-        return Q(appeal_result__isnull=True) & ~Q(
-            appeal_outcome__in=AppealOutcome.decided()
-        )
+        unanswered = Q(appeal_result__isnull=True) | Q(appeal_result="")
+        return unanswered & ~Q(appeal_outcome__in=AppealOutcome.decided())
 
     def record_outcome(
         self,

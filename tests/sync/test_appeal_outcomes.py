@@ -510,16 +510,43 @@ class TestRecordAppealOutcome(APITestCase):
         self.appeal.refresh_from_db()
         self.assertIsNone(self.appeal.outcome)
 
-    def test_professional_cannot_record_on_an_appeal_they_are_the_patient_of(self):
-        user = self._make_professional("clinicianpatient").user
-        patient = PatientUser.objects.create(user=user, active=True)
+    def _login_as_a_professional_who_is_the_patient(self) -> ProfessionalUser:
+        professional = self._make_professional("clinicianpatient")
+        patient = PatientUser.objects.create(user=professional.user, active=True)
         Appeal.objects.filter(pk=self.appeal.pk).update(
             patient_user=patient, patient_visible=True
         )
         self._login("clinicianpatient")
-        self.assertIn(self.appeal, Appeal.filter_to_allowed_appeals(user))
+        return professional
+
+    def test_professional_cannot_record_on_an_appeal_they_are_the_patient_of(self):
+        professional = self._login_as_a_professional_who_is_the_patient()
+        self.assertIn(self.appeal, Appeal.filter_to_allowed_appeals(professional.user))
         response = self._post(outcome="won")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def _invite(self, **payload):
+        return self.client.post(
+            reverse("appeals-invite-provider"),
+            json.dumps({"appeal_id": self.appeal.id, **payload}),
+            content_type="application/json",
+        )
+
+    def test_the_patient_cannot_add_themselves_as_a_professional_by_id(self):
+        professional = self._login_as_a_professional_who_is_the_patient()
+        response = self._invite(professional_id=professional.id)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_the_patient_cannot_add_themselves_as_a_professional_by_email(self):
+        professional = self._login_as_a_professional_who_is_the_patient()
+        self._invite(email=professional.user.email)
+        self.assertEqual(self._post(outcome="won").status_code, 404)
+
+    def test_the_patient_can_still_invite_another_professional(self):
+        self._login_as_a_professional_who_is_the_patient()
+        other = self._make_professional("invitedpro")
+        response = self._invite(professional_id=other.id)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_another_professionals_appeal_is_not_found(self):
         self._make_professional("otherpro")

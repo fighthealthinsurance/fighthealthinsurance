@@ -29,7 +29,7 @@ from rest_framework.decorators import (
     authentication_classes,
     permission_classes,
 )
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -1435,14 +1435,27 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         professional_id = serializer.validated_data.get("professional_id")
         email = serializer.validated_data.get("email")
 
+        # Anyone who can see the appeal may invite a professional to it, its
+        # patient included, but not themselves: that would give the patient a
+        # professional's rights over it (record_outcome).
+        works_on_appeal = (
+            Appeal.filter_to_professionals_appeals(current_user).filter(pk=pk).exists()
+        )
+
+        def refuse_self_invite(professional: ProfessionalUser) -> None:
+            if professional.user_id == current_user.pk and not works_on_appeal:
+                raise PermissionDenied("You cannot add yourself to this appeal.")
+
         if professional_id:
             professional = get_object_or_404(ProfessionalUser, id=professional_id)
+            refuse_self_invite(professional)
             SecondaryAppealProfessionalRelation.objects.create(
                 appeal=appeal, professional=professional
             )
         else:
             try:
                 professional_user = ProfessionalUser.objects.get(user__email=email)
+                refuse_self_invite(professional_user)
                 SecondaryAppealProfessionalRelation.objects.create(
                     appeal=appeal, professional=professional_user
                 )
