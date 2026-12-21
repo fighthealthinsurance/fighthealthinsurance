@@ -1,0 +1,373 @@
+"""Reported appeal outcomes joined to the letters behind them: the staff
+Appeal Outcomes page, the "Reported wins" column on ML Model Usage, and the
+labels the word model learns from (ml/appeal_word_model.py).
+
+The unit is a case (a denial) with at least one letter picked. It counts once,
+under the last letter picked before its outcome was reported: a letter picked
+later is for the next appeal. A case whose person says they sent a different
+letter, or none, still counts in the overall rate but credits no letter.
+
+These are associations. People who reply may differ from those who do not, and
+one model's cases may be easier than another's.
+"""
+
+from __future__ import annotations
+
+import datetime
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+from django.db.models import Q
+from django.utils import timezone
+from django.views import generic
+
+import numpy as np
+
+from fighthealthinsurance.condition_rankings import _excluded_hashed_emails
+from fighthealthinsurance.context_utils import CONTEXT_LEVEL_CHOICES
+from fighthealthinsurance.ml.model_identity import normalize_model_label
+from fighthealthinsurance.models import (
+    Appeal,
+    AppealOutcome,
+    Denial,
+    FollowUp,
+    FollowUpSched,
+    LetterSent,
+    ProposedAppeal,
+)
+
+# A breakdown group with fewer decided cases than this is folded into one
+# row: a rate over three cases says nothing, and reads as if it did.
+MIN_GROUP_DECIDED = 5
+# How many cases' worth of the overall rate each group starts from, so a small
+# group's rate moves off the average only as its own cases build up.
+PRIOR_CASES = 10.0
+MONTHS_SHOWN = 24
+
+NOT_RECORDED = "(not recorded)"
+SMALL_GROUPS = f"Groups with under {MIN_GROUP_DECIDED} decided"
+
+PATIENT = "patient"
+PROFESSIONAL = "professional"
+SOURCES = (
+    ("all", "All cases"),
+    (PATIENT, "Reported by patients"),
+    (PROFESSIONAL, "Recorded by professionals"),
+)
+
+
+@dataclass(frozen=True)
+class Case:
+    """One denial and the letter its outcome is credited to."""
+
+    denial_id: int
+    person: str
+    pick_id: int
+    picked_at: Optional[datetime.datetime]
+    model: str
+    prompt_version: str
+    context_level: str
+    edited: bool
+    insurer: str
+    category: str
+    outcome: Optional[str]
+    source: str
+    # Whether the outcome can be credited to the letter: False when the person
+    # sent another one, or the outcome came before any letter was picked.
+    credited: bool
+
+    @property
+    def won(self) -> Optional[bool]:
+        """True or False once decided (a win in part is a win), else None."""
+        return AppealOutcome.success_for(self.outcome)
+
+
+def cases() -> List[Case]:
+    """Every case with a picked letter, test accounts and excluded cases
+    aside."""
+    sent = dict(
+        # Later replies overwrite earlier ones.
+        FollowUp.objects.exclude(letter_sent__isnull=True)
+        .order_by("followup_result_id")
+        .values_list("denial_id_id", "letter_sent")
+    )
+    by_professional = set(
+        Appeal.objects.filter(outcome__in=AppealOutcome.decided()).values_list(
+            "for_denial_id", flat=True
+        )
+    )
+    levels = dict(CONTEXT_LEVEL_CHOICES)
+    out: Dict[int, Case] = {}
+    for row in (
+        ProposedAppeal.objects.filter(chosen=True, for_denial__isnull=False)
+        .filter(
+            Q(for_denial__flag_for_exclude=False)
+            | Q(for_denial__flag_for_exclude__isnull=True)
+        )
+        .exclude(for_denial__hashed_email__in=_excluded_hashed_emails())
+        .order_by("id")
+        .values(
+            "id",
+            "created_at",
+            "model_name",
+            "prompt_version",
+            "context_level",
+            "editted",
+            "for_denial_id",
+            "for_denial__hashed_email",
+            "for_denial__insurance_company",
+            "for_denial__insurance_company_obj__name",
+            "for_denial__triage_category",
+            "for_denial__appeal_outcome",
+            "for_denial__appeal_outcome_at",
+        )
+        .iterator()
+    ):
+        denial_id = row["for_denial_id"]
+        outcome = row["for_denial__appeal_outcome"]
+        decided_at = (
+            row["for_denial__appeal_outcome_at"]
+            if outcome in AppealOutcome.decided()
+            else None
+        )
+        if decided_at and decided_at.time() == datetime.time.min:
+            # Migration 0289 knew only the day of an old reply and stored its
+            # midnight; a letter picked that day may still have come first.
+            decided_at += datetime.timedelta(days=1)
+        # A pick with no time is from before times were kept: earlier.
+        too_late = bool(
+            decided_at and row["created_at"] and row["created_at"] > decided_at
+        )
+        if too_late and denial_id in out:
+            continue
+        out[denial_id] = Case(
+            denial_id=denial_id,
+            person=row["for_denial__hashed_email"],
+            pick_id=row["id"],
+            picked_at=row["created_at"],
+            model=normalize_model_label(row["model_name"]) or NOT_RECORDED,
+            prompt_version=row["prompt_version"] or NOT_RECORDED,
+            context_level=levels.get(
+                row["context_level"] or "", row["context_level"] or NOT_RECORDED
+            ),
+            edited=row["editted"],
+            insurer=(
+                row["for_denial__insurance_company_obj__name"]
+                or row["for_denial__insurance_company"]
+                or ""
+            ).strip()
+            or NOT_RECORDED,
+            category=(row["for_denial__triage_category"] or NOT_RECORDED).replace(
+                "_", " "
+            ),
+            outcome=outcome,
+            source=PROFESSIONAL if denial_id in by_professional else PATIENT,
+            credited=not too_late and sent.get(denial_id) not in LetterSent.not_ours(),
+        )
+    return list(out.values())
+
+
+def beta_interval(a: float, b: float) -> Tuple[float, float]:
+    """The middle 95% of Beta(a, b), by sampling with a fixed seed so the page
+    shows the same numbers on every load."""
+    low, high = np.quantile(
+        np.random.default_rng(0).beta(a, b, size=20_000), (0.025, 0.975)
+    )
+    return float(low), float(high)
+
+
+def _percents(rate: float, interval: Tuple[float, float]) -> Dict[str, float]:
+    low, high = interval
+    return {
+        "rate": rate * 100,
+        "low": low * 100,
+        "high": high * 100,
+        "span": (high - low) * 100,
+    }
+
+
+def tally(selected: Iterable[Case]) -> Dict[str, Any]:
+    """Counts, and the success rate among decided cases with its 95% interval
+    (Jeffreys prior). The rate is None with nothing decided, never 0%."""
+    counts = Counter(c.outcome for c in selected)
+    won, partial, lost = (counts[o] for o in AppealOutcome.decided())
+    decided = won + partial + lost
+    out: Dict[str, Any] = {
+        "cases": sum(counts.values()),
+        "won": won,
+        "partial": partial,
+        "lost": lost,
+        "wins": won + partial,
+        "decided": decided,
+        "undecided": sum(counts.values()) - decided,
+        "rate": None,
+    }
+    if decided:
+        wins = won + partial
+        out.update(
+            _percents(wins / decided, beta_interval(wins + 0.5, lost + 0.5)),
+        )
+    return out
+
+
+def breakdown(selected: List[Case], key: Callable[[Case], str]) -> List[Dict[str, Any]]:
+    """Success rate per group, each pulled toward the overall rate by
+    PRIOR_CASES cases, with small groups folded together and last."""
+    groups: Dict[str, List[Case]] = defaultdict(list)
+    for case in selected:
+        groups[key(case)].append(case)
+    small: List[Case] = []
+    for label in list(groups):
+        if sum(c.won is not None for c in groups[label]) < MIN_GROUP_DECIDED:
+            small += groups.pop(label)
+    overall = tally(selected)
+    base = (overall["wins"] + 0.5) / (overall["decided"] + 1)
+    rows = []
+    for label, members in [*groups.items(), (SMALL_GROUPS, small)]:
+        if not members:
+            continue
+        row = tally(members)
+        if row["decided"]:
+            a = row["wins"] + PRIOR_CASES * base
+            b = row["lost"] + PRIOR_CASES * (1 - base)
+            row.update(_percents(a / (a + b), beta_interval(a, b)))
+        rows.append({**row, "label": label, "small": label == SMALL_GROUPS})
+    rows.sort(key=lambda r: (r["small"], -r["decided"], r["label"]))
+    return rows
+
+
+def by_month(selected: List[Case]) -> List[Dict[str, Any]]:
+    """Cases by the month the letter was picked, newest first."""
+    months: Dict[datetime.date, List[Case]] = defaultdict(list)
+    for case in selected:
+        if case.picked_at is not None:
+            day = timezone.localtime(case.picked_at).date()
+            months[day.replace(day=1)].append(case)
+    rows = []
+    for month in sorted(months, reverse=True)[:MONTHS_SHOWN]:
+        row = tally(months[month])
+        row["month"] = month
+        row["undecided_share"] = row["undecided"] / row["cases"] * 100
+        rows.append(row)
+    return rows
+
+
+def reply_funnel(selected: Iterable[Case]) -> List[Dict[str, Any]]:
+    """How many people get from a letter to a reported result.
+
+    People, not emails: one follow-up covers all of a person's cases, and the
+    ones it stands in for are marked sent too. Professionals' cases are left
+    out, since their outcomes do not come from these emails."""
+    pro = set(
+        Denial.objects.filter(
+            Q(creating_professional__isnull=False)
+            | Q(primary_professional__isnull=False)
+        ).values_list("pk", flat=True)
+    )
+    mine = [c for c in selected if c.source == PATIENT and c.denial_id not in pro]
+    picked = {c.person for c in mine}
+    emailed = picked & set(
+        FollowUpSched.objects.filter(follow_up_sent=True).values_list(
+            "denial_id__hashed_email", flat=True
+        )
+    )
+    replied = picked & set(
+        FollowUp.objects.values_list("denial_id__hashed_email", flat=True)
+    )
+    decided = {c.person for c in mine if c.won is not None}
+    return [
+        {
+            "label": label,
+            "people": len(people),
+            "share": len(people) / len(picked) * 100 if picked else None,
+        }
+        for label, people in (
+            ("Picked a letter", picked),
+            ("Were sent a follow-up email", emailed),
+            ("Sent the follow-up form", replied),
+            ("Reported a win or a loss", decided),
+        )
+    ]
+
+
+def wins_by_model(
+    selected: Iterable[Case],
+    since: Optional[datetime.datetime] = None,
+    until: Optional[datetime.datetime] = None,
+) -> Dict[str, Tuple[int, int]]:
+    """(wins, decided) per model for letters picked in the window; unbounded,
+    it includes picks with no recorded time."""
+    wins: Counter = Counter()
+    decided: Counter = Counter()
+    for case in selected:
+        if case.won is None or not case.credited:
+            continue
+        if since is not None or until is not None:
+            if (
+                case.picked_at is None
+                or (since is not None and case.picked_at < since)
+                or (until is not None and case.picked_at >= until)
+            ):
+                continue
+        decided[case.model] += 1
+        wins[case.model] += case.won
+    return {model: (wins[model], n) for model, n in decided.items()}
+
+
+BREAKDOWNS: Tuple[Tuple[str, Callable[[Case], str]], ...] = (
+    ("Model", lambda c: c.model),
+    ("Prompt version", lambda c: c.prompt_version),
+    ("Context level", lambda c: c.context_level),
+    (
+        "Edited before it was picked",
+        lambda c: "Edited" if c.edited else "As generated",
+    ),
+    ("Insurer", lambda c: c.insurer),
+    ("Denial reason", lambda c: c.category),
+)
+
+
+class AppealOutcomesView(generic.TemplateView):
+    """Staff page: how often appeals win, as reported back to us, and what the
+    letters behind them have in common. Reads only."""
+
+    template_name = "appeal_outcomes.html"
+
+    def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
+        ctx = super().get_context_data(**kwargs)
+        source = self.request.GET.get("source")
+        if source not in dict(SOURCES):
+            source = "all"
+        every = cases()
+        selected = [c for c in every if source in ("all", c.source)]
+        # A case whose outcome is not about our letter leaves the breakdowns
+        # as undecided would: its letter's result is unknown.
+        letters = [
+            c if c.credited or c.won is None else replace(c, outcome=None)
+            for c in selected
+        ]
+        ctx.update(
+            title="Appeal Outcomes",
+            generated_at=timezone.now(),
+            source=source,
+            sources=SOURCES,
+            overall=tally(selected),
+            by_source=[
+                {**tally([c for c in every if c.source == s]), "label": label}
+                for s, label in SOURCES
+                if s != "all"
+            ],
+            not_credited=sum(
+                1 for c in selected if c.won is not None and not c.credited
+            ),
+            funnel=reply_funnel(every),
+            months=by_month(selected),
+            breakdowns=[
+                {"label": label, "rows": breakdown(letters, key)}
+                for label, key in BREAKDOWNS
+            ],
+            min_group=MIN_GROUP_DECIDED,
+            prior_cases=int(PRIOR_CASES),
+        )
+        return ctx

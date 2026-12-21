@@ -1,0 +1,6 @@
+{% comment %}
+A success rate as a number and a dot on a 0 to 100% track, the band being its
+95% interval. Takes row (rate, low, high, span). A dash, never 0%, with nothing
+decided.
+{% endcomment %}{% if row.rate is None %}<td class="num">&mdash;</td><td></td>{% else %}<td class="num">{{ row.rate|floatformat:0 }}% <span class="range">({{ row.low|floatformat:0 }}&ndash;{{ row.high|floatformat:0 }}%)</span></td>
+<td class="track-cell"><div class="track" title="{{ row.rate|floatformat:1 }}%, 95% interval {{ row.low|floatformat:1 }}% to {{ row.high|floatformat:1 }}%, {{ row.wins }} of {{ row.decided }} decided"><i class="band" style="left: {{ row.low|floatformat:'2u' }}%; width: {{ row.span|floatformat:'2u' }}%"></i><i class="dot" style="left: {{ row.rate|floatformat:'2u' }}%"></i></div></td>{% endif %}

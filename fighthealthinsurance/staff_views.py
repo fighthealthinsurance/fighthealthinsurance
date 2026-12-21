@@ -61,6 +61,7 @@ from dateutil.relativedelta import relativedelta
 from loguru import logger
 from urllib3.exceptions import ReadTimeoutError
 
+from fighthealthinsurance import appeal_outcomes
 from fighthealthinsurance import common_view_logic, forms as core_forms
 from fighthealthinsurance import experiments
 from fighthealthinsurance import letter_review, letter_review_highlight
@@ -3912,6 +3913,13 @@ class ModelUsageDashboardView(generic.TemplateView):
         for rows in model_tables:
             for r in rows:
                 r["state"] = states[r["model_name"]]
+        outcome_cases = appeal_outcomes.cases()
+        for w, (_slug, _label, since, until) in zip(windows_ctx, windows):
+            wins = appeal_outcomes.wins_by_model(outcome_cases, since, until)
+            for r in w["proposed_appeal"]:
+                r["reported_wins"], r["reported_decided"] = wins.get(
+                    r["model_name"], (0, 0)
+                )
         ctx["title"] = "ML Model Usage Dashboard"
         ctx["windows"] = windows_ctx
         ctx["view"] = view

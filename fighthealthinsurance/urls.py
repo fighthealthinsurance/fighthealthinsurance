@@ -35,6 +35,7 @@ from fighthealthinsurance.blog import BlogFeed
 from fighthealthinsurance import (
     agent_docs,
     assistant_handoff_views,
+    appeal_outcomes,
     assistant_terms_views,
     evaluator_accounts,
     fax_views,
@@ -208,6 +209,11 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         "timbit/help/model_usage",
         staff_member_required(staff_views.ModelUsageDashboardView.as_view()),
         name="model_usage_dashboard",
+    ),
+    path(
+        "timbit/help/appeal_outcomes",
+        staff_member_required(appeal_outcomes.AppealOutcomesView.as_view()),
+        name="appeal_outcomes",
     ),
     path(
         "timbit/help/plan_documents",
