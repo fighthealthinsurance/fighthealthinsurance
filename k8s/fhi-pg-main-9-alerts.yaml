@@ -12,7 +12,7 @@
 #       kubectl -n totallylegitco exec fhi-pg-main-9-1 -c postgres -- \
 #         curl -s localhost:9187/metrics | grep -E 'wal|archiver|backup'
 #     CNPG's default metric set has historically used the names below; adjust the
-#     expr if your build differs. The THRESHOLDS (20GB WAL, 26h backup age) are
+#     expr if your build differs. The THRESHOLDS (20GB WAL, 170h backup age) are
 #     the intent -- keep them even if you must rename a metric.
 #
 # WAL threshold math: pg_wal size is not exported directly as bytes, so we alert
@@ -93,17 +93,20 @@ spec:
 
         # ---- BACKUP AGE (silent backup failure) -----------------------------
         - alert: FhiPg9BackupTooOld
-          # daily schedule -> anything older than 26h is a missed/failed backup.
-          expr: (time() - cnpg_collector_last_available_backup_timestamp{namespace="totallylegitco", pod=~"fhi-pg-main-9-.*"}) > 93600
+          # weekly schedule -> anything older than 7d + 2h (170h) is a
+          # missed/failed backup. Recovery point is covered by the WAL
+          # archiver alerts, not this one.
+          expr: (time() - cnpg_collector_last_available_backup_timestamp{namespace="totallylegitco", pod=~"fhi-pg-main-9-.*"}) > 612000
           for: 30m
           labels:
             severity: critical
             cluster: fhi-pg-main-9
           annotations:
-            summary: "fhi-pg-main-9 last successful backup is >26h old"
+            summary: "fhi-pg-main-9 last successful base backup is >170h old"
             description: >-
-              No completed backup in over 26h (daily schedule). A restore would
-              lose >1 day. The -8 cluster went from 2026-03-30 with NO alert --
+              No completed base backup in over 170h (weekly schedule). A
+              restore would have to replay more than a week of WAL, and
+              retention may soon prune the only base it can start from. The -8 cluster went from 2026-03-30 with NO alert --
               do not let -9 repeat that.
 
         # ---- CLUSTER DEGRADED (Fault A: the outage itself) ------------------

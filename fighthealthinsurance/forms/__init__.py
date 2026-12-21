@@ -582,6 +582,8 @@ class FaxNumberCheckMixin:
 class FaxForm(DenialRefForm, FaxNumberCheckMixin):
     name = forms.CharField(
         required=True,
+        # FaxesToSend.name keeps it for a rebuilt cover.
+        max_length=300,
         label="Your full name",
         help_text="This will appear on the fax cover page.",
         widget=forms.TextInput(attrs={"placeholder": "e.g., Jane Smith"}),

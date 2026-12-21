@@ -14,11 +14,14 @@ text with no health plan words is kept but marked not a plan. Neither is
 looked up for a company. Staff can say a file is a plan, and its next
 reading then skips this check.
 
-A plan's text is read for its company (alink_company), and in the same
+A plan's text that gives its reader the statement of ERISA rights is read
+as an employer plan under ERISA, by the file's own words
+(read_erisa_rights): the first step of every look at its company
+(alink_company). The text is then read for its company, and in the same
 model reading for its insurer, plan year and plan type, which fill only
-the ones the row has empty (afill_plan_facts). A lookup that does not
-finish is counted on the row, and the hourly sweep looks again
-(aretry_company_lookups).
+the ones the row has empty (afill_plan_facts). A look that does not finish
+(the file's own words could not be read, or no model answered) is counted
+on the row, and the hourly sweep looks again (aretry_company_lookups).
 
 A PDF page with no text, or with text that reads as garbage
 (text_quality.is_garbled: a font with its own encoding gives dots or shifted
@@ -58,6 +61,8 @@ from fighthealthinsurance.plan_coverage_kind import (
     titled_drug_list,
 )
 from fighthealthinsurance.plan_document_kind import OTHER, PERSONAL, PLAN, document_kind
+from fighthealthinsurance.plan_erisa_rights import ERISA as _ERISA
+from fighthealthinsurance.plan_erisa_rights import states_erisa_rights
 from fighthealthinsurance.plan_sponsors import (
     SOURCE_MODEL,
     SOURCE_RULES,
@@ -461,8 +466,9 @@ async def aprocess_document(document_id: str) -> str:
                 f"Could not label policy document {document_id}'s kind: "
                 f"{type(e).__name__}"
             )
-        # The company is read from the text before cleaning, which may have
-        # taken a line that looked personal.
+        # The file's own words on ERISA are read first there, from the text
+        # as stored. The company is read from the text before cleaning,
+        # which may have taken a line that looked personal.
         await alink_company(document_id, text, cleaned)
     return stored
 
@@ -584,7 +590,10 @@ def label_kind(document_id: Any, kind: "CoverageKind") -> dict[str, Any]:
 
 #: A plan type we guessed (guess_erisa), which any reading replaces.
 SOURCE_GUESS = PolicyDocument.PLAN_TYPE_GUESSED
-GUESSED_PLAN_TYPE = "employer_erisa"
+#: A plan type the file's own words state (read_erisa_rights).
+SOURCE_STATED = PolicyDocument.PLAN_TYPE_STATED
+EMPLOYER_ERISA = "employer_erisa"
+GUESSED_PLAN_TYPE = EMPLOYER_ERISA
 #: A plan type nobody gave: not the person, not a reading, not staff.
 NO_PLAN_TYPE = Q(plan_category__in=("", "unknown")) & ~Q(
     plan_category_source=SOURCE_STAFF
@@ -616,8 +625,6 @@ _MAY_NOT_BE_PRIVATE = re.compile(
     r"|sacred)s?(?![\w'])",
     re.IGNORECASE,
 )
-#: ERISA, by its acronym or its full name.
-_ERISA = r"(?:erisa|employee\s+retirement\s+income\s+security\s+act(?:\s+of\s+1974)?)"
 #: Words anywhere in a file that say its plan may not be under ERISA, wider
 #: than the ones a stated plan type is checked by: here a miss is a wrong guess.
 _MAY_NOT_BE_ERISA = re.compile(
@@ -667,15 +674,59 @@ def may_guess_erisa(
     text = text or ""
     if _MAY_NOT_BE_ERISA.search(text):
         return False
+    return not _first_page_says_another_kind(text)
+
+
+def _first_page_says_another_kind(text: str) -> bool:
+    """Whether the first page gives a kind of coverage that is not an
+    employer's plan under ERISA."""
     # A group Medicare plan reads as through work, but Medicare's rules
     # apply to it, not ERISA's.
     if names_medicare_plan(text):
-        return False
+        return True
     # coverage_kind gives no kind on a page through work, so this is read alone.
     if titled_drug_list(text):
-        return False
+        return True
     kind = coverage_kind(text)
-    return not kind.plan_category and not kind.document_type
+    return bool(kind.plan_category or kind.document_type)
+
+
+def may_read_erisa(
+    *, document_type: str, plan_category: str, plan_category_source: str, text: str
+) -> bool:
+    """Whether a shared file with no plan type, or only a guessed one, is
+    read as an employer plan under ERISA: its own text gives its reader the
+    statement of ERISA rights (plan_erisa_rights.states_erisa_rights), and
+    it is not a drug list by its type or its first page's title, or another
+    kind of coverage or a Medicare plan by its first page. A reading of the
+    file's own words, not a guess, and it needs no company."""
+    if document_type == PolicyDocument.DOCUMENT_TYPE_FORMULARY:
+        return False
+    if plan_category_source != SOURCE_GUESS and (
+        plan_category not in ("", "unknown") or plan_category_source == SOURCE_STAFF
+    ):
+        return False
+    text = text or ""
+    return states_erisa_rights(text) and not _first_page_says_another_kind(text)
+
+
+def read_erisa_rights(document_id: Any, text: str) -> bool:
+    """Mark the shared row, read as ready, as an employer plan under ERISA
+    where its text says so (may_read_erisa), as the file's own words. True
+    when it was."""
+    row = (
+        ready_row(document_id)
+        .values("document_type", "plan_category", "plan_category_source")
+        .first()
+    )
+    if row is None or not may_read_erisa(text=text, **row):
+        return False
+    # Only a row still as it was judged.
+    return bool(
+        ready_row(document_id)
+        .filter(EMPTY_PLAN_FACTS["plan_category"], document_type=row["document_type"])
+        .update(plan_category=EMPLOYER_ERISA, plan_category_source=SOURCE_STATED)
+    )
 
 
 def guess_erisa(document_id: Any, text: str) -> bool:
@@ -879,18 +930,32 @@ def lookup_finished(reading: "PlanReading") -> bool:
 
 
 async def alink_company(document_id: str, text: str, cleaned_text: str) -> bool:
-    """Link the shared row to the company its text names as plan sponsor,
+    """Read the shared row's own words for a statement of ERISA rights
+    (read_erisa_rights), from ``cleaned_text``, the text as stored. Then
+    link the row to the company its text names as plan sponsor,
     adding the company to the list if it's new (a plan through work only:
     PolicyDocument.through_work); then settle an insurer copied from the
     appeal (asettle_carried_insurer), and fill the insurer, plan year and
     plan type our model found where the row has none (afill_plan_facts),
-    checked against ``cleaned_text``, the text as stored. The order
-    link_plan_sponsors uses: a failure settling or filling never costs the
-    row its company. True when the lookup finished. One that did not (an
-    error, or not lookup_finished) is counted on the row
-    (company_lookup_failures); the reading itself stands."""
+    checked against ``cleaned_text``. The order link_plan_sponsors uses: the
+    file's own words come before our model's plan type, so when they could
+    not be read no model is asked in this look, and the next look reads
+    them first; and a failure settling or filling never costs the row its
+    company. True when the lookup finished. One that did not (an error, or
+    not lookup_finished) is counted on the row (company_lookup_failures);
+    the reading itself stands."""
     from fighthealthinsurance.plan_sponsors import link_sponsor
 
+    try:
+        await database_sync_to_async(read_erisa_rights)(document_id, cleaned_text)
+    except Exception as e:
+        # Else our model's plan type would fill first. The class only, as below.
+        logger.warning(
+            f"Could not read policy document {document_id} for a statement "
+            f"of ERISA rights, so no model is asked: {type(e).__name__}"
+        )
+        await _acount_lookup_failure(document_id)
+        return False
     try:
         found = await afind_company(text, cleaned_text)
         # Only a plan through work has a company. A plan type our model reads
@@ -957,8 +1022,10 @@ async def aretry_company_lookups(limit: int = MAX_LOOKUPS_PER_RUN) -> int:
     """Look again, from their cleaned text, for the companies of up to
     ``limit`` shared rows whose lookup did not finish, fewer than
     MAX_COMPANY_LOOKUPS times. Starts none after LOOKUP_RUN_SECONDS, and
-    stops at the first that does not finish: the models are likely down,
-    and the rest keep their tries. Returns how many finished."""
+    stops at the first that does not finish, whether no model answered or
+    the row's own words on ERISA could not be read (alink_company): the
+    models, or the database, are likely down, and the rest keep their
+    tries. Returns how many finished."""
     started = time.monotonic()
     ids = [pk async for pk in _lookups_due().values_list("pk", flat=True)[:limit]]
     finished = 0
