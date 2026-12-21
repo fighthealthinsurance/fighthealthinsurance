@@ -1215,7 +1215,12 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             appeal.pending = True
             # Only these fields, so a document replaced meanwhile stays.
             appeal.save(
-                update_fields=["pending_patient", "pending_professional", "pending"]
+                update_fields=[
+                    "pending_patient",
+                    "pending_professional",
+                    "pending",
+                    "mod_date",
+                ]
             )
             return Response(
                 data=serializers.StatusResponseSerializer(
@@ -1231,7 +1236,12 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             appeal.pending_professional = False
             appeal.pending = False
             appeal.save(
-                update_fields=["pending_patient", "pending_professional", "pending"]
+                update_fields=[
+                    "pending_patient",
+                    "pending_professional",
+                    "pending",
+                    "mod_date",
+                ]
             )
             staged = SendFaxHelper.stage_appeal_as_fax(
                 appeal, email=current_user.email, professional=True

@@ -394,7 +394,7 @@ class ReplacedAppealDocumentTest(_StoredFilesTestCase):
     def replace(self):
         from fighthealthinsurance.models import delete_replaced_file_on_commit
 
-        old = self.appeal_row.document_enc
+        old = self.appeal_row.document_enc.name
         self.appeal_row.document_enc = ContentFile(b"%PDF-1.4 two", name="a.pdf")
         with self.captureOnCommitCallbacks(execute=True):
             self.appeal_row.save()

@@ -5932,22 +5932,22 @@ for _model in STORED_FILE_MODELS:
 
 
 def delete_replaced_file_on_commit(
-    instance: models.Model, field: str, old_file: typing.Any
+    instance: models.Model, field: str, old_name: typing.Optional[str]
 ) -> None:
     """Remove the file a row's ``field`` named before it was given a new one,
     once the transaction commits and unless another row still names it.
     Django leaves the old file in storage when a file field is reassigned.
 
-    ``old_file`` is the field's value read before the new one was assigned;
-    call this after the row is saved, so it no longer names the old file."""
-    if not old_file or old_file.name == getattr(instance, field).name:
+    ``old_name`` is the name the stored row held before this save; call
+    this after the row is saved, so it no longer names the old file."""
+    if not old_name or old_name == getattr(instance, field).name:
         return
     # A copy on a row of its own: FieldFile.delete() blanks the field on the
     # row it belongs to, which here would blank the new file's name.
     model = type(instance)
     file_field = model._meta.get_field(field)
     assert isinstance(file_field, models.FileField)
-    detached = file_field.attr_class(model(pk=instance.pk), file_field, old_file.name)
+    detached = file_field.attr_class(model(pk=instance.pk), file_field, old_name)
     _delete_files_on_commit(model, instance.pk, [(field, detached)])
 
 

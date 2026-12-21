@@ -275,7 +275,7 @@ class AppealFileViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
 
-    def expired_appeal(self, with_fax, linked=True):
+    def expired_appeal(self, with_fax, linked=True, fax_text="This is a test appeal."):
         """One of the patient's own appeals whose stored PDF has expired."""
         from fighthealthinsurance.models import Denial, FaxesToSend
 
@@ -293,6 +293,7 @@ class AppealFileViewTest(TestCase):
                 email="p@example.com",
                 denial_id=denial,
                 paid=False,
+                appeal_text=fax_text,
                 combined_document_enc=appeal.document_enc,
             )
             if linked:
@@ -301,6 +302,7 @@ class AppealFileViewTest(TestCase):
         self.do_login(
             username="initiial_patient@example.com", password=self.user_password
         )
+        self.expired = appeal
         return self.client.get(
             reverse("appeal_file_view", kwargs={"appeal_uuid": appeal.uuid})
         )
@@ -327,6 +329,22 @@ class AppealFileViewTest(TestCase):
         ):
             response = self.expired_appeal(with_fax=True, linked=False)
         self.assertEqual(response.status_code, 200)
+
+    def test_rebuilding_from_an_unlinked_fax_links_it_to_the_appeal(self):
+        from unittest.mock import patch
+
+        from fighthealthinsurance.models import FaxesToSend
+
+        with patch.object(
+            FaxesToSend, "get_fax_document", return_value=b"%PDF rebuilt"
+        ):
+            self.expired_appeal(with_fax=True, linked=False)
+        self.expired.refresh_from_db()
+        self.assertIsNotNone(self.expired.fax)
+
+    def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_another_letter(self):
+        response = self.expired_appeal(with_fax=True, fax_text="An earlier letter.")
+        self.assertEqual(response.status_code, 404)
 
     def test_an_expired_appeal_pdf_with_no_fax_is_not_found(self):
         response = self.expired_appeal(with_fax=False)
