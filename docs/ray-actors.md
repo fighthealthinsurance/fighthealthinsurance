@@ -31,6 +31,8 @@ the text people entered, which it never changes. The rules are in
 network calls. Each deploy's launch job starts it. A run reads every row and
 writes only those whose stored value differs, so it also picks up rows added
 or edited since the last run, and a change to the rules.
+Staff see the result in the normalized version of the Procedures Denied Chart,
+linked from the staff dashboard next to the as-entered one.
 
 ```bash
 python manage.py normalize_denied_items           # on the Ray cluster

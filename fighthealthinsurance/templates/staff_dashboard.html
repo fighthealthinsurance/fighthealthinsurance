@@ -230,8 +230,14 @@
       </li>
       <li>
         <a href="{% url 'charts:procedures_denied_chart' %}">
-          <strong>Procedures Denied Chart</strong>
-          <div class="link-description">View chart of denied procedures</div>
+          <strong>Procedures Denied Chart (as entered)</strong>
+          <div class="link-description">View chart of denied procedures, as people entered them</div>
+        </a>
+      </li>
+      <li>
+        <a href="{% url 'charts:procedures_denied_normalized_chart' %}">
+          <strong>Procedures Denied Chart (normalized)</strong>
+          <div class="link-description">View chart of denied procedures, with different spellings grouped together</div>
         </a>
       </li>
       <li>
