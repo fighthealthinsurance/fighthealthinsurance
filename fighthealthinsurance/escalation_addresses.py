@@ -248,6 +248,14 @@ _APPEAL_UPHELD_RE = re.compile(
     r"(decision|determination|denial)\b[^.;:!?\n]{0,60}?"
     r"\b(stands|remains|(is|was|has\s+been|have\s+been)\s+"
     r"(upheld|maintained|affirmed|reaffirmed|unchanged))\b"
+    # An appeal said to be denied: "your first-level appeal was denied",
+    # "we denied your appeal". A later level named so is read by
+    # _later_level_decided; "we denied your second-level appeal" has no
+    # first-level word before "appeal", so it does not match here.
+    r"|\bappeals?\s+(?:was|were|has\s+been|have\s+been|is|are)\s+"
+    r"(?:also\s+)?denied\b"
+    r"|\bdenied\s+your\s+(?:(?:first|1st|initial)[- ]level\s+"
+    r"|level[- ](?:1|one|i)\s+)?appeal\b"
     r")",
     re.IGNORECASE | re.UNICODE | re.DOTALL,
 )
@@ -370,6 +378,16 @@ def _subclause_breaks(denial_text: str, start: int, end: int) -> List[int]:
     )
 
 
+def _states_decision(text: str) -> bool:
+    """Whether *text* states a decision (_DECISION_RE) that is not negated:
+    "has not been decided" and "has not yet been reviewed and decided" are
+    no decision."""
+    return any(
+        not _NEGATED_RE.search(text[: match.start()])
+        for match in _DECISION_RE.finditer(text)
+    )
+
+
 def _later_level_decided(denial_text: str) -> bool:
     """Whether the letter states a decision on a second- or third-level
     appeal (see _LATER_LEVEL_RE).
@@ -418,13 +436,13 @@ def _later_level_decided(denial_text: str) -> bool:
             denial_text[c_start:c_end]
         ) or _PENDING_RE.search(rest):
             continue
-        if _DECISION_RE.search(denial_text[c_start:c_end]):
+        if _states_decision(denial_text[c_start:c_end]):
             return True
         later = denial_text[c_end:s_end]
         for clause in _CLAUSE_BREAK_RE.split(later):
             if _OTHER_APPEAL_RE.search(clause) or _LATER_LEVEL_RE.search(clause):
                 break
-            if _DECISION_RE.search(clause):
+            if _states_decision(clause):
                 return True
     return False
 

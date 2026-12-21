@@ -634,6 +634,38 @@ class AppealLevelTest(TestCase):
                 denial = _FakeDenial(denial_text=text)
                 self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FINAL)
 
+    def test_a_denied_first_level_appeal_makes_the_next_one_second_level(self):
+        for text in (
+            "Your first-level appeal was denied. You may request a second-level appeal.",
+            "We denied your appeal.",
+            "Your level 1 appeal has been denied and a level 2 appeal is available within 60 days.",
+        ):
+            with self.subTest(text=text):
+                denial = _FakeDenial(denial_text=text)
+                self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
+
+    def test_an_appeal_that_may_be_denied_is_still_first_level(self):
+        denial = _FakeDenial(
+            denial_text=(
+                "Your request was denied. If your appeal is denied, you may "
+                "request external review."
+            )
+        )
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
+
+    def test_a_later_level_appeal_not_yet_decided_is_not_final(self):
+        for text in (
+            "Your second-level appeal has not been decided.",
+            "Your second-level appeal has not yet been decided.",
+        ):
+            with self.subTest(text=text):
+                denial = _FakeDenial(denial_text=text)
+                self.assertNotEqual(appeal_level(denial), APPEAL_LEVEL_FINAL)
+
+    def test_a_denied_second_level_appeal_is_final(self):
+        denial = _FakeDenial(denial_text="Your second-level appeal was denied.")
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FINAL)
+
     def test_no_letter_text_names_no_level(self):
         for text in ("", "   ", None):
             with self.subTest(text=text):
