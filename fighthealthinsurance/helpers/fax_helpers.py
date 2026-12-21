@@ -145,6 +145,10 @@ def _blocking_dispatch_or_ray_fax(hashed_email: str, fax_uuid: str) -> None:
             raise
 
 
+class DirectFaxRefused(Exception):
+    """A daily limit turned a direct fax down; the message is for the page."""
+
+
 @dataclass
 class FaxHelperResults:
     """Results from staging a fax for sending."""
@@ -217,14 +221,19 @@ class SendFaxHelper:
         return FaxHelperResults(uuid=str(fts.uuid), hashed_email=hashed_email)
 
     @classmethod
-    def direct_fax_refusal(cls, email: str, fax_number: str) -> Optional[str]:
+    def direct_fax_refusal(
+        cls, email: str, fax_number: str, exclude_pk: Optional[int] = None
+    ) -> Optional[str]:
         """Why the direct fax page can't take another fax from ``email`` to
         ``fax_number`` right now, in words for the page, or None when it can.
         See DIRECT_FAX_PER_EMAIL, DIRECT_FAX_PER_NUMBER and
-        DIRECT_FAX_DAILY_LIMIT."""
+        DIRECT_FAX_DAILY_LIMIT. ``exclude_pk`` is the asking request's own
+        reservation (stage_direct_fax), which is not counted against it."""
         recent = FaxesToSend.objects.filter(
             direct=True, date__gte=timezone.now() - DIRECT_FAX_WINDOW
         )
+        if exclude_pk is not None:
+            recent = recent.exclude(pk=exclude_pk)
         daily_limit = getattr(
             settings, "DIRECT_FAX_DAILY_LIMIT", DIRECT_FAX_DAILY_LIMIT
         )
@@ -258,7 +267,16 @@ class SendFaxHelper:
         cls, document: bytes, email: str, fax_number: str, name: str
     ) -> FaxHelperResults:
         """Stage an uploaded PDF as a direct fax (FaxesToSend.direct) and
-        start sending it.
+        start sending it, or raise DirectFaxRefused when a daily limit is
+        reached (direct_fax_refusal).
+
+        The limits are checked after the fax's row is created, so the row is
+        the request's reservation. Run outside a transaction, as views are
+        (ATOMIC_REQUESTS is off), each row is committed before its own count
+        runs, so of several requests at once the one past a limit always
+        counts enough rows to be refused; checking before creating let them
+        all through together (review). The worst case is the other way:
+        requests racing for the last place may all be refused.
 
         The fax is marked asked-to-send (paid) only once a sender has it, as
         stage_appeal_as_fax links its appeal only then: stranded_faxes takes
@@ -278,6 +296,10 @@ class SendFaxHelper:
             appeal_text="",
             destination=fax_number,
         )
+        refusal = cls.direct_fax_refusal(email, fax_number, exclude_pk=fts.pk)
+        if refusal is not None:
+            fts.delete()
+            raise DirectFaxRefused(refusal)
         try:
             # The field encrypts what it stores.
             fts.combined_document_enc.save(

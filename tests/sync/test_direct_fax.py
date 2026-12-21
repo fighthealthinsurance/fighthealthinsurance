@@ -153,6 +153,46 @@ class DirectFaxViewTest(TestCase):
         self.post()
         dispatch.assert_called_once()
 
+    @patch(DISPATCH)
+    def test_another_requests_reservation_counts_toward_the_limit(self, dispatch):
+        # A request racing this one has created its row (paid=False, no
+        # document yet) but not finished: it still holds a place.
+        for _ in range(DIRECT_FAX_PER_EMAIL - 1):
+            direct_fax_row()
+        direct_fax_row(paid=False)
+        response = self.post()
+        self.assertContains(response, "the most we can send for one person")
+        dispatch.assert_not_called()
+
+    @patch(DISPATCH)
+    def test_a_refused_request_leaves_no_reservation_behind(self, _dispatch):
+        for _ in range(DIRECT_FAX_PER_EMAIL):
+            direct_fax_row()
+        self.post()
+        self.assertEqual(FaxesToSend.objects.count(), DIRECT_FAX_PER_EMAIL)
+
+    @patch(
+        "fighthealthinsurance.fax_views.fax_checkout_url",
+        side_effect=RuntimeError("stripe is down"),
+    )
+    @patch(DISPATCH)
+    def test_a_checkout_failure_still_says_the_fax_is_sending(
+        self, dispatch, _checkout
+    ):
+        response = self.post(fax_pwyw="5")
+        self.assertRedirects(
+            response,
+            reverse("direct-fax-sent") + "?payment=unavailable",
+            fetch_redirect_response=False,
+        )
+        dispatch.assert_called_once()
+
+    def test_sent_page_says_when_payment_could_not_start(self):
+        response = self.client.get(
+            reverse("direct-fax-sent"), {"payment": "unavailable"}
+        )
+        self.assertContains(response, "please don't send it again")
+
     @patch(DISPATCH, side_effect=RuntimeError("no sender reachable"))
     def test_a_failed_dispatch_keeps_nothing_and_says_so(self, _dispatch):
         response = self.post()

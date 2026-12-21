@@ -10,6 +10,9 @@ Stripe after paying (paid) or cancelling. Cancelling doesn't stop the fax.
 <div class="fhi-page">
 {% include "partials/page_title.html" with title="Your fax is on its way" %}
 <div class="fhi-stack">
+{% if payment_unavailable %}
+<p>We couldn't open the payment page just now, so nothing was charged. That doesn't affect your fax: it's already sending, so please don't send it again.</p>
+{% endif %}
 {% if paid %}
 <p>Thank you for paying for your fax: it helps us keep the fax machine running for everyone.</p>
 {% endif %}

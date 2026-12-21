@@ -23,6 +23,7 @@ from fighthealthinsurance.helpers.fax_helpers import (
     MAX_RESENDS_PER_NUMBER,
     RESEND_DELIVERED,
     RESEND_IN_PROGRESS,
+    DirectFaxRefused,
     FaxHelperResults,
     SendFaxHelper,
 )
@@ -500,10 +501,6 @@ class DirectFaxView(generic.FormView):
         if amount_error is not None:
             form.add_error(None, amount_error)
             return self.form_invalid(form)
-        refusal = SendFaxHelper.direct_fax_refusal(data["email"], data["fax_phone"])
-        if refusal is not None:
-            form.add_error(None, refusal)
-            return self.form_invalid(form)
         try:
             staged = SendFaxHelper.stage_direct_fax(
                 document=form.document_bytes,
@@ -511,6 +508,9 @@ class DirectFaxView(generic.FormView):
                 fax_number=data["fax_phone"],
                 name=data["name"],
             )
+        except DirectFaxRefused as refusal:
+            form.add_error(None, str(refusal))
+            return self.form_invalid(form)
         except Exception:
             logger.opt(exception=True).error("Could not stage a direct fax")
             form.add_error(
@@ -522,8 +522,8 @@ class DirectFaxView(generic.FormView):
         if fax_amount == 0:
             return redirect("direct-fax-sent")
         sent_url = self.request.build_absolute_uri(reverse("direct-fax-sent"))
-        return redirect(
-            fax_checkout_url(
+        try:
+            checkout_url = fax_checkout_url(
                 self.request,
                 staged,
                 email=data["email"],
@@ -534,7 +534,17 @@ class DirectFaxView(generic.FormView):
                 cancel_url=sent_url,
                 product_label="Fax",
             )
-        )
+        except Exception:
+            # The fax is already sending, so an error page here would read
+            # as a failed fax, and sending the form again would fax it twice
+            # (review). The sent page says payment couldn't start.
+            logger.opt(exception=True).error(
+                "Could not start checkout for a direct fax that is sending"
+            )
+            return redirect(
+                reverse("direct-fax-sent") + "?" + urlencode({"payment": "unavailable"})
+            )
+        return redirect(checkout_url)
 
 
 class DirectFaxSentView(generic.TemplateView):
@@ -545,7 +555,9 @@ class DirectFaxSentView(generic.TemplateView):
 
     def get_context_data(self, **kwargs):
         return super().get_context_data(
-            paid=self.request.GET.get("paid") == "1", **kwargs
+            paid=self.request.GET.get("paid") == "1",
+            payment_unavailable=self.request.GET.get("payment") == "unavailable",
+            **kwargs,
         )
 
 
