@@ -495,7 +495,7 @@ class AppealOutcome(models.TextChoices):
 
 
 # Answers the follow-up form offers (FollowUpForm.Appeal_Result_Choices). The
-# 0287 migration holds a frozen copy for its backfill.
+# 0289 migration holds a frozen copy for its backfill.
 _FOLLOWUP_ANSWER_OUTCOMES: dict[str, AppealOutcome] = {
     "Yes": AppealOutcome.WON,
     "Partial": AppealOutcome.PARTIAL,

@@ -1,6 +1,6 @@
-"""Fill in the outcome columns 0287 added, from the answers already stored.
+"""Fill in the outcome columns 0288 added, from the answers already stored.
 
-Kept apart from 0287 and not atomic: on PostgreSQL, 0287's AddFields hold
+Kept apart from 0288 and not atomic: on PostgreSQL, 0288's AddFields hold
 ACCESS EXCLUSIVE locks on denial, followup and appeal until their transaction
 ends, and this backfill must not run inside it. Here each statement or batch
 commits on its own, so no lock is held for long and a failed run can simply
@@ -129,7 +129,7 @@ class Migration(migrations.Migration):
     atomic = False
 
     dependencies = [
-        ("fighthealthinsurance", "0287_appeal_outcome"),
+        ("fighthealthinsurance", "0288_appeal_outcome"),
     ]
 
     operations = [

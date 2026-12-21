@@ -201,11 +201,11 @@ class TestFollowUpRepliesKeepTheMostDefiniteOutcome(TestCase):
 
 
 class TestBackfillMigration(TestCase):
-    """0288's backfill, run against rows written the old way."""
+    """0289's backfill, run against rows written the old way."""
 
     def setUp(self):
         self.migration = importlib.import_module(
-            "fighthealthinsurance.migrations.0288_backfill_appeal_outcome"
+            "fighthealthinsurance.migrations.0289_backfill_appeal_outcome"
         )
 
     def _old_style_reply(self, denial: Denial, answer: str, day: datetime.date):
