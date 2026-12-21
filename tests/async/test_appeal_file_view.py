@@ -342,6 +342,42 @@ class AppealFileViewTest(TestCase):
         self.expired.refresh_from_db()
         self.assertIsNotNone(self.expired.fax)
 
+    def test_an_expired_appeal_pdf_is_rebuilt_from_an_unlinked_fax_that_rebuilt_first(
+        self,
+    ):
+        """The fax's sender rebuilt its PDF, under a new name, before any
+        download: the fax is found by its denial and letter instead."""
+        from unittest.mock import patch
+
+        from fighthealthinsurance.models import Denial, FaxesToSend
+
+        denial = Denial.objects.create(hashed_email="h")
+        appeal = Appeal.objects.create(
+            appeal_text="This is a test appeal.",
+            document_enc=SimpleUploadedFile("mine.pdf", b"Test PDF content"),
+            patient_user=self.primary_patient_user,
+            for_denial=denial,
+        )
+        appeal.document_enc.storage.delete(appeal.document_enc.name)
+        FaxesToSend.objects.create(
+            hashed_email="h",
+            email="p@example.com",
+            denial_id=denial,
+            paid=False,
+            appeal_text=appeal.appeal_text,
+            combined_document_enc=SimpleUploadedFile("rebuilt.pdf", b"rebuilt"),
+        )
+        self.do_login(
+            username="initiial_patient@example.com", password=self.user_password
+        )
+        with patch.object(
+            FaxesToSend, "get_fax_document", return_value=b"%PDF rebuilt"
+        ):
+            response = self.client.get(
+                reverse("appeal_file_view", kwargs={"appeal_uuid": appeal.uuid})
+            )
+        self.assertEqual(response.status_code, 200)
+
     def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_another_letter(self):
         response = self.expired_appeal(with_fax=True, fax_text="An earlier letter.")
         self.assertEqual(response.status_code, 404)

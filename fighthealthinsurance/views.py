@@ -22,6 +22,7 @@ from django.conf import settings
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
+from django.db.models import Q
 from django.http import (
     Http404,
     HttpRequest,
@@ -3882,10 +3883,16 @@ class AppealFileView(View):
             if fax is None:
                 # The link is saved after the fax is dispatched and can fail
                 # on its own, so a fax that shares the PDF's name serves as
-                # well. Linked now: rebuilding gives the fax's PDF a new name.
-                fax = models.FaxesToSend.objects.filter(
-                    combined_document_enc=appeal.document_enc.name
-                ).first()
+                # well, and so does one of the same letter for the same
+                # denial: a fax that has rebuilt its PDF has a new name for
+                # it. Linked now, so later downloads need neither.
+                same_document = Q(combined_document_enc=appeal.document_enc.name)
+                if appeal.for_denial_id:
+                    same_document |= Q(
+                        denial_id=appeal.for_denial_id,
+                        appeal_text=appeal.appeal_text,
+                    )
+                fax = models.FaxesToSend.objects.filter(same_document).first()
                 if fax is not None:
                     models.Appeal.objects.filter(pk=appeal.pk, fax__isnull=True).update(
                         fax=fax
