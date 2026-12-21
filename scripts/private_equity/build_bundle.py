@@ -1,0 +1,149 @@
+"""Build static/private_equity.json from CMS's public ownership files.
+
+Usage: python -I scripts/private_equity/build_bundle.py --raw-dir DIR
+
+Counts what each Medicare provider reported about itself and its owners. See
+README.md for the files, what the flags mean and why they undercount.
+"""
+
+import argparse
+import csv
+import hashlib
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+OUT = (
+    Path(__file__).resolve().parents[2]
+    / "fighthealthinsurance"
+    / "static"
+    / "private_equity.json"
+)
+
+# key, label, owners file prefix, enrollments file prefix
+SETTINGS = [
+    ("nursing_homes", "Nursing homes", "SNF_All_Owners", "SNF_Enrollments"),
+    ("hospitals", "Hospitals", "Hospital_Owners", "Hospital_Enrollments"),
+    ("hospices", "Hospices", "Hospice_All_Owners", "Hospice_Enrollments"),
+    ("home_health", "Home health agencies", "HHA_All_Owners", "HHA_Enrollments"),
+]
+
+STATES = (
+    "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS "
+    "MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY"
+).split()
+
+PE = "PRIVATE EQUITY COMPANY - OWNER"
+REIT = "REIT - OWNER"
+
+
+def newest(raw: Path, prefix: str) -> Path:
+    """The latest dated file for a prefix, e.g. SNF_All_Owners_2026.11.12.csv."""
+    files = sorted(raw.glob(f"{prefix}_*.csv"))
+    if not files:
+        raise SystemExit(f"missing {prefix}_*.csv in {raw}")
+    return files[-1]
+
+
+def file_date(path: Path) -> str:
+    m = re.search(r"(\d{4})\.(\d{2})\.(\d{2})\.csv$", path.name)
+    if not m:
+        raise SystemExit(f"no date in {path.name}")
+    return "-".join(m.groups())
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def read(path: Path):
+    with path.open(encoding="latin-1", newline="") as f:
+        yield from csv.DictReader(f)
+
+
+def tally(key: str, owners: Path, enrollments: Path) -> dict:
+    providers = {}
+    for r in read(enrollments):
+        # Hospital units (psychiatric, rehabilitation, swing bed) have a letter in their number.
+        if key == "hospitals" and not r["CCN"].isdigit():
+            continue
+        kind = r.get("PROPRIETARY NONPROFIT") or r.get("PROPRIETARY_NONPROFIT") or ""
+        providers[r["ENROLLMENT ID"]] = (r["ENROLLMENT STATE"], kind)
+
+    answered, pe, reit = set(), set(), set()
+    for r in read(owners):
+        e = r["ENROLLMENT ID"]
+        if e not in providers:
+            continue
+        if r[PE] in ("Y", "N"):
+            answered.add(e)
+        if r[PE] == "Y":
+            pe.add(e)
+        if r[REIT] == "Y":
+            reit.add(e)
+
+    def counts(ids) -> dict:
+        ids = set(ids)
+        kinds = Counter(providers[e][1] for e in ids)
+        return {
+            "providers": len(ids),
+            "for_profit": kinds["P"],
+            "nonprofit": kinds["N"],
+            "kind_not_given": len(ids) - kinds["P"] - kinds["N"],
+            "answered": len(ids & answered),
+            "pe_reported": len(ids & pe),
+            "reit_reported": len(ids & reit),
+        }
+
+    by_state = {}
+    for st in STATES:
+        by_state[st] = counts(e for e, (s, _) in providers.items() if s == st)
+    in_states = [e for e, (s, _) in providers.items() if s in by_state]
+    return {
+        "us": counts(providers),
+        "states_and_dc": counts(in_states),
+        "by_state": by_state,
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--raw-dir", type=Path, required=True)
+    args = ap.parse_args()
+
+    bundle: dict = {"settings": [], "sources": []}
+    for key, label, owners_prefix, enroll_prefix in SETTINGS:
+        owners = newest(args.raw_dir, owners_prefix)
+        enrollments = newest(args.raw_dir, enroll_prefix)
+        if file_date(owners) != file_date(enrollments):
+            raise SystemExit(
+                f"{owners.name} and {enrollments.name} are different releases"
+            )
+        result = tally(key, owners, enrollments)
+        bundle["settings"].append(
+            {"key": key, "label": label, "as_of": file_date(owners), **result}
+        )
+        for p in (owners, enrollments):
+            bundle["sources"].append(
+                {"setting": key, "file": p.name, "sha256": sha256(p)}
+            )
+        us = result["us"]
+        print(
+            f"{label}: {us['providers']:,} providers, "
+            f"{us['for_profit'] / us['providers']:.1%} for-profit, "
+            f"{us['answered'] / us['providers']:.1%} answered, "
+            f"{us['pe_reported']:,} report a private equity owner, "
+            f"{us['reit_reported']:,} a real estate trust"
+        )
+
+    OUT.write_text(json.dumps(bundle, indent=1, sort_keys=True) + "\n")
+    print(f"wrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()

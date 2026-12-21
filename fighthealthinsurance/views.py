@@ -593,6 +593,63 @@ class CoverageCostsView(StaticIshView):
     template_name = "coverage_costs.html"
 
 
+@functools.lru_cache(maxsize=1)
+def private_equity_numbers() -> dict[str, typing.Any]:
+    """What Medicare providers reported about their owners, from
+    static/private_equity.json (scripts/private_equity/), ready to print."""
+    from fighthealthinsurance.state_help import get_state_help_by_abbreviation
+
+    text = read_static_text("private_equity.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity.json is missing")
+    bundle = json.loads(text)
+
+    def cell(counts: dict) -> dict:
+        n = counts["providers"]
+        return {
+            "providers": f"{n:,}",
+            "for_profit": f"{round(100 * counts['for_profit'] / n)}%" if n else "",
+            "pe_reported": f"{counts['pe_reported']:,}",
+            "reit_reported": f"{counts['reit_reported']:,}",
+        }
+
+    settings_ = []
+    for s in bundle["settings"]:
+        as_of = date.fromisoformat(s["as_of"])
+        settings_.append(
+            {
+                "key": s["key"],
+                "label": s["label"],
+                "as_of": f"{as_of:%B} {as_of.day}, {as_of.year}",
+                **cell(s["us"]),
+            }
+        )
+    states = []
+    for abbr in bundle["settings"][0]["by_state"]:
+        help_ = get_state_help_by_abbreviation(abbr)
+        states.append(
+            {
+                "abbr": abbr,
+                "name": help_.name if help_ else abbr,
+                "cells": [cell(s["by_state"][abbr]) for s in bundle["settings"]],
+            }
+        )
+    states.sort(key=lambda r: r["name"])
+    return {"settings": settings_, "states": states}
+
+
+class PrivateEquityView(StaticIshView):
+    """Private equity in health care: the published estimates, each with its
+    source and how sure it is, and what Medicare's ownership files show."""
+
+    template_name = "private_equity.html"
+
+    def get_context_data(self, **kwargs: typing.Any) -> dict[str, typing.Any]:
+        context = super().get_context_data(**kwargs)
+        context["pe"] = private_equity_numbers()
+        return context
+
+
 class Turning26View(StaticIshView):
     """SEO page for young adults aging off a parent's health insurance at 26."""
 
