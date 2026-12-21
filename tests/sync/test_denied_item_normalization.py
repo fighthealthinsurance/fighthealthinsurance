@@ -15,6 +15,9 @@ from fighthealthinsurance.denied_item_normalization import (
 from fighthealthinsurance.denied_items_normalize_actor_ref import (
     DeniedItemsNormalizeActorRef,
 )
+from fighthealthinsurance.management.commands.normalize_denied_items import (
+    migrations_pending,
+)
 from fighthealthinsurance.models import Denial, OngoingChat
 
 
@@ -109,6 +112,18 @@ class BackfillTest(TestCase):
         denial.refresh_from_db()
         self.assertIsNone(denial.normalized_procedure)
 
+    def test_a_full_save_of_an_older_copy_keeps_the_normalized_values(self):
+        denial = self._denial(procedure="MRI", diagnosis="Back pain")
+        older_copy = Denial.objects.get(pk=denial.pk)
+        backfill()
+        older_copy.save()
+        denial.refresh_from_db()
+        self.assertEqual(denial.normalized_procedure, "mri")
+        self.assertEqual(denial.normalized_diagnosis, "back pain")
+
+    def test_a_migrated_database_has_nothing_pending(self):
+        self.assertFalse(migrations_pending())
+
     def test_the_command_runs_inline(self):
         self._denial(procedure="MRI")
         out = StringIO()
@@ -130,6 +145,42 @@ class ActorLaunchTest(SimpleTestCase):
         ray.kill.assert_called_once_with(old, no_restart=True)
         self.assertIs(actor, new)
         self.assertIs(task, new.backfill.remote.return_value)
+
+    def test_an_earlier_actor_that_cannot_be_killed_is_not_reused(self):
+        ref = DeniedItemsNormalizeActorRef()
+        old, ray = MagicMock(), MagicMock()
+        ray.get_actor.return_value = old
+        ray.kill.side_effect = RuntimeError("no")
+        with patch("fighthealthinsurance.base_actor_ref.ray", ray):
+            with self.assertRaises(RuntimeError):
+                ref.start()
+        old.backfill.remote.assert_not_called()
+
+    def _command(self, pending, **options):
+        """Run the command against a cluster double; returns (start, sleep)."""
+        module = "fighthealthinsurance.management.commands.normalize_denied_items"
+        with patch("ray.is_initialized", return_value=True), patch(
+            "ray.wait", return_value=([], [])
+        ), patch(f"{module}.migrations_pending", side_effect=pending), patch(
+            f"{module}.time.sleep"
+        ) as sleep, patch.object(
+            DeniedItemsNormalizeActorRef, "start", return_value=(None, None)
+        ) as start:
+            try:
+                call_command("normalize_denied_items", stdout=StringIO(), **options)
+            except CommandError as e:
+                self.error = e
+        return start, sleep
+
+    def test_it_waits_for_the_deploys_migrations(self):
+        start, sleep = self._command([True, True, False])
+        self.assertEqual(sleep.call_count, 2)
+        start.assert_called_once_with()
+
+    def test_migrations_that_never_finish_start_nothing(self):
+        start, _sleep = self._command([True], migration_wait=0)
+        self.assertIn("still pending", str(self.error))
+        start.assert_not_called()
 
     def test_no_cluster_is_an_error_and_starts_nothing(self):
         with patch("ray.is_initialized", return_value=False), patch(

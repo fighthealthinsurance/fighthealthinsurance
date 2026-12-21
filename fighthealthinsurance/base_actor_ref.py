@@ -192,7 +192,7 @@ class BaseActorRef:
 
     def _replace(
         self, handle: Any, why: str = "answered its health check with False"
-    ) -> None:
+    ) -> bool:
         """Kill an actor so the next ``get`` creates a new one: by default a
         loop actor that answered its health check with False.
 
@@ -203,28 +203,30 @@ class BaseActorRef:
         process and a new loop either way. This waits briefly for the name to
         be released, so ``get_if_exists`` doesn't hand the dying actor back.
         When the kill fails, the creation path finds the old actor and runs
-        it, as before.
+        it, as before. Returns whether the kill succeeded, for a caller that
+        must not reuse the old one.
         """
         logger.warning(f"Actor {self.actor_name} {why}; replacing it")
         try:
             ray.kill(handle, no_restart=True)
         except Exception as e:
             logger.warning(f"Could not kill actor {self.actor_name}: {e}")
-            return
+            return False
         deadline = time.monotonic() + _NAME_RELEASE_WAIT_SECONDS
         while time.monotonic() < deadline:
             try:
                 ray.get_actor(self.actor_name, namespace="fhi")
             except ValueError:
-                return
+                return True
             except Exception as e:
                 logger.debug(f"Could not look up killed actor {self.actor_name}: {e}")
-                return
+                return True
             time.sleep(0.5)
         logger.warning(
             f"Actor {self.actor_name}'s name was still taken "
             f"{_NAME_RELEASE_WAIT_SECONDS:.0f}s after killing it"
         )
+        return True
 
     @cached_property
     def get(self) -> Any:

@@ -3359,7 +3359,14 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
             kwargs["update_fields"] = [
                 name
                 for name in self.full_save_update_fields(kwargs) or []
-                if name != "person_counted"
+                if name
+                not in (
+                    "person_counted",
+                    # Owned by the normalization backfill, which writes them
+                    # with a direct UPDATE too.
+                    "normalized_procedure",
+                    "normalized_diagnosis",
+                )
             ]
             update_fields = kwargs["update_fields"]
         check_lookup = update_fields is None or "latest_ucr_lookup" in update_fields

@@ -22,8 +22,12 @@ class DeniedItemsNormalizeActorRef(BaseActorRef):
         mid-run: each write stands alone, and the new run redoes the rest.
         """
         existing, _ = self._existing_actor()
-        if existing is not None:
-            self._replace(existing, why="is from an earlier launch")
+        if existing is not None and not self._replace(
+            existing, why="is from an earlier launch"
+        ):
+            # ``get`` would hand it back, and it would normalize by the rules
+            # it was created with while this launch reported success.
+            raise RuntimeError(f"Could not replace the earlier {self.actor_name}")
         self.invalidate()
         # ``BaseActorRef.get`` is a ``cached_property``; access without parens.
         actor = self.get

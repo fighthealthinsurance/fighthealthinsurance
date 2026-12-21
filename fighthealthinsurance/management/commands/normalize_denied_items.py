@@ -4,9 +4,17 @@ By default on the Ray cluster as the one-shot ``DeniedItemsNormalizeActor``,
 non-blocking; ``--inline`` runs it in this process instead.
 """
 
+import time
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+
+
+def migrations_pending() -> bool:
+    executor = MigrationExecutor(connection)
+    return bool(executor.migration_plan(executor.loader.graph.leaf_nodes()))
 
 
 class Command(BaseCommand):
@@ -28,6 +36,27 @@ class Command(BaseCommand):
             help="Seconds to wait for the actor before leaving it to run in the background",
         )
 
+        parser.add_argument(
+            "--migration-wait",
+            type=int,
+            default=600,
+            help=(
+                "Seconds to wait for pending migrations: a deploy starts its "
+                "migration job and this one together"
+            ),
+        )
+
+    def _wait_for_migrations(self, seconds: int) -> None:
+        deadline = time.monotonic() + seconds
+        while migrations_pending():
+            if time.monotonic() >= deadline:
+                raise CommandError(
+                    "Migrations are still pending; not starting the denied "
+                    "item normalization"
+                )
+            self.stdout.write("Waiting for pending migrations")
+            time.sleep(10)
+
     def handle(self, *args: Any, **options: Any) -> None:
         if options["inline"]:
             from fighthealthinsurance.denied_item_normalization import backfill
@@ -48,6 +77,7 @@ class Command(BaseCommand):
             except Exception as e:
                 raise CommandError(f"Failed to connect to Ray cluster: {e}") from e
 
+        self._wait_for_migrations(options["migration_wait"])
         _actor, task = denied_items_normalize_actor_ref.start()
         ready, _pending = ray.wait([task], timeout=options["wait"])
         if not ready:

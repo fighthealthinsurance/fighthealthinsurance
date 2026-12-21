@@ -1138,11 +1138,17 @@ def _render_procedures_denied(request, procedure_counts, *, version, other, note
         }
     )
 
+    other_url, other_label = other
+    context = {
+        "title": f"Denied Procedures Analysis ({version})",
+        "other_version_url": reverse(other_url),
+        "other_version_label": other_label,
+    }
+    note_html = f"<p>{note}</p>" if note else ""
+
     if df.empty:
-        return HttpResponse(
-            " ".join(filter(None, ["No procedure data available.", note])),
-            content_type="text/plain",
-        )
+        context["totals_html"] = f"<p>No procedure data available.</p>{note_html}"
+        return render(request, "bokeh.html", context)
 
     # Sort by count in descending order
     df = df.sort_values("count", ascending=False)
@@ -1203,9 +1209,6 @@ def _render_procedures_denied(request, procedure_counts, *, version, other, note
     total_procedures = df["count"].sum()
     total_unique_procedures = len(df)
     totals_html = f"<p>Total denials with procedures: {total_procedures}</p><p>Total unique procedures: {total_unique_procedures}</p>"
-    if note:
-        totals_html += f"<p>{note}</p>"
-    other_url, other_label = other
 
     return render(
         request,
@@ -1214,10 +1217,8 @@ def _render_procedures_denied(request, procedure_counts, *, version, other, note
             "script": script,
             "div": div,
             "df_html": df_html,
-            "totals_html": totals_html,
-            "title": f"Denied Procedures Analysis ({version})",
-            "other_version_url": reverse(other_url),
-            "other_version_label": other_label,
+            "totals_html": totals_html + note_html,
+            **context,
         },
     )
 

@@ -47,7 +47,9 @@ class ProceduresDeniedChartTest(TestCase):
     def test_normalized_before_the_backfill_says_what_is_missing(self):
         self._denials("MRI")
         response = self.client.get(reverse(NORMALIZED))
+        self.assertContains(response, "No procedure data available.")
         self.assertContains(response, "no normalized procedure: 1 ")
+        self.assertContains(response, f'href="{reverse(AS_ENTERED)}"')
 
     def test_each_version_links_to_the_other(self):
         self._denials("MRI")
