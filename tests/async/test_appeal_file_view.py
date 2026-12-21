@@ -342,6 +342,30 @@ class AppealFileViewTest(TestCase):
         self.expired.refresh_from_db()
         self.assertIsNotNone(self.expired.fax)
 
+    def test_an_expired_appeal_pdf_downloads_again_after_its_unlinked_fax_is_renamed(
+        self,
+    ):
+        """The first download rebuilds the fax's PDF under a new name; the
+        second still finds the fax, which no longer shares the appeal's name."""
+        from unittest.mock import patch
+
+        from fighthealthinsurance.models import FaxesToSend
+
+        with patch.object(
+            FaxesToSend,
+            "_regenerate_document_from_appeal_data",
+            return_value=b"%PDF rebuilt",
+        ):
+            first = self.expired_appeal(with_fax=True, linked=False)
+            fax = FaxesToSend.objects.get()
+            self.assertNotEqual(
+                fax.combined_document_enc.name, self.expired.document_enc.name
+            )
+            second = self.client.get(
+                reverse("appeal_file_view", kwargs={"appeal_uuid": self.expired.uuid})
+            )
+        self.assertEqual((first.status_code, second.status_code), (200, 200))
+
     def test_an_expired_appeal_pdf_is_rebuilt_from_an_unlinked_fax_that_rebuilt_first(
         self,
     ):
