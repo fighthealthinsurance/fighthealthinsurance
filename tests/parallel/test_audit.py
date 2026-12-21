@@ -2,6 +2,7 @@
 Tests for the simplified audit logging system.
 """
 
+from types import SimpleNamespace
 from typing import Optional
 from unittest.mock import patch
 
@@ -840,6 +841,73 @@ class GetAsnInfoTest(TestCase):
 
     def test_none_ip_returns_empty(self):
         self.assertEqual(self.audit.get_asn_info(None), ("", ""))
+
+
+class AsnFromTheClientsAddressTest(TestCase):
+    """The ASN recorded is the client's network, not that of the Cloudflare
+    edge the forwarded address can be."""
+
+    CLIENT_IP = "203.0.113.7"
+    EDGE_IP = "198.51.100.1"
+
+    def setUp(self):
+        import fhi_users.audit as audit_module
+
+        names = {self.CLIENT_IP: "HOME-ISP", self.EDGE_IP: "CLOUDFLARENET"}
+        reader = SimpleNamespace(
+            lookup=lambda ip: SimpleNamespace(asn_name=names.get(ip, ""))
+        )
+        patcher = patch.object(audit_module, "_geo_reader", reader)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.request = RequestFactory().get(
+            "/",
+            HTTP_CF_CONNECTING_IP=self.CLIENT_IP,
+            HTTP_X_FORWARDED_FOR=self.EDGE_IP,
+        )
+
+    def test_request_asn_comes_from_the_cloudflare_header(self):
+        self.assertEqual(extract_tracking_info(self.request).asn_name, "HOME-ISP")
+
+    def test_socket_asn_comes_from_the_cloudflare_header(self):
+        scope = {
+            "headers": [
+                (b"cf-connecting-ip", self.CLIENT_IP.encode()),
+                (b"x-forwarded-for", self.EDGE_IP.encode()),
+            ]
+        }
+        self.assertEqual(extract_tracking_info_from_scope(scope).asn_name, "HOME-ISP")
+
+    def test_checkout_asn_comes_from_the_cloudflare_header(self):
+        self.assertEqual(
+            tracking_metadata_for_request(self.request)["asn_name"], "HOME-ISP"
+        )
+
+    def test_without_the_cloudflare_header_the_forwarded_address_is_used(self):
+        request = RequestFactory().get("/", HTTP_X_FORWARDED_FOR=self.CLIENT_IP)
+        self.assertEqual(extract_tracking_info(request).asn_name, "HOME-ISP")
+
+    def test_a_patients_address_is_still_not_kept(self):
+        self.assertIsNone(extract_tracking_info(self.request).ip_address)
+
+    def test_starting_an_appeal_records_the_patients_network(self):
+        from fighthealthinsurance.models import Denial
+
+        self.client.post(
+            reverse("process"),
+            {
+                "email": "asn-test@example.com",
+                "denial_text": "Your claim has been denied as not medically necessary.",
+                "pii": "on",
+                "tos": "on",
+                "privacy": "on",
+                "personalonly": "on",
+            },
+            HTTP_CF_CONNECTING_IP=self.CLIENT_IP,
+            HTTP_X_FORWARDED_FOR=self.EDGE_IP,
+        )
+        denial = Denial.objects.get()
+        self.assertEqual((denial.asn_name, denial.ip_address), ("HOME-ISP", None))
 
 
 class GeoLookupStatusTest(TestCase):

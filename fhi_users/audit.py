@@ -29,6 +29,8 @@ from django.http import HttpRequest
 from django.contrib.auth.models import AnonymousUser
 from loguru import logger
 
+from fighthealthinsurance import client_network
+
 if typing.TYPE_CHECKING:
     from rest_framework.request import Request as DRFRequest
 
@@ -638,6 +640,19 @@ def guess_us_state(ip_address: Optional[str]) -> Optional[str]:
     return None
 
 
+def _asn_for_request(request: Union[HttpRequest, "DRFRequest"]) -> tuple[str, str]:
+    """get_asn_info for the network the client is on.
+
+    Looks up the address Cloudflare saw. The forwarded address get_client_ip
+    reads can be Cloudflare's own edge, which would name every client's
+    network CLOUDFLARENET; it is used only when Cloudflare sent no address
+    (local dev, a request that didn't come through it).
+    """
+    return get_asn_info(
+        client_network.cf_ip_from_meta(request.META) or get_client_ip(request)
+    )
+
+
 def tracking_metadata_for_request(
     request: Optional[Union[HttpRequest, "DRFRequest"]],
 ) -> dict[str, str]:
@@ -660,7 +675,7 @@ def tracking_metadata_for_request(
         # (which would break checkout creation) or overflow the
         # LostStripeSession.ip_address column it is later persisted into.
         md["ip_address"] = ip[:CLIENT_IP_MAX_LENGTH]
-    asn, asn_name = get_asn_info(ip)
+    asn, asn_name = _asn_for_request(request)
     if asn:
         md["asn"] = asn
     if asn_name:
@@ -725,7 +740,7 @@ def extract_tracking_info(
     ip_address = get_client_ip(request)
 
     # Get ASN info for privacy-preserving location tracking
-    asn, asn_name = get_asn_info(ip_address)
+    asn, asn_name = _asn_for_request(request)
 
     return TrackingInfo(
         user_agent=user_agent,
@@ -773,8 +788,9 @@ def extract_tracking_info_from_scope(
         if client:
             ip_address = client[0]
 
-    # Get ASN info for privacy-preserving location tracking
-    asn, asn_name = get_asn_info(ip_address)
+    # Get ASN info for privacy-preserving location tracking, from the address
+    # Cloudflare saw when there is one (see _asn_for_request).
+    asn, asn_name = get_asn_info(client_network.cf_ip_from_scope(scope) or ip_address)
 
     return TrackingInfo(
         user_agent=user_agent,

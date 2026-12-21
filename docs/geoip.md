@@ -4,8 +4,10 @@ The chat can seed the model with a *best-effort, unconfirmed* guess of the
 user's US state from their connection IP, so Medicaid questions can start with
 "it looks like you might be in California, is that right?" instead of a cold
 "which state are you in?". Request tracking can also record network-level ASN
-info (the ASN name only: geoip2fast 1.2.x has no numeric ASN field). Both need
-a [geoip2fast](https://github.com/rabuchaim/geoip2fast) city-level database,
+info (the ASN name only: geoip2fast 1.2.x has no numeric ASN field) on each
+denial, chat and expired checkout, looked up from the address Cloudflare saw
+(`CF-Connecting-IP`), or `X-Forwarded-For` without one. Both need a
+[geoip2fast](https://github.com/rabuchaim/geoip2fast) city-level database,
 switched on by **one key**:
 
 ```bash
