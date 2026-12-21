@@ -3524,6 +3524,21 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
     def chose_appeal(self):
         return self.appeal_text is not None and len(self.appeal_text) > 10
 
+    def appeal_finalized(self) -> bool:
+        """Whether the appeal's result is in, so the case's pricing context
+        (UCR) is kept as it was: any follow-up answer, as before outcomes
+        were structured, or an outcome the insurer decided, which a
+        professional records with no follow-up answer."""
+        return (
+            bool(self.appeal_result) or self.appeal_outcome in AppealOutcome.decided()
+        )
+
+    @staticmethod
+    def appeal_unfinalized_q() -> Q:
+        """The denials ``appeal_finalized`` is False for, as a filter."""
+        unanswered = Q(appeal_result__isnull=True) | Q(appeal_result="")
+        return unanswered & ~Q(appeal_outcome__in=AppealOutcome.decided())
+
     def record_outcome(
         self,
         outcome: typing.Optional[str],
@@ -4174,6 +4189,14 @@ class Appeal(OutcomeFieldsMixin, ExportModelOperationsMixin("Appeal"), models.Mo
                 )
         except PatientUser.DoesNotExist:
             pass
+
+        return query_set | cls.filter_to_professionals_appeals(current_user)
+
+    @classmethod
+    def filter_to_professionals_appeals(cls, current_user: User):
+        """The appeals ``current_user`` works on as an active professional:
+        none they can see only as the patient, or as staff."""
+        query_set = Appeal.objects.none()
 
         # Providers can view appeals they created or were added to as a provider
         # or are a domain admin in.
