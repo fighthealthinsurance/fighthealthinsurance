@@ -3898,7 +3898,7 @@ class AppealFileView(View):
                         for candidate in faxes.filter(
                             denial_id=appeal.for_denial_id,
                             appeal_text=appeal.appeal_text,
-                        )[:20]
+                        )
                         if (candidate.pmids or []) == (appeal.pubmed_ids_json or [])
                     ]
                     if len(candidates) == 1:
