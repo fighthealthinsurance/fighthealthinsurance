@@ -5,8 +5,10 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
 
+    # Both 0287s: main gained two, each on 0286, so this also joins them.
     dependencies = [
-        ("fighthealthinsurance", "0286_policydocument_plan_type_guess"),
+        ("fighthealthinsurance", "0287_expiring_appeal_and_fax_documents"),
+        ("fighthealthinsurance", "0287_policydocument_plan_type_stated"),
     ]
 
     operations = [

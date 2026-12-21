@@ -100,6 +100,16 @@ class DirectFaxViewTest(TestCase):
         self.assertEqual(FaxesToSend.objects.get().get_fax_document(), document)
 
     @patch(DISPATCH)
+    def test_the_uploaded_pdf_is_not_stored_where_files_expire(self, _dispatch):
+        # It is the only copy: nothing could rebuild it once the bucket's
+        # lifecycle rule removed it, and the resend link outlives that week.
+        from fighthealthinsurance.models import EXPIRING_PREFIX
+
+        self.post()
+        name = FaxesToSend.objects.get().combined_document_enc.name
+        self.assertFalse(name.startswith(EXPIRING_PREFIX), name)
+
+    @patch(DISPATCH)
     def test_a_file_that_is_not_a_pdf_is_refused(self, dispatch):
         response = self.post(document=b"just some text, not a pdf")
         self.assertContains(response, "We can only fax PDF files")
