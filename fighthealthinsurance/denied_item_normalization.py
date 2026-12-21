@@ -43,10 +43,9 @@ def normalize_denied_text(raw: Optional[str]) -> Optional[str]:
     """``raw`` as a comparison key, or None when it names nothing (empty, only
     denial-letter boilerplate, or a non-answer such as "unknown")."""
     term = normalize_term(raw)
-    # strip_boilerplate_service drops anything under three characters, which
-    # would lose "PT" and "OT"; nothing that short holds boilerplate.
-    if term is not None and len(term) >= 3:
-        term = normalize_term(strip_boilerplate_service(term))
+    if term is not None:
+        # Two characters are enough: "PT", "OT" and "CT" are procedures.
+        term = normalize_term(strip_boilerplate_service(term, min_length=2))
     if term is None or is_non_answer(term):
         return None
     return term

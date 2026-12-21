@@ -35,7 +35,13 @@ class NormalizeDeniedTextTest(SimpleTestCase):
                 self.assertIsNone(normalize_denied_text(raw))
 
     def test_short_abbreviations_are_kept(self):
-        self.assertEqual(normalize_denied_text("PT"), "pt")
+        for raw in (
+            "PT",
+            "PT - not medically necessary",
+            "Not medically necessary: PT",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_denied_text(raw), "pt")
 
     def test_boilerplate_inside_a_word_is_left_alone(self):
         self.assertEqual(normalize_denied_text("Cauterisation"), "cauterisation")
