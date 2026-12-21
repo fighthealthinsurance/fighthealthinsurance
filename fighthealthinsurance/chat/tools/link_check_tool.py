@@ -29,7 +29,7 @@ import asyncio
 import html
 import re
 from dataclasses import dataclass
-from typing import Awaitable, Callable, List, Optional, Tuple
+from typing import Awaitable, Callable, List, Optional, Protocol, Tuple
 from urllib.parse import urljoin
 
 import aiohttp
@@ -135,6 +135,30 @@ async def check_link(
         return LinkCheck(url, UNCONFIRMED, "could not check it")
 
 
+class _Readable(Protocol):
+    async def read(self, n: int = -1) -> bytes: ...
+
+
+async def read_page_head(content: _Readable) -> bytes:
+    """The start of a page: up to MAX_BODY_BYTES, stopping once the title ends.
+
+    ``StreamReader.read(n)`` returns whatever has arrived, up to n bytes, not
+    n bytes, so one read can stop before ``</title>`` when a server sends the
+    page in pieces; and a page with no title would then read as working even
+    when it is a "not found" page. Read until the title closes, the limit or
+    the end of the page (the session's timeout bounds the wait).
+    """
+    body = b""
+    while len(body) < MAX_BODY_BYTES:
+        chunk = await content.read(MAX_BODY_BYTES - len(body))
+        if not chunk:
+            break
+        body += chunk
+        if b"</title>" in body.lower():
+            break
+    return body
+
+
 async def check_links(
     urls: List[str],
     fetch_once: Optional[FetchOnce] = None,
@@ -155,7 +179,7 @@ async def check_links(
             async with session.get(target, allow_redirects=False) as response:
                 body = b""
                 if 200 <= response.status < 300:
-                    body = await response.content.read(MAX_BODY_BYTES)
+                    body = await read_page_head(response.content)
                 return response.status, response.headers.get("Location", ""), body
 
         return list(

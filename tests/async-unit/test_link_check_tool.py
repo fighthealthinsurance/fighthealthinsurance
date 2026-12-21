@@ -13,12 +13,15 @@ import pytest
 from fighthealthinsurance.chat.tools import CHECK_LINKS_REGEX, LinkCheckTool
 from fighthealthinsurance.chat.tools.link_check_tool import (
     BROKEN,
+    MAX_BODY_BYTES,
     MAX_CHECKS_PER_SESSION,
     MAX_LINKS_PER_CALL,
     UNCONFIRMED,
     WORKS,
+    _title_of,
     check_link,
     format_results,
+    read_page_head,
 )
 from fighthealthinsurance.chat.tools.patterns import contains_tool_call
 
@@ -164,3 +167,40 @@ async def test_the_tool_stops_at_the_session_limit():
 async def test_the_tool_does_nothing_without_urls():
     tool = LinkCheckTool(_no_status, fetch_once=_Recorder())
     assert await tool.run({"urls": []}) == ("", "")
+
+
+class _ChunkedStream:
+    """A response body that arrives in pieces, like StreamReader.read(n)."""
+
+    def __init__(self, *chunks: bytes):
+        self.chunks = list(chunks)
+        self.reads = 0
+
+    async def read(self, n: int = -1) -> bytes:
+        self.reads += 1
+        if not self.chunks:
+            return b""
+        chunk = self.chunks.pop(0)
+        return chunk[:n] if n >= 0 else chunk
+
+
+@pytest.mark.asyncio
+async def test_a_title_split_across_chunks_is_read_whole():
+    # One read() returns only what has arrived: the title can end later.
+    stream = _ChunkedStream(b"<html><head><title>Page Not", b" Found</title></head>", b"<body>")
+    body = await read_page_head(stream)
+    assert _title_of(body) == "Page Not Found"
+
+
+@pytest.mark.asyncio
+async def test_reading_stops_once_the_title_has_closed():
+    stream = _ChunkedStream(b"<title>Plan</title>", b"<body>rest of a big page</body>")
+    await read_page_head(stream)
+    assert stream.reads == 1
+
+
+@pytest.mark.asyncio
+async def test_reading_stops_at_the_limit_without_a_title():
+    stream = _ChunkedStream(*([b"x" * 4096] * (MAX_BODY_BYTES // 4096 + 5)))
+    body = await read_page_head(stream)
+    assert len(body) == MAX_BODY_BYTES
