@@ -77,6 +77,14 @@ def backfill(apps, schema_editor):
     # locks its denials and reads their replies under the lock, so a reply
     # stored while this runs is replayed with the rest, and a reply the new
     # code stores after its batch sees the replayed outcome.
+    #
+    # An outcome with appeal_outcome_at set was written by the new code (or
+    # by an earlier run of this replay), which already weighed the replies
+    # before it: a professional's record, or a correction. The replay takes
+    # its place only with a strictly more definite answer, which is a win the
+    # old code overwrote before the new code first read the denial. One
+    # without it came from the stored answer above, and the replay replaces
+    # it.
     denial_ids = sorted(
         set(
             FollowUp.objects.exclude(appeal_result__isnull=True)
@@ -87,11 +95,12 @@ def backfill(apps, schema_editor):
     for at in range(0, len(denial_ids), BATCH):
         batch = denial_ids[at : at + BATCH]
         with transaction.atomic():
-            list(
-                Denial.objects.select_for_update()
+            locked = {
+                pk: (outcome, outcome_at)
+                for pk, outcome, outcome_at in Denial.objects.select_for_update()
                 .filter(pk__in=batch)
-                .values_list("pk", flat=True)
-            )
+                .values_list("pk", "appeal_outcome", "appeal_outcome_at")
+            }
             best: dict = {}
             replies = (
                 FollowUp.objects.filter(denial_id_id__in=batch)
@@ -102,10 +111,15 @@ def backfill(apps, schema_editor):
                 outcome = _outcome(answer)
                 if outcome is None:
                     continue
-                current = best.get(denial_id)
-                if current is None or RANK[outcome] >= RANK[current[0]]:
+                kept = best.get(denial_id)
+                if kept is None or RANK[outcome] >= RANK[kept[0]]:
                     best[denial_id] = (outcome, answer, day)
             for denial_id, (outcome, answer, day) in best.items():
+                if denial_id not in locked:
+                    continue
+                stored, stored_at = locked[denial_id]
+                if stored_at is not None and RANK[outcome] <= RANK.get(stored or "", 0):
+                    continue
                 reported_at = (
                     datetime.datetime.combine(
                         day, datetime.time.min, tzinfo=datetime.timezone.utc

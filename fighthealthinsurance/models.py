@@ -520,6 +520,83 @@ _OUTCOME_RANK: dict[str, int] = {
 }
 
 
+class OutcomeFieldsMixin:
+    """Keeps a stale copy of a row from writing old outcome fields back.
+
+    Outcomes are written while other code may hold a copy of the same row
+    loaded earlier: assembling an appeal builds its PDF before saving, and a
+    follow-up reply can land meanwhile. A ``save()`` without
+    ``update_fields`` on an existing row would write that copy's old outcome
+    over the new one. So such a save leaves out each of ``outcome_fields``
+    this instance has not changed since it was loaded or last saved; one it
+    did change (a staff correction in the admin, say) is still written.
+    """
+
+    outcome_fields: typing.ClassVar[tuple[str, ...]] = ()
+
+    @classmethod
+    def from_db(cls, db: typing.Any, field_names: typing.Any, values: typing.Any):
+        instance = super().from_db(db, field_names, values)  # type: ignore[misc]
+        instance.note_outcome_fields_stored()
+        return instance
+
+    def save(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        update_fields = self.full_save_update_fields(kwargs)
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
+        super().save(*args, **kwargs)  # type: ignore[misc]
+        self.note_outcome_fields_stored(kwargs.get("update_fields"))
+
+    def refresh_from_db(
+        self,
+        using: typing.Any = None,
+        fields: typing.Any = None,
+        from_queryset: typing.Any = None,
+    ) -> None:
+        super().refresh_from_db(  # type: ignore[misc]
+            using=using, fields=fields, from_queryset=from_queryset
+        )
+        self.note_outcome_fields_stored(fields)
+
+    def note_outcome_fields_stored(
+        self, names: typing.Optional[typing.Iterable[str]] = None
+    ) -> None:
+        """Record the current values of the outcome fields in ``names`` (all
+        of them when None) as what the row holds. Deferred fields are not
+        loaded and are left out, as Django leaves them out of a save."""
+        stored = self.__dict__.setdefault("_outcome_fields_stored", {})
+        written = None if names is None else set(names)
+        for name in self.outcome_fields:
+            if (written is None or name in written) and name in self.__dict__:
+                stored[name] = self.__dict__[name]
+
+    def full_save_update_fields(
+        self, kwargs: dict[str, typing.Any]
+    ) -> typing.Optional[list[str]]:
+        """The update_fields a save without them should use, or None to save
+        as Django would: every loaded field but the unchanged outcome
+        fields."""
+        if (
+            kwargs.get("update_fields") is not None
+            or kwargs.get("force_insert")
+            or self._state.adding  # type: ignore[attr-defined]
+            or self.pk is None  # type: ignore[attr-defined]
+        ):
+            return None
+        stored = getattr(self, "_outcome_fields_stored", {})
+        unchanged = {
+            name for name, value in stored.items() if getattr(self, name) == value
+        }
+        deferred = self.get_deferred_fields()  # type: ignore[attr-defined]
+        return [
+            f.name
+            for f in self._meta.concrete_fields  # type: ignore[attr-defined]
+            if not f.primary_key
+            and f.attname not in deferred
+            and f.name not in unchanged
+        ]
+
+
 class FollowUpType(models.Model):
     """
     Defines types of follow-up emails with their templates and timing.
@@ -2926,7 +3003,7 @@ class PlanSourceRelation(models.Model):
     src = models.ForeignKey(DataSource, on_delete=models.SET_NULL, null=True)
 
 
-class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignore
+class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Model):  # type: ignore
     """
     Core model representing an insurance denial submitted by a user.
     Stores denial text, extracted entities (procedure, diagnosis), user information,
@@ -3067,6 +3144,8 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
         max_length=16, choices=AppealOutcome.choices, null=True, blank=True
     )
     appeal_outcome_at = models.DateTimeField(null=True, blank=True)
+    # Written by record_outcome; a stale copy's full save leaves them alone.
+    outcome_fields = ("appeal_result", "appeal_outcome", "appeal_outcome_at")
     last_interaction = models.DateTimeField(auto_now=True)
     follow_up_semi_sekret = models.CharField(max_length=256, default=sekret_gen)
     references = models.TextField(null=True, blank=True)
@@ -3252,14 +3331,12 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
             # direct UPDATE: a full save of an instance loaded before that
             # flip must not write the stale False back (review). Existing
             # rows saved without update_fields get one that excludes it, and
-            # excludes deferred fields the way Django itself would.
-            deferred = self.get_deferred_fields()
+            # excludes deferred fields the way Django itself would, and the
+            # outcome fields this copy did not change (OutcomeFieldsMixin).
             kwargs["update_fields"] = [
-                f.name
-                for f in self._meta.concrete_fields
-                if not f.primary_key
-                and f.name != "person_counted"
-                and f.attname not in deferred  # deferred names are attnames
+                name
+                for name in self.full_save_update_fields(kwargs) or []
+                if name != "person_counted"
             ]
             update_fields = kwargs["update_fields"]
         check_lookup = update_fields is None or "latest_ucr_lookup" in update_fields
@@ -3395,6 +3472,7 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
             Denial.objects.filter(pk=self.pk).update(**fields)
         for name, value in fields.items():
             setattr(self, name, value)
+        self.note_outcome_fields_stored(fields)
         return stored
 
     def __str__(self):
@@ -3874,7 +3952,7 @@ class RegulatorEscalation(ExportModelOperationsMixin("RegulatorEscalation"), mod
         return f"RegulatorEscalation({self.recipient_type}) for denial {self.for_denial_id}"
 
 
-class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignore
+class Appeal(OutcomeFieldsMixin, ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignore
     """
     Represents a finalized appeal letter that has been or will be submitted.
     Links to the original denial, associated chat, and fax sending records.
@@ -3945,6 +4023,9 @@ class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignor
     outcome = models.CharField(
         max_length=16, choices=AppealOutcome.choices, null=True, blank=True
     )
+    # Written by AppealViewSet.record_outcome; assembling an appeal saves a
+    # copy loaded before its PDF was built, which must not write them back.
+    outcome_fields = ("outcome", "success", "response_date")
     mod_date = models.DateField(auto_now=True, null=True)
     creation_date = models.DateField(auto_now_add=True, null=True)
     billed = models.BooleanField(default=False)

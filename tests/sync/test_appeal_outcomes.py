@@ -270,6 +270,97 @@ class TestBackfillMigration(TestCase):
         self.assertEqual(denial.appeal_outcome, AppealOutcome.LOST)
 
 
+    def _live_outcome(self, denial: Denial, outcome: str) -> None:
+        """An outcome the new code stored after the replies above."""
+        Denial.objects.filter(pk=denial.pk).update(
+            appeal_outcome=outcome, appeal_outcome_at=timezone.now()
+        )
+
+    def test_keeps_a_professionals_outcome_over_an_older_reply(self):
+        denial = _make_denial()
+        self._old_style_reply(denial, "Do not know yet", datetime.date(2026, 1, 1))
+        self._live_outcome(denial, AppealOutcome.WON)
+        self.migration.backfill(django_apps, None)
+        denial.refresh_from_db()
+        self.assertEqual(denial.appeal_outcome, AppealOutcome.WON)
+
+    def test_recovers_a_win_over_a_live_do_not_know_yet(self):
+        denial = _make_denial()
+        self._old_style_reply(denial, "Yes", datetime.date(2026, 1, 1))
+        self._old_style_reply(denial, "Do not know yet", datetime.date(2026, 3, 1))
+        self._live_outcome(denial, AppealOutcome.PENDING)
+        self.migration.backfill(django_apps, None)
+        denial.refresh_from_db()
+        self.assertEqual(denial.appeal_outcome, AppealOutcome.WON)
+
+    def test_running_again_keeps_a_correction_made_since(self):
+        denial = _make_denial()
+        self._old_style_reply(denial, "Yes", datetime.date(2026, 1, 1))
+        self.migration.backfill(django_apps, None)
+        self._live_outcome(denial, AppealOutcome.LOST)
+        self.migration.backfill(django_apps, None)
+        denial.refresh_from_db()
+        self.assertEqual(denial.appeal_outcome, AppealOutcome.LOST)
+
+
+class TestStaleCopiesKeepOutcomes(TestCase):
+    """A save without update_fields, of a copy loaded before an outcome was
+    recorded, must not write the old outcome back (OutcomeFieldsMixin)."""
+
+    def setUp(self):
+        self.denial = _make_denial()
+        self.appeal = Appeal.objects.create(for_denial=self.denial)
+
+    def test_stale_denial_save_keeps_the_recorded_outcome(self):
+        stale = Denial.objects.get(pk=self.denial.pk)
+        Denial.objects.get(pk=self.denial.pk).record_outcome(AppealOutcome.WON)
+        stale.appeal_text = "The letter I chose."
+        stale.save()
+        self.denial.refresh_from_db()
+        self.assertEqual(self.denial.appeal_outcome, AppealOutcome.WON)
+
+    def test_stale_denial_save_still_saves_its_own_change(self):
+        stale = Denial.objects.get(pk=self.denial.pk)
+        Denial.objects.get(pk=self.denial.pk).record_outcome(AppealOutcome.WON)
+        stale.appeal_text = "The letter I chose."
+        stale.save()
+        self.denial.refresh_from_db()
+        self.assertEqual(self.denial.appeal_text, "The letter I chose.")
+
+    def test_denial_outcome_changed_on_the_copy_is_saved(self):
+        denial = Denial.objects.get(pk=self.denial.pk)
+        denial.appeal_outcome = AppealOutcome.LOST
+        denial.save()
+        self.denial.refresh_from_db()
+        self.assertEqual(self.denial.appeal_outcome, AppealOutcome.LOST)
+
+    def test_stale_appeal_save_keeps_the_recorded_outcome(self):
+        stale = Appeal.objects.get(pk=self.appeal.pk)
+        Appeal.objects.filter(pk=self.appeal.pk).update(
+            outcome=AppealOutcome.WON, success=True
+        )
+        stale.pending = False
+        stale.save()
+        self.appeal.refresh_from_db()
+        self.assertEqual(
+            (self.appeal.outcome, self.appeal.success), (AppealOutcome.WON, True)
+        )
+
+    def test_appeal_outcome_changed_on_the_copy_is_saved(self):
+        appeal = Appeal.objects.get(pk=self.appeal.pk)
+        appeal.outcome = AppealOutcome.PARTIAL
+        appeal.save()
+        self.appeal.refresh_from_db()
+        self.assertEqual(self.appeal.outcome, AppealOutcome.PARTIAL)
+
+    def test_new_appeal_saves_its_outcome(self):
+        appeal = Appeal.objects.create(
+            for_denial=self.denial, outcome=AppealOutcome.LOST
+        )
+        appeal.refresh_from_db()
+        self.assertEqual(appeal.outcome, AppealOutcome.LOST)
+
+
 @override_settings(FIGHT_PAPERWORK_ENABLED=True)
 class TestRecordAppealOutcome(APITestCase):
     """POST /ziggy/rest/appeals/record_outcome: a professional records the
