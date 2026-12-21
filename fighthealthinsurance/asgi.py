@@ -105,6 +105,8 @@ if should_enable_sentry(settings.SENTRY_ENDPOINT, settings.DEBUG):
         before_breadcrumb_filter,
         before_send_filter,
         before_send_transaction_filter,
+        make_traces_sampler,
+        parse_traces_sample_rate,
     )
 
     # Ray client internals chatter on these two loggers while reconnecting.
@@ -139,10 +141,18 @@ if should_enable_sentry(settings.SENTRY_ENDPOINT, settings.DEBUG):
 
     sentry_sdk.init(
         dsn=settings.SENTRY_ENDPOINT,
-        # Set traces_sample_rate to 1.0 to capture 100%
-        # of transactions for tracing.
-        traces_sample_rate=1.0,
-        integrations=[DjangoIntegration()],
+        # Probes and metric scrapes are never traced (see UNTRACED_PATHS);
+        # everything else is sampled at SENTRY_TRACES_SAMPLE_RATE, default
+        # 1.0. Lowering that env var is the next lever for cutting spans.
+        traces_sampler=make_traces_sampler(
+            parse_traces_sample_rate(get_env_variable("SENTRY_TRACES_SAMPLE_RATE", ""))
+        ),
+        # signals_spans=False: one span per signal receiver call -- the
+        # request_started/request_finished connection handlers on every
+        # request, plus each model save's receivers -- adds several spans to
+        # every transaction for time that is rarely where a request goes.
+        # DB queries and outbound HTTP calls keep their spans.
+        integrations=[DjangoIntegration(signals_spans=False)],
         disabled_integrations=disabled_integrations,
         # A frame's local variables can hold prompts and letters.
         include_local_variables=False,

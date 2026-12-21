@@ -53,10 +53,13 @@ spec:
       compression: gzip
       maxParallel: 4
 
-  # Retention for -9's OWN backups. Tunable -- 30d is a sane starting RPO window.
+  # Retention for -9's OWN backups: the window point-in-time recovery covers.
+  # Barman keeps the newest base backup older than the window too, so with the
+  # weekly schedule this holds about three base backups and up to 21 days of
+  # WAL. Was 30d with daily bases; cut in December 2026 for storage cost.
   # NOTE: retention only prunes what actually gets archived; it does not protect
   # against archiving being broken (that is the -8 failure mode we are fixing).
-  retentionPolicy: "30d"
+  retentionPolicy: "14d"
 
   # Backblaze B2 rejects the AWS SDK's newer default request/response checksums.
   # These two env vars are the known workaround and MUST be preserved verbatim

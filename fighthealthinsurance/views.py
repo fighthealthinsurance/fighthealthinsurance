@@ -3866,8 +3866,47 @@ class AppealFileView(View):
             return HttpResponse(status=404)
         # The PDF is one this server assembled, so its size is ours; the
         # handle is closed once read rather than left to the collector.
-        with appeal.document_enc.open() as file:
-            content = Cryptographer.decrypted(file.read())
+        try:
+            with appeal.document_enc.open() as file:
+                content = Cryptographer.decrypted(file.read())
+        except Exception as e:
+            # A PDF under models.EXPIRING_PREFIX is gone after a week: the
+            # appeal's fax builds it again, and without a fax there is none.
+            if not appeal.document_enc.name.startswith(models.EXPIRING_PREFIX):
+                raise
+            logger.info(
+                f"Appeal {appeal.uuid}'s stored PDF could not be read "
+                f"({type(e).__name__}); rebuilding it from its fax"
+            )
+            fax = appeal.fax
+            if fax is None:
+                # The link is saved after the fax is dispatched and can fail
+                # on its own, so a fax staged with this very PDF serves as
+                # well. Only that one: a fax of another submission for the
+                # same denial and letter can carry a health history this
+                # one left out. The link is not saved here either: it is
+                # what lets the stranded-fax sweep send a fax, which a
+                # download must not decide.
+                fax = models.FaxesToSend.objects.filter(
+                    combined_document_enc=appeal.document_enc.name
+                ).first()
+            # A fax of an earlier letter, or of other articles, would rebuild
+            # that document, not this one.
+            if (
+                fax is None
+                or fax.appeal_text != appeal.appeal_text
+                or (fax.pmids or []) != (appeal.pubmed_ids_json or [])
+            ):
+                return HttpResponse(status=404)
+            try:
+                # Rebuilt without storing it on the fax: renaming the fax's
+                # PDF would lose the name the lookup above finds it by.
+                content = fax.get_fax_document(keep_rebuilt=False)
+            except Exception:
+                logger.opt(exception=True).warning(
+                    f"Could not rebuild the PDF of appeal {appeal.uuid}"
+                )
+                return HttpResponse(status=404)
         return HttpResponse(content, content_type="application/pdf")
 
 

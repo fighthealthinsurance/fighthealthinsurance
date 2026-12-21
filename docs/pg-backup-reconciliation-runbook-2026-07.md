@@ -75,7 +75,7 @@ helm -n cnpg-system install barman-cloud cnpg/plugin-barman-cloud --version 0.7.
 # 3. reconciliation clears (restart operator only if it doesn't within ~3m)
 kubectl -n totallylegitco get cluster fhi-pg-main-9 -w
 
-# 4. backups: prove once, then schedule daily. If the archiver is stuck on
+# 4. backups: prove once, then schedule weekly. If the archiver is stuck on
 #    000000010000000000000001 / archived_count=0 -> Phase 3a (never worked).
 kubectl apply -f k8s/fhi-pg-main-9-scheduledbackup.yaml     # immediate: true takes one now
 ./scripts/check-pg9-backup-health.sh
@@ -395,7 +395,7 @@ kubectl -n totallylegitco get prometheusrule fhi-pg-main-9-backup-wal   # alerts
   is how the duplicate was born. Helm (via the playbook) is the only installer.
 - `./scripts/check-pg9-backup-health.sh` is the one-shot health probe for all
   of the above; run it after any operator/plugin change and whenever backups
-  feel doubtful. The 26h-backup-age and WAL alerts in
+  feel doubtful. The 170h-backup-age and WAL alerts in
   `k8s/fhi-pg-main-9-alerts.yaml` are the always-on version.
 
 ### Restore check — read-only archive, disposable cluster
@@ -489,7 +489,8 @@ Run in one Bash session, and start that session as a child shell (type
 `bash` first): the block sets `set -euo pipefail`, so a failed step (a
 `kubectl wait` timeout, the stale-backup `exit 1`) ends that shell rather
 than closing your terminal. If it does exit, find the restore cluster by its
-`fhi-restore-drill=pg9` label. The 26h freshness limit matches `FhiPg9BackupTooOld`.
+`fhi-restore-drill=pg9` label. The 170h freshness limit matches `FhiPg9BackupTooOld`
+(base backups are weekly).
 If selection fails or the backup is stale, stop and use Phases 3/3a to repair
 backups before retrying.
 For a migration comparison, set `DRILL_BACKUP_NAME` to the fresh backup created
@@ -512,8 +513,8 @@ read -r BACKUP_NAME BACKUP_ID BACKUP_STOP < <(
     [.metadata.name, .status.backupId, .status.stoppedAt] | @tsv' "$DRILL_DIR/backups.json"
 )
 BACKUP_AGE=$(( $(date +%s) - $(date -d "$BACKUP_STOP" +%s) ))
-if [ "$BACKUP_AGE" -lt 0 ] || [ "$BACKUP_AGE" -gt 93600 ]; then
-  printf 'Backup completion time is in the future or older than 26h: %s\n' "$BACKUP_STOP" >&2
+if [ "$BACKUP_AGE" -lt 0 ] || [ "$BACKUP_AGE" -gt 612000 ]; then
+  printf 'Backup completion time is in the future or older than 170h: %s\n' "$BACKUP_STOP" >&2
   exit 1
 fi
 printf 'Restore %s (backup ID %s, completed %s) into %s\n' \
@@ -617,7 +618,7 @@ fhi-restore-drill=pg9`, or from remaining PVCs' `cnpg.io/cluster` labels if the
 Cluster is already gone. Set `DRILL_NAME` to that name and repeat cleanup.
 A leftover cluster or volume contains a copy of production data.
 
-**GATE:** the newest completed backup is no more than 26h old, that exact backup
+**GATE:** the newest completed backup is no more than 170h old, that exact backup
 restored, the data checks passed, and cleanup is confirmed. Record the backup ID,
 completion time, restore duration, check results, and cleanup in the restricted
 operations log. Keep any failed attempt as a failure even after cleanup; rerun

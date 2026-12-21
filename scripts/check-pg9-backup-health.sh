@@ -20,7 +20,7 @@
 #   5. WAL archiver advancing on the primary (matches FhiPg9ArchiverStalled)
 #   6. pg_wal segment count bounded on every instance (matches 10/20GB alerts)
 #   7. PGDATA volume headroom on every instance
-#   8. newest completed base backup younger than 26h (matches FhiPg9BackupTooOld)
+#   8. newest completed base backup younger than 170h (matches FhiPg9BackupTooOld)
 #   9. ScheduledBackup exists, is not suspended, and matches the manifest spec
 #  10. cluster-wide cruft scan: ScheduledBackups aimed at dead clusters,
 #      long-pending Backup CRs (the backup-example failure mode)
@@ -45,9 +45,9 @@ PGDATA="${PGDATA:-/var/lib/postgresql/data/pgdata}"
 MAX_ARCHIVE_AGE_S="${MAX_ARCHIVE_AGE_S:-3600}"     # FhiPg9ArchiverStalled
 WAL_WARN_SEGS="${WAL_WARN_SEGS:-640}"              # 10GiB @ 16MB
 WAL_FAIL_SEGS="${WAL_FAIL_SEGS:-1280}"             # 20GiB @ 16MB
-MAX_BACKUP_AGE_S="${MAX_BACKUP_AGE_S:-93600}"      # 26h, FhiPg9BackupTooOld
+MAX_BACKUP_AGE_S="${MAX_BACKUP_AGE_S:-612000}"     # 170h, FhiPg9BackupTooOld
 SCHEDULED_BACKUP="${SCHEDULED_BACKUP:-fhi-pg-main-9-nightly}"
-EXPECTED_SCHEDULE="${EXPECTED_SCHEDULE:-0 0 8 * * *}"  # must match the manifest
+EXPECTED_SCHEDULE="${EXPECTED_SCHEDULE:-0 0 8 * * 0}"  # must match the manifest
 PENDING_CRUFT_AGE_S="${PENDING_CRUFT_AGE_S:-172800}"  # pending >48h = cruft
 
 info() { printf '\033[0;36m[INFO]\033[0m %s\n' "$*"; }
@@ -233,7 +233,7 @@ else
   BNAME="${NEWEST_DONE% *}"; BSTOP="${NEWEST_DONE#* }"
   AGE_S=$(( $(date +%s) - $(date -d "$BSTOP" +%s) ))
   if [ "$AGE_S" -gt "$MAX_BACKUP_AGE_S" ]; then
-    fail "newest completed backup '$BNAME' is ${AGE_S}s old (> ${MAX_BACKUP_AGE_S}s / 26h)"
+    fail "newest completed backup '$BNAME' is ${AGE_S}s old (> ${MAX_BACKUP_AGE_S}s / 170h)"
   else
     pass "newest completed backup '$BNAME' is ${AGE_S}s old"
   fi
