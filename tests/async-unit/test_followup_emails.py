@@ -851,11 +851,30 @@ class TestFollowUpEmailAppealLevel:
         assert "Your appeal level: internal appeals done" in body
         assert "second-level" not in body
 
-    @pytest.mark.parametrize("template", ["followup", "followup_7day"])
     @pytest.mark.parametrize("ext", ["html", "txt"])
-    def test_internal_appeals_done_points_to_external_review_now(self, template, ext):
-        body = _render_followup(template, ext, appeal_level="final")
+    def test_internal_appeals_done_points_to_external_review_now(self, ext):
+        body = _render_followup("followup", ext, appeal_level="final")
         assert "the usual next step now, rather than another internal appeal" in body
+
+    @pytest.mark.parametrize("selected_appeal", [True, None])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_7day_with_internal_appeals_done_asks_about_external_review(
+        self, selected_appeal, ext
+    ):
+        body = _render_followup(
+            "followup_7day", ext, appeal_level="final", selected_appeal=selected_appeal
+        )
+        assert "not another appeal to your insurance company" in body
+
+    @pytest.mark.parametrize("selected_appeal", [True, None])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_7day_with_internal_appeals_done_does_not_say_to_send_it_to_the_insurer(
+        self, selected_appeal, ext
+    ):
+        body = _render_followup(
+            "followup_7day", ext, appeal_level="final", selected_appeal=selected_appeal
+        )
+        assert "now is a good time" not in body
 
     @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
     @pytest.mark.parametrize("ext", ["html", "txt"])
