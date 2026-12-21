@@ -30,6 +30,12 @@
   .pe-split { display: flex; height: 100%; }
   .pe-split i { display: block; height: 100%; }
   .pe-split i + i { margin-left: 2px; }
+  /* The lookup: fields in a row, results as a plain list. */
+  .pe-lookup { display: flex; flex-wrap: wrap; gap: var(--fhi-space-3) var(--fhi-space-4); align-items: end; }
+  .pe-lookup .fhi-field-group { flex: 1 1 12rem; min-width: 0; margin: 0; }
+  .pe-hits { display: grid; gap: var(--fhi-space-3); margin: 0; padding: 0; list-style: none; }
+  .pe-hit { display: grid; gap: var(--fhi-space-1); padding-top: var(--fhi-space-3); border-top: 1px solid var(--fhi-line); }
+  .pe-hit h4, .pe-hit p { margin: 0; }
   @media (min-width: 48em) {
     .dw-bars.pe-wide .dw-bar { grid-template-columns: minmax(11rem, 19rem) minmax(0, 1fr) 4.5rem; grid-template-areas: "nm tr val"; align-items: center; }
   }
@@ -69,6 +75,7 @@
                     <h3 class="fhi-card-title">Choosing care now?</h3>
                     <ul class="dw-list">
                         <li><a href="#act">What to check, by kind of care</a></li>
+                        <li><a href="#lookup">Look up a hospital, hospice or home health agency</a></li>
                         <li><a href="#act-ask">Three questions to ask any provider</a></li>
                         <li><a href="#act-bills">Your rights on bills</a></li>
                     </ul>
@@ -219,6 +226,67 @@
                     </div>
                 </details>
             </div>
+        </section>
+
+        <section class="fhi-stack" id="lookup" aria-labelledby="lookup-title">
+            <h2 id="lookup-title">Look up a hospital, hospice or home health agency</h2>
+            <p class="dw-answer">This list has the providers where public records show a sign of private equity. A provider that isn't on it may still be private equity-owned.</p>
+            <p>We name a firm only when we read a source that confirms it. Where a record only looks like private equity, we say "estimated" and name no firm.</p>
+            <p class="dw-how"><a href="#method-lookup">How we built this list<span class="fhi-visually-hidden">: Look up a provider</span></a></p>
+            <div class="fhi-card">
+                <form class="pe-lookup" id="lookup-form" data-src="{% versioned 'private_equity_lookup.json' %}" data-none="No match on our list. We could not verify private equity ownership from these sources. That is not a no.">
+                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-state">State</label>
+                        <select class="fhi-field" id="lookup-state" name="state"><option value="">Pick a state</option>{% for st in pe.states %}<option value="{{ st.abbr }}">{{ st.name }}</option>{% endfor %}</select></div>
+                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-kind">Kind of provider</label>
+                        <select class="fhi-field" id="lookup-kind" name="kind"><option value="">All three kinds</option><option value="H">Hospitals</option><option value="C">Hospices</option><option value="A">Home health agencies</option></select></div>
+                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-name">Name or city (optional)</label>
+                        <input class="fhi-field" type="search" id="lookup-name" name="name" autocomplete="off"></div>
+                    <button class="fhi-button fhi-button-primary" type="submit">Search</button>
+                </form>
+                <p class="dw-note" id="lookup-status" role="status" aria-live="polite">Pick a state to search.</p>
+                <ul class="pe-hits" id="lookup-results"></ul>
+                <noscript><p class="dw-note">The search needs JavaScript. The table below shows what the list holds.</p></noscript>
+            </div>
+            <div class="dw-two">
+                <div class="fhi-card" id="lookup-meaning">
+                    <h3 class="fhi-card-title">What each line means, and how sure</h3>
+                    <ul class="dw-list">
+                        <li id="lookup-named"><b>Owned through a named firm.</b> An owner on the provider's Medicare record is a fund of that firm, and we read a source confirming the firm owns the company. <span class="dw-note">(FHI's match from Official records. How sure: medium. Ownership changes; sources checked December 21, 2026)</span></li>
+                        <li id="lookup-estimated"><b>Estimated private equity-owned.</b> An owner on the record has a private equity fund's name, but we haven't confirmed the firm or that it still owns the company. No firm is named. <span class="dw-note">(FHI's match from Official records. How sure: low)</span></li>
+                        <li id="lookup-said-yes"><b>Told Medicare it has a private equity owner.</b> The provider marked an owner that way on its enrollment form. <span class="dw-note">(Self-reported. How sure: low)</span></li>
+                        <li id="lookup-research-list"><b>On a research list.</b> For general hospitals: a published list of private equity purchases shows this hospital was bought and shows no later sale. <span class="dw-note">(Study, Kim and others, 2026. How sure: medium)</span></li>
+                        <li id="lookup-none"><b>Not on the list.</b> We could not verify private equity ownership from these sources. Most private equity owners don't show up in them.</li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="lookup-holds">
+                    <h3 class="fhi-card-title">What the list holds</h3>
+                    <div class="dw-table-wrap">
+                        <table class="dw-table" id="lookup-table">
+                            <caption class="fhi-visually-hidden">Providers on the lookup list, by kind of provider and kind of sign</caption>
+                            <thead><tr><th scope="col">Kind of provider</th><th scope="col">On the list</th><th scope="col">Firm named</th><th scope="col">Estimated</th><th scope="col">Told Medicare yes</th><th scope="col">On the research list</th></tr></thead>
+                            <tbody>
+                                {% for c in pe_lookup.counts %}<tr id="lookup-{{ c.key }}"><th scope="row">{{ c.label }}</th><td class="dw-num"><b>{{ c.listed }}</b></td><td class="dw-num">{{ c.named }}</td><td class="dw-num">{{ c.estimated }}</td><td class="dw-num">{{ c.said_yes }}</td><td class="dw-num">{{ c.on_list }}</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="dw-note">A provider can have more than one sign. Nursing homes aren't in the list, because fund names rarely appear on their records. For a nursing home, <a href="#act-nursing-home">see its owners on Care Compare</a>.</p>
+                    <p class="dw-note" id="lookup-correct">See a mistake? <a href="{% url 'contact' %}">Tell us</a> and we'll check it.</p>
+                </div>
+            </div>
+            {% if pe_lookup.firms %}
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="lookup-firms-details">
+                    <summary><h3 class="fhi-accordion-question" id="lookup-firms-title">The firms we name, and the source for each</h3></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <ul class="dw-list" id="lookup-firms">
+                            {% for f in pe_lookup.firms %}<li><b>{{ f.name }}</b>, through {{ f.company }}: <a href="{{ f.url }}">source</a>.</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </details>
+            </div>
+            {% endif %}
         </section>
 
         <section class="fhi-stack" id="research" aria-labelledby="research-title">
@@ -430,6 +498,18 @@
                             </ol>
                             <p class="dw-back"><a href="#medicare-files">Back to What Medicare's own files show</a></p>
                         </div>
+                        <div class="dw-method" id="method-lookup">
+                            <h3 class="fhi-card-title">Look up a provider</h3>
+                            <ol class="dw-sources">
+                                <li><b>Owner records:</b> the same CMS All Owners files as above. We read only owners with an ownership or partnership stake, not managers, lenders or board members, and only organizations, never people.</li>
+                                <li><b>Matching fund names:</b> we reviewed owner names that look like private equity funds and tied each to a firm. Buyout and growth funds count. Lenders, real estate trusts, pension funds and other co-investors don't.</li>
+                                <li><b>Naming a firm:</b> we name a firm only after reading a page that shows it owns the provider's parent company and finding no later sale: the firm's or company's own site, a securities filing, or a news report that the sale closed. A firm that only holds shares of a publicly traded company isn't named.</li>
+                                <li><b>Estimated:</b> everything we matched but haven't confirmed that way. We keep those firm names off this page.</li>
+                                <li><b>Research list:</b> Kim and others, <a href="https://doi.org/10.1093/haschl/qxag071">"A Practitioner's Guide to Using Data on Private Equity Hospital Acquisitions"</a>, Health Affairs Scholar, 2026, and its <a href="https://github.com/sungilkim94/Kim-PE-Data">public data</a>, version 1.4.1 of November 6, 2026. We list hospitals from buyouts the data marks as ongoing, matched by Medicare number. It covers general hospitals for short stays, with sales through 2023. The same data underlies the 3.5% estimate above, whose authors disclose partial support from the American Investment Council.</li>
+                                <li><b>Limits:</b> a match can be out of date, since Medicare's records lag sales. The list can't show owners that don't appear on a provider's record at all.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#lookup">Back to Look up a provider</a></p>
+                        </div>
                         <div class="dw-method" id="method-research">
                             <h3 class="fhi-card-title">What research found</h3>
                             <ol class="dw-sources">
@@ -464,4 +544,5 @@
 <script src="{% versioned 'js/denial_watch_charts.js' %}" defer></script>
 {# The shared opener, so a link into the closed Sources and method opens it first. #}
 <script>document.addEventListener("DOMContentLoaded", () => { if (window.DWCharts) { window.DWCharts.foldLinks(); } });</script>
+<script src="{% versioned 'js/private_equity.js' %}" defer></script>
 {% endblock content %}

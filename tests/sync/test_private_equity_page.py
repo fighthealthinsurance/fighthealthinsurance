@@ -360,3 +360,178 @@ class PrivateEquityBuilderTest(TestCase):
                 build.main(["--raw-dir", str(folder), "--out", str(folder / "out.json")])
             self.assertIn("different releases", str(raised.exception))
             self.assertFalse((folder / "out.json").exists())
+
+
+LOOKUP = json.loads((ROOT / "fighthealthinsurance" / "static" / "private_equity_lookup.json").read_text())
+
+
+def _lookup_builder():
+    import sys
+
+    folder = str(ROOT / "scripts" / "private_equity")
+    sys.path.insert(0, folder)
+    try:
+        spec = importlib.util.spec_from_file_location("pe_build_lookup", Path(folder) / "build_lookup.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.path.remove(folder)
+
+
+class PrivateEquityLookupPageTest(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
+
+    def test_the_form_points_at_the_bundle_and_lists_every_state(self):
+        form = self.soup.find(id="lookup-form")
+        self.assertIn("private_equity_lookup.json", form["data-src"])
+        self.assertEqual(len(form.select("#lookup-state option")), 52)
+        self.assertIn("could not verify", form["data-none"])
+        self.assertIn("not a no", form["data-none"])
+
+    def test_every_field_has_a_label_and_the_status_is_announced(self):
+        for field in ("lookup-state", "lookup-kind", "lookup-name"):
+            self.assertIsNotNone(self.soup.find("label", attrs={"for": field}), field)
+        self.assertEqual(self.soup.find(id="lookup-status")["aria-live"], "polite")
+
+    def test_each_kind_of_sign_is_explained_with_how_sure(self):
+        for item in ("lookup-named", "lookup-estimated", "lookup-said-yes", "lookup-research-list"):
+            self.assertRegex(_text(self.soup.find(id=item)), r"How sure: (medium|low)", item)
+        self.assertIn("No firm is named", _text(self.soup.find(id="lookup-estimated")))
+        self.assertIn("could not verify", _text(self.soup.find(id="lookup-none")))
+
+    def test_the_counts_table_matches_the_bundle(self):
+        for key, c in LOOKUP["counts"].items():
+            row = self.soup.find(id=f"lookup-{key}")
+            self.assertEqual(
+                [_text(cell) for cell in row.find_all("td")],
+                [f"{c[k]:,}" for k in ("listed", "named", "estimated", "said_yes", "on_list")],
+                key,
+            )
+
+    def test_every_named_firm_shows_its_source(self):
+        shown = self.soup.select("#lookup-firms li")
+        self.assertEqual(len(shown), len(LOOKUP["firms"]))
+        for li in shown:
+            self.assertTrue(li.find("a")["href"].startswith("https://"))
+
+    def test_the_method_cites_the_research_list_and_says_how_firms_are_named(self):
+        method = self.soup.find(id="method-lookup")
+        self.assertIsNotNone(method.find("a", href="https://github.com/sungilkim94/Kim-PE-Data"))
+        self.assertIn("never people", _text(method))
+        self.assertIn("We keep those firm names off this page", _text(method))
+
+
+class PrivateEquityLookupBundleTest(TestCase):
+    def test_a_named_provider_names_only_sourced_firms_and_is_not_also_estimated(self):
+        for p in LOOKUP["providers"]:
+            for index in p.get("f", []):
+                self.assertTrue(LOOKUP["firms"][index]["url"].startswith("https://"))
+            self.assertFalse("f" in p and "e" in p, p["n"])
+
+    def test_every_provider_has_a_sign_and_only_the_expected_fields(self):
+        for p in LOOKUP["providers"]:
+            self.assertLessEqual(set(p), {"t", "n", "c", "s", "o", "f", "e", "y", "k"})
+            self.assertTrue({"f", "e", "y", "k"} & set(p), p["n"])
+            self.assertIn(p["t"], "HCA")
+
+    def test_no_nursing_homes_and_counts_add_up(self):
+        self.assertNotIn("nursing_homes", LOOKUP["counts"])
+        self.assertEqual(sum(c["listed"] for c in LOOKUP["counts"].values()), len(LOOKUP["providers"]))
+        self.assertEqual(sum(c["named"] for c in LOOKUP["counts"].values()), sum("f" in p for p in LOOKUP["providers"]))
+
+    def test_every_firm_in_the_bundle_is_confirmed_in_the_checked_in_file(self):
+        with (ROOT / "scripts" / "private_equity" / "confirmed_firms.csv").open(newline="") as f:
+            ok = {(r["firm"], r["portfolio_company"], r["source_url"]) for r in csv.DictReader(f) if r["status"] == "CONFIRMED_CURRENT" and r["read_directly"] == "yes" and r["source_url"].startswith("https://") and r["quote"]}
+        self.assertEqual({(x["firm"], x["company"], x["url"]) for x in LOOKUP["firms"]}, ok)
+
+
+class PrivateEquityLookupBuilderTest(TestCase):
+    """The lookup build, on made-up files: who gets named, who is only estimated."""
+
+    def _csv(self, path: Path, cols: list[str], rows: list[list[str]]) -> Path:
+        with path.open("w", encoding="latin-1", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(cols)
+            writer.writerows(rows)
+        return path
+
+    def _build(self) -> dict:
+        build = _lookup_builder()
+        enroll = ["ENROLLMENT ID", "ENROLLMENT STATE", "CCN", "PROPRIETARY_NONPROFIT", "ORGANIZATION NAME", "DOING BUSINESS AS NAME", "CITY", "STATE"]
+        owner = ["ENROLLMENT ID", "ASSOCIATE ID - OWNER", "ROLE TEXT - OWNER", "PRIVATE EQUITY COMPANY - OWNER", "REIT - OWNER"]
+        own, manage = "5% OR GREATER DIRECT OWNERSHIP INTEREST", "OPERATIONAL/MANAGERIAL CONTROL"
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp)
+            for _, _, owners_prefix, enroll_prefix in build.SETTINGS:
+                self._csv(raw / f"{owners_prefix}_2026.01.01.csv", owner, [])
+                self._csv(raw / f"{enroll_prefix}_2026.01.01.csv", enroll, [])
+            self._csv(
+                raw / "Hospice_Enrollments_2026.01.01.csv",
+                enroll,
+                [
+                    ["E1", "TX", "451000", "P", "ALPHA CARE LLC", "ALPHA HOSPICE", "AUSTIN", "TX"],
+                    ["E2", "TX", "451001", "P", "BETA CARE LLC", "", "WACO", "TX"],
+                    ["E3", "OH", "361000", "P", "GAMMA CARE LLC", "GAMMA HOSPICE", "AKRON", "OH"],
+                    ["E4", "OH", "361001", "N", "DELTA CARE", "DELTA HOSPICE", "TOLEDO", "OH"],
+                    ["E5", "OH", "361002", "P", "EPSILON CARE", "EPSILON HOSPICE", "DAYTON", "OH"],
+                    ["E6", "OH", "361003", "P", "ZETA CARE", "ZETA HOSPICE", "LIMA", "OH"],
+                    ["E7", "OH", "361004", "P", "ETA CARE", "ETA HOSPICE", "XENIA", "OH"],
+                ],
+            )
+            self._csv(
+                raw / "Hospice_All_Owners_2026.01.01.csv",
+                owner,
+                [
+                    ["E1", "A1", own, "N", "N"],  # a confirmed firm's fund
+                    ["E2", "A2", own, "Y", "N"],  # an unconfirmed firm's fund, and it said yes
+                    ["E3", "A3", own, "N", "N"],  # a fund of a firm that has since sold
+                    ["E4", "A1", manage, "N", "N"],  # the confirmed fund, but as a manager only
+                    ["E5", "A9", own, "Y", "N"],  # said yes, no reviewed owner
+                    ["E6", "A4", own, "N", "N"],  # a lender's fund: not counted
+                    ["E7", "A5", own, "N", "N"],  # the confirmed firm, but one of its two companies isn't confirmed
+                ],
+            )
+            self._csv(
+                raw / "Hospital_Enrollments_2026.01.01.csv",
+                enroll,
+                [["H1", "AL", "010006", "P", "RIVER LLC", "RIVER MEDICAL CENTER", "FLORENCE", "AL"], ["H2", "AL", "01S006", "P", "RIVER LLC", "RIVER UNIT", "FLORENCE", "AL"]],
+            )
+            reviewed = self._csv(
+                raw / "reviewed.csv",
+                ["associate_id_owner", "verdict", "firm", "kind", "portfolio_company"],
+                [["A1", "PE_FIRM_FUND", "Marie Curie Partners", "buyout", "Alpha Care"], ["A2", "PE_FIRM_FUND", "Ada Lovelace Capital", "growth", "Beta Care"], ["A3", "PE_FIRM_FUND", "Grace Hopper Equity", "buyout", "Gamma Care"], ["A4", "PE_FIRM_FUND", "Rosalind Franklin Credit", "credit/distressed", "Zeta Care"], ["A5", "PE_FIRM_FUND", "Marie Curie Partners", "buyout", "Alpha Care; Eta Care"]],
+            )
+            confirmed = self._csv(
+                raw / "confirmed.csv",
+                ["firm", "portfolio_company", "status", "source_url", "read_directly"],
+                [["Marie Curie Partners", "Alpha Care", "CONFIRMED_CURRENT", "https://example.com/alpha", "yes"], ["Grace Hopper Equity", "Gamma Care", "EXITED", "https://example.com/gamma", "yes"], ["Ada Lovelace Capital", "Beta Care", "CONFIRMED_CURRENT", "https://example.com/beta", "no"]],
+            )
+            deals = self._csv(
+                raw / "deals.csv",
+                ["hospital_cms_id", "deal_year", "deal_type", "deal_exit_type"],
+                [["010006", "2021", "LBO", "Ongoing"], ["019999", "2018", "LBO", "IPO"], ["010007", "2018", "PIPE", ""]],
+            )
+            return build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals))
+
+    def test_who_is_named_estimated_or_left_out(self):
+        got = self._build()
+        by_name = {p["n"]: p for p in got["providers"]}
+        self.assertEqual(set(by_name), {"Alpha Hospice", "Beta Care Llc", "Epsilon Hospice", "Eta Hospice", "River Medical Center"})
+        self.assertEqual(got["firms"], [{"firm": "Marie Curie Partners", "company": "Alpha Care", "url": "https://example.com/alpha"}])
+        self.assertEqual(by_name["Alpha Hospice"]["f"], [0])
+        self.assertEqual(by_name["Eta Hospice"].get("e"), 1)
+        self.assertNotIn("f", by_name["Eta Hospice"])
+        self.assertNotIn("e", by_name["Alpha Hospice"])
+        # Confirmed only from a search summary: estimated, and the firm stays out of the bundle.
+        self.assertEqual(by_name["Beta Care Llc"].get("e"), 1)
+        self.assertEqual(by_name["Beta Care Llc"].get("y"), 1)
+        self.assertNotIn("f", by_name["Beta Care Llc"])
+        self.assertEqual(by_name["Epsilon Hospice"], {"t": "C", "n": "Epsilon Hospice", "o": "Epsilon Care", "c": "Dayton", "s": "OH", "y": 1})
+        self.assertEqual(by_name["River Medical Center"]["k"], "2021")
+        self.assertNotIn("Ada Lovelace Capital", json.dumps(got))
+        self.assertNotIn("Grace Hopper Equity", json.dumps(got))
+        self.assertEqual(got["counts"]["hospices"], {"label": "Hospices", "as_of": "2026-01-01", "listed": 4, "named": 1, "estimated": 2, "said_yes": 2, "on_list": 0})

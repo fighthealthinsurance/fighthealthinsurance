@@ -43,3 +43,33 @@ The counts live in `fighthealthinsurance/static/private_equity.json`, which
   CMS's undefined `D`) counts against the for-profit share. The page shows it.
 - `us` includes territories; `states_and_dc` and `by_state` do not. An
   enrollment listed twice with different state or type stops the build.
+
+## The provider lookup
+
+`build_lookup.py` writes `static/private_equity_lookup.json`: hospitals,
+hospices and home health agencies with a private equity sign. The page says
+"could not verify" for everything else.
+
+```
+python -I scripts/private_equity/build_lookup.py --raw-dir DIR \
+    --reviewed reviewed_owners.csv --hospital-deals deals.csv \
+    [--exited-from research.csv]
+```
+
+- `--reviewed`: our review of owner names that look like private equity funds
+  (owner id, verdict, firm, kind, company). It is kept outside this repo,
+  because most of its firm names are unconfirmed.
+- `confirmed_firms.csv` (here): the firm-and-company pairs we name, each with
+  the page we read and a short quote from it. A firm is named on a provider
+  only when every company its owner record is tied to is in this file.
+  Everything else we matched shows as "estimated", with no firm name.
+- `--exited-from`: pairs a source shows were sold; their owner records give no
+  sign at all.
+- `--hospital-deals`: the Kim and others deal list
+  (github.com/sungilkim94/Kim-PE-Data) as CSV. Hospitals from buyouts it marks
+  `Ongoing` are listed, matched by CCN.
+- Only organizations with an ownership or partnership role are read. People
+  are never read or written.
+
+Before adding a row to `confirmed_firms.csv`, open the source yourself and look
+for a later sale. Recheck the file at each refresh: ownership changes.

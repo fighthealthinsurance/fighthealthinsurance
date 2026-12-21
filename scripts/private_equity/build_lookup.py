@@ -1,0 +1,152 @@
+"""Build static/private_equity_lookup.json: providers with a private equity signal.
+
+Usage: python -I scripts/private_equity/build_lookup.py --raw-dir DIR
+           --reviewed reviewed_owners.csv --hospital-deals deals.csv
+
+Only providers with a signal are listed; the page says "could not verify" for
+the rest. A firm is named only when confirmed_firms.csv (beside this script)
+has a source for that firm and the company it owns. See README.md.
+"""
+
+import argparse
+import csv
+import json
+from collections import defaultdict
+from pathlib import Path
+
+from build_bundle import PE, SETTINGS, file_date, newest, read
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE.parents[1] / "fighthealthinsurance" / "static" / "private_equity_lookup.json"
+CONFIRMED = HERE / "confirmed_firms.csv"
+
+# Roles that are ownership, not management, a mortgage or a board seat.
+OWNER_ROLES = ("OWNERSHIP", "PARTNERSHIP INTEREST")
+# Reviewed fund kinds that count as private equity here.
+PE_KINDS = ("buyout", "growth")
+# Nursing homes are left out: fund names on their records find almost none.
+LOOKUP_SETTINGS = [s for s in SETTINGS if s[0] != "nursing_homes"]
+LETTER = {"hospitals": "H", "hospices": "C", "home_health": "A"}
+
+
+def load_confirmed(path: Path) -> dict[tuple[str, str], str]:
+    """(firm, company it owns) to the source we read, for current owners only."""
+    out = {}
+    for r in csv.DictReader(path.open(newline="")):
+        if r["status"] == "CONFIRMED_CURRENT" and r["read_directly"] == "yes":
+            out[(r["firm"], r["portfolio_company"])] = r["source_url"]
+    return out
+
+
+def confirmed_pairs(row: dict, confirmed: dict) -> list[tuple[str, str]]:
+    """The confirmed (firm, company) pairs behind a reviewed owner, or none if
+    any company it is tied to is unconfirmed or unknown."""
+    companies = [c.strip() for c in row.get("portfolio_company", "").split(";") if c.strip()]
+    pairs = [(row["firm"], c) for c in companies]
+    return pairs if pairs and all(p in confirmed for p in pairs) else []
+
+
+def load_exited(path: Path | None) -> set[tuple[str, str]]:
+    """(firm, company) pairs a source shows the firm has sold: no sign at all."""
+    if path is None:
+        return set()
+    return {(r["firm"], r["portfolio_company"]) for r in csv.DictReader(path.open(newline="")) if r["status"] == "EXITED"}
+
+
+def load_reviewed(path: Path) -> dict[str, dict]:
+    return {
+        r["associate_id_owner"]: r
+        for r in csv.DictReader(path.open(newline=""))
+        if r["verdict"] == "PE_FIRM_FUND" and r["kind"] in PE_KINDS
+    }
+
+
+def held_hospitals(path: Path) -> dict[str, str]:
+    """CCN to deal year, for hospitals the research list marks as still held."""
+    out = {}
+    for r in csv.DictReader(path.open(newline="")):
+        if r["deal_type"] == "LBO" and r["deal_exit_type"] == "Ongoing":
+            out[r["hospital_cms_id"]] = r["deal_year"]
+    return out
+
+
+def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict) -> dict:
+    providers, counts = [], {}
+    order = {pair: i for i, pair in enumerate(sorted(confirmed))}
+    for key, label, owners_prefix, enroll_prefix in LOOKUP_SETTINGS:
+        owners, enrollments = newest(raw, owners_prefix), newest(raw, enroll_prefix)
+        if file_date(owners) != file_date(enrollments):
+            raise SystemExit(f"{owners.name} and {enrollments.name} are different releases")
+        info = {}
+        for r in read(enrollments):
+            if key == "hospitals" and not r["CCN"].isdigit():
+                continue
+            info[r["ENROLLMENT ID"]] = r
+        firms, unnamed, said_yes = defaultdict(set), set(), set()
+        for r in read(owners):
+            e = r["ENROLLMENT ID"]
+            if e not in info or not any(role in r["ROLE TEXT - OWNER"] for role in OWNER_ROLES):
+                continue
+            if r[PE] == "Y":
+                said_yes.add(e)
+            row = reviewed.get(r["ASSOCIATE ID - OWNER"])
+            if row is None or (row["firm"], row.get("portfolio_company", "").strip()) in exited:
+                continue
+            pairs = confirmed_pairs(row, confirmed)
+            if pairs:
+                firms[e].update(pairs)
+            else:
+                unnamed.add(e)
+        on_list = {e for e, r in info.items() if key == "hospitals" and r["CCN"] in held}
+        tally = {"named": 0, "estimated": 0, "said_yes": len(said_yes), "on_list": len(on_list)}
+        for e in sorted(set(firms) | unnamed | said_yes | on_list, key=lambda e: (info[e]["STATE"], info[e]["DOING BUSINESS AS NAME"] or info[e]["ORGANIZATION NAME"])):
+            r = info[e]
+            p = {
+                "t": LETTER[key],
+                "n": (r["DOING BUSINESS AS NAME"] or r["ORGANIZATION NAME"]).title(),
+                "c": r["CITY"].title(),
+                "s": r["STATE"],
+            }
+            if r["DOING BUSINESS AS NAME"] and r["ORGANIZATION NAME"] != r["DOING BUSINESS AS NAME"]:
+                p["o"] = r["ORGANIZATION NAME"].title()
+            if e in firms:
+                p["f"] = [order[pair] for pair in sorted(firms[e])]
+                tally["named"] += 1
+            elif e in unnamed:
+                p["e"] = 1
+                tally["estimated"] += 1
+            if e in said_yes:
+                p["y"] = 1
+            if e in on_list:
+                p["k"] = held[r["CCN"]]
+            providers.append(p)
+        counts[key] = {"label": label, "as_of": file_date(owners), "listed": sum(1 for p in providers if p["t"] == LETTER[key]), **tally}
+    # Every confirmed pair is listed, so a provider's "f" is an index into it.
+    firms_out = [{"firm": f, "company": c, "url": confirmed[(f, c)]} for f, c in sorted(confirmed)]
+    return {"counts": counts, "firms": firms_out, "providers": providers}
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--raw-dir", type=Path, required=True)
+    ap.add_argument("--reviewed", type=Path, required=True)
+    ap.add_argument("--hospital-deals", type=Path, required=True)
+    ap.add_argument("--confirmed", type=Path, default=CONFIRMED)
+    ap.add_argument("--exited-from", type=Path, default=None)
+    ap.add_argument("--out", type=Path, default=OUT)
+    args = ap.parse_args(argv)
+    bundle = build(
+        args.raw_dir,
+        load_reviewed(args.reviewed),
+        load_confirmed(args.confirmed),
+        load_exited(args.exited_from),
+        held_hospitals(args.hospital_deals),
+    )
+    args.out.write_text(json.dumps(bundle, separators=(",", ":"), sort_keys=True) + "\n")
+    for key, c in bundle["counts"].items():
+        print(key, c)
+    print(f"{len(bundle['providers']):,} providers, {len(bundle['firms'])} firms named, wrote {args.out} ({args.out.stat().st_size:,} bytes)")
+
+
+if __name__ == "__main__":
+    main()

@@ -648,6 +648,25 @@ def private_equity_numbers() -> dict[str, typing.Any]:
     return {"settings": settings_, "states": states}
 
 
+@functools.lru_cache(maxsize=1)
+def private_equity_lookup_summary() -> dict[str, typing.Any]:
+    """What the provider lookup holds, from static/private_equity_lookup.json:
+    counts by kind of provider and the firms it names, with each one's source."""
+    text = read_static_text("private_equity_lookup.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity_lookup.json is missing")
+    bundle = json.loads(text)
+    counts = [
+        {"key": key, **{k: f"{v:,}" if isinstance(v, int) else v for k, v in c.items()}}
+        for key, c in bundle["counts"].items()
+    ]
+    firms = [
+        {"name": f["firm"], "company": f["company"], "url": f["url"]}
+        for f in bundle["firms"]
+    ]
+    return {"counts": counts, "firms": firms}
+
+
 class PrivateEquityView(StaticIshView):
     """Private equity in health care: the published estimates, each with its
     source and how sure it is, and what Medicare's ownership files show."""
@@ -657,6 +676,7 @@ class PrivateEquityView(StaticIshView):
     def get_context_data(self, **kwargs: typing.Any) -> dict[str, typing.Any]:
         context = super().get_context_data(**kwargs)
         context["pe"] = private_equity_numbers()
+        context["pe_lookup"] = private_equity_lookup_summary()
         return context
 
 
