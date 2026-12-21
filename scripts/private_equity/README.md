@@ -21,8 +21,12 @@ The counts live in `fighthealthinsurance/static/private_equity.json`, which
 
 2. Build: `python -I scripts/private_equity/build_bundle.py --raw-dir DIR`
 
-3. Reread the page. The table and state rows come from the bundle. The note
-   under the table names the hospital count; the tests check it.
+3. Reread the page. The Medicare charts, table and state rows come from the
+   bundle. The estimates chart and table are written by hand in the template;
+   the tests check that each bar matches its table row.
+
+4. Deploy. The view reads the bundle once per process, so running workers keep
+   the old numbers until they restart.
 
 ## What the counts mean
 
@@ -31,5 +35,11 @@ The counts live in `fighthealthinsurance/static/private_equity.json`, which
 - For-profit is `PROPRIETARY NONPROFIT` = `P` in the enrollments file.
 - A provider "reports a private equity owner" when any row on its owners record
   has `PRIVATE EQUITY COMPANY - OWNER` = `Y`. The same goes for `REIT - OWNER`.
-- These flags are self-reported and undercount. The page labels them
-  "Self-reported, low: at least this many".
+- A provider "answered" when any row on its owners record has `Y` or `N` for
+  the private equity flag. It does not mean every owner answered.
+- These flags are self-reported, incomplete and not checked by us. The page
+  labels them "Self-reported, low" and never calls them a full count.
+- Shares are out of all providers, so `kind_not_given` (no type recorded, or
+  CMS's undefined `D`) counts against the for-profit share. The page shows it.
+- `us` includes territories; `states_and_dc` and `by_state` do not. An
+  enrollment listed twice with different state or type stops the build.

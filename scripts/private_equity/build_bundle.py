@@ -3,7 +3,7 @@
 Usage: python -I scripts/private_equity/build_bundle.py --raw-dir DIR
 
 Counts what each Medicare provider reported about itself and its owners. See
-README.md for the files, what the flags mean and why they undercount.
+README.md for the files, what the flags mean and why they are incomplete.
 """
 
 import argparse
@@ -73,7 +73,10 @@ def tally(key: str, owners: Path, enrollments: Path) -> dict:
         if key == "hospitals" and not r["CCN"].isdigit():
             continue
         kind = r.get("PROPRIETARY NONPROFIT") or r.get("PROPRIETARY_NONPROFIT") or ""
-        providers[r["ENROLLMENT ID"]] = (r["ENROLLMENT STATE"], kind)
+        row = (r["ENROLLMENT STATE"], kind)
+        # One enrollment listed twice with different facts would be counted by its last row.
+        if providers.setdefault(r["ENROLLMENT ID"], row) != row:
+            raise SystemExit(f"{enrollments.name}: {r['ENROLLMENT ID']} is listed twice with different state or type")
 
     answered, pe, reit = set(), set(), set()
     for r in read(owners):
@@ -111,10 +114,11 @@ def tally(key: str, owners: Path, enrollments: Path) -> dict:
     }
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw-dir", type=Path, required=True)
-    args = ap.parse_args()
+    ap.add_argument("--out", type=Path, default=OUT)
+    args = ap.parse_args(argv)
 
     bundle: dict = {"settings": [], "sources": []}
     for key, label, owners_prefix, enroll_prefix in SETTINGS:
@@ -141,8 +145,8 @@ def main() -> None:
             f"{us['reit_reported']:,} a real estate trust"
         )
 
-    OUT.write_text(json.dumps(bundle, indent=1, sort_keys=True) + "\n")
-    print(f"wrote {OUT}")
+    args.out.write_text(json.dumps(bundle, indent=1, sort_keys=True) + "\n")
+    print(f"wrote {args.out}")
 
 
 if __name__ == "__main__":

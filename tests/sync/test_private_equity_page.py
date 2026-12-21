@@ -6,8 +6,11 @@ Medicare counts come from static/private_equity.json; these tests tie the
 page's copy to that bundle and to its Sources and method.
 """
 
+import csv
+import importlib.util
 import json
 import re
+import tempfile
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -16,13 +19,23 @@ from django.urls import reverse
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = json.loads((ROOT / "fighthealthinsurance" / "static" / "private_equity.json").read_text())
-KINDS = ("Official", "Self-reported", "Government estimate", "Study", "Survey", "Tracker", "Industry")
+KINDS = ("Official", "Self-reported", "Government estimate", "Government report", "Study", "Survey", "Tracker", "Industry")
 SURE = ("High", "Medium", "Low")
 LABEL = re.compile(rf"^\(?(?:{'|'.join(KINDS)})(?:, [A-Z][A-Za-z' ]+)*, \d{{4}}")
 
 
 def _text(node) -> str:
     return re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
+
+
+def _pct(part: int, whole: int) -> str:
+    return f"{round(100 * part / whole)}%" if whole else ""
+
+
+def _cells(counts: dict) -> list[str]:
+    """A state's three cells for one kind of provider, as the page prints them."""
+    n = counts["providers"]
+    return [f"{n:,}", _pct(counts["for_profit"], n), f"{counts['pe_reported']:,}"]
 
 
 class PrivateEquityPageTest(TestCase):
@@ -58,6 +71,26 @@ class PrivateEquityPageTest(TestCase):
         for tile in tiles:
             note = _text(tile.find("p", class_="dw-note"))
             self.assertRegex(note, LABEL, tile.get("id"))
+            self.assertRegex(note, r"How sure: (high|medium|low)$", tile.get("id"))
+            self.assertRegex(_text(tile), r"\b20\d\d\b", tile.get("id"))
+
+    def test_the_hospital_tile_is_one_estimate_not_a_range(self):
+        tile = self.soup.find(id="stat-hospitals")
+        self.assertEqual(_text(tile.find("b", class_="dw-num")), "3.5%")
+        self.assertNotIn(" to 12%", _text(tile))
+
+    def test_the_emergency_figure_gives_both_of_its_years(self):
+        for node in (self.soup.find(id="stat-er"), self.soup.find(id="row-er")):
+            text = _text(node)
+            self.assertIn("2024", text)
+            self.assertIn("2021", text)
+
+    def test_the_key_points_come_before_the_detail_and_link_to_what_to_check(self):
+        points = self.soup.find(id="key-points")
+        self.assertEqual(len(points.select("#key-points-list > li")), 5)
+        self.assertIsNotNone(points.find("a", href="#act"))
+        html = self.html
+        self.assertLess(html.index('id="key-points"'), html.index('id="how-much"'))
 
     def test_every_estimate_row_says_what_it_counts_its_source_and_how_sure(self):
         rows = self.soup.select("#how-much-table tbody tr")
@@ -67,13 +100,54 @@ class PrivateEquityPageTest(TestCase):
             self.assertEqual(len(cells), 5, row.get("id"))
             self.assertTrue(_text(cells[2]), row.get("id"))
             self.assertRegex(_text(cells[3]), LABEL, row.get("id"))
-            self.assertIn(_text(cells[4]), SURE, row.get("id"))
+            # The rating, then the reason for it.
+            rating, _, reason = _text(cells[4]).partition(".")
+            self.assertIn(rating, SURE, row.get("id"))
+            self.assertGreater(len(reason.strip()), 10, row.get("id"))
+
+    def test_every_bar_in_the_estimates_chart_matches_its_table_row(self):
+        bars = self.soup.select("#how-much-chart .dw-bar")
+        rows = self.soup.select("#how-much-table tbody tr")
+        self.assertEqual({b["data-row"] for b in bars}, {r["id"] for r in rows})
+        self.assertEqual(len(bars), len(rows))
+        for b in bars:
+            row = self.soup.find(id=b["data-row"])
+            value = _text(b.find(class_="dw-bar-value"))
+            number = float(re.search(r"[\d.]+", value).group())
+            self.assertIn(value.removeprefix("About "), _text(row.find_all("td")[0]).replace(" ", ""), b["data-row"])
+            width = float(re.search(r"width:([\d.]+)%", b.find(class_="dw-bar-fill")["style"]).group(1))
+            self.assertAlmostEqual(width, number / 30 * 100, delta=0.06, msg=b["data-row"])
+            # Hatched bars are the rows rated low, and only those.
+            low = _text(row.find_all("td")[3]).startswith("Low")
+            self.assertEqual("pe-low" in b["class"], low, b["data-row"])
+
+    def test_every_bar_in_the_research_chart_points_at_a_finding_that_states_it(self):
+        bars = self.soup.select("#research-chart .dw-bar")
+        self.assertEqual(len(bars), 6)
+        for b in bars:
+            finding = _text(self.soup.find(id=b["data-row"]))
+            number = re.search(r"\d+", _text(b.find(class_="dw-bar-value"))).group()
+            self.assertIn(f"{number}%", finding, b["data-row"])
+            width = float(re.search(r"width:([\d.]+)%", b.find(class_="dw-bar-fill")["style"]).group(1))
+            self.assertAlmostEqual(width, int(number) / 30 * 100, delta=0.06, msg=b["data-row"])
 
     def test_every_research_finding_has_a_label(self):
         for item in self.soup.select("#research-consistent li, #research-mixed li"):
             notes = [_text(n) for n in item.select("span.dw-note")]
             self.assertEqual(len(notes), 1, item.get("id"))
             self.assertRegex(notes[0], LABEL, item.get("id"))
+
+    def test_the_federal_report_is_labeled_as_a_report_and_sourced(self):
+        self.assertIn("(Government report, HHS, 2025)", _text(self.soup.find(id="federal-report")))
+        self.assertIn("(Government report, HHS, 2025)", _text(self.soup.find(id="states-federal-count")))
+        for method in ("method-research", "method-states"):
+            self.assertIsNotNone(self.soup.find(id=method).find("a", href=re.compile(r"hhs-consolidation")), method)
+
+    def test_what_to_check_is_set_out_by_kind_of_care(self):
+        for card in ("act-nursing-home", "act-hospice", "act-home-health", "act-hospital", "act-practice", "act-ask", "act-bills", "act-report"):
+            self.assertIsNotNone(self.soup.find(id=card), card)
+        self.assertIn("go to the nearest emergency room", _text(self.soup.find(id="act-hospital")))
+        self.assertEqual(len(self.soup.select("#act-ask ol > li")), 3)
 
     def test_both_hospital_estimates_show_and_the_gap_is_explained(self):
         table = _text(self.soup.find(id="how-much-table"))
@@ -93,37 +167,67 @@ class PrivateEquityMedicareFilesTest(TestCase):
         super().setUpClass()
         cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
 
-    def test_each_kind_of_provider_matches_the_bundle(self):
+    def test_each_kind_of_provider_matches_the_bundle_cell_by_cell(self):
         for setting in BUNDLE["settings"]:
             us = setting["us"]
-            row = _text(self.soup.find(id=f"files-{setting['key']}"))
-            self.assertIn(setting["label"], row)
-            self.assertIn(f"{us['providers']:,}", row)
-            self.assertIn(f"{round(100 * us['for_profit'] / us['providers'])}%", row)
-            self.assertIn(f"{us['pe_reported']:,}", row)
+            row = self.soup.find(id=f"files-{setting['key']}")
+            self.assertIn(setting["label"], _text(row.find("th")))
+            y, m, d = setting["as_of"].split("-")
+            self.assertRegex(_text(row.find("th")), rf"CMS file of [A-Z][a-z]+ {int(d)}, {y}$")
+            self.assertEqual(
+                [_text(c) for c in row.find_all("td")],
+                [
+                    f"{us['providers']:,}",
+                    _pct(us["for_profit"], us["providers"]),
+                    f"{us['kind_not_given']:,}",
+                    _pct(us["answered"], us["providers"]),
+                    f"{us['pe_reported']:,}",
+                    f"{us['reit_reported']:,}",
+                ],
+                setting["key"],
+            )
 
-    def test_the_reported_columns_are_labeled_as_a_floor(self):
+    def test_the_said_yes_columns_are_never_called_a_full_count_or_a_floor(self):
         foot = _text(self.soup.select_one("#medicare-files-table tfoot"))
-        self.assertEqual(foot.count("Official, high"), 2)
-        self.assertEqual(foot.count("Self-reported, low: at least this many"), 2)
+        self.assertEqual(foot.count("Official, high"), 3)
+        self.assertEqual(foot.count("Self-reported, low"), 3)
+        section = _text(self.soup.find(id="medicare-files"))
+        self.assertNotIn("at least this many", section)
+        self.assertIn("incomplete, and we haven't checked each one", section)
 
-    def test_the_comparison_sentence_uses_the_bundles_hospital_count(self):
-        hospitals = next(s for s in BUNDLE["settings"] if s["key"] == "hospitals")
-        note = _text(self.soup.find(id="medicare-files").select("p.dw-note")[0])
-        self.assertIn(f"The {hospitals['us']['pe_reported']} hospitals here compare with 561", note)
+    def test_the_two_charts_draw_the_bundles_shares(self):
+        for chart, field in (("for-profit-chart", "for_profit"), ("answered-chart", "answered")):
+            bars = self.soup.select(f"#{chart} .dw-bar")
+            self.assertEqual([b["data-s"] for b in bars], [s["key"] for s in BUNDLE["settings"]])
+            for b, setting in zip(bars, BUNDLE["settings"]):
+                us = setting["us"]
+                self.assertEqual(_text(b.find(class_="dw-bar-value")), _pct(us[field], us["providers"]))
+                width = float(re.search(r"width:([\d.]+)%", b.find(class_="dw-bar-fill")["style"]).group(1))
+                self.assertAlmostEqual(width, 100 * us[field] / us["providers"], delta=0.06)
+        said = [_text(b.find(class_="dw-bar-tag")) for b in self.soup.select("#answered-chart .dw-bar")]
+        self.assertEqual(said, [f"{s['us']['pe_reported']:,} said yes" for s in BUNDLE["settings"]])
 
-    def test_every_state_has_a_row_matching_the_bundle(self):
+    def test_every_state_row_matches_the_bundle_cell_by_cell(self):
         rows = self.soup.select("#by-state-table tbody tr")
         self.assertEqual(len(rows), 51)
-        texas = [_text(c) for c in self.soup.find(id="state-TX").find_all("td")]
-        expected = []
-        for setting in BUNDLE["settings"]:
-            c = setting["by_state"]["TX"]
-            expected += [f"{c['providers']:,}", f"{round(100 * c['for_profit'] / c['providers'])}%", f"{c['pe_reported']:,}"]
-        self.assertEqual(texas, expected)
+        for abbr in BUNDLE["settings"][0]["by_state"]:
+            got = [_text(c) for c in self.soup.find(id=f"state-{abbr}").find_all("td")]
+            expected = []
+            for setting in BUNDLE["settings"]:
+                expected += _cells(setting["by_state"][abbr])
+            self.assertEqual(got, expected, abbr)
+
+    def test_every_state_cell_names_its_row_group_and_column_headers(self):
+        table = self.soup.find(id="by-state-table")
+        self.assertEqual(len(table.find_all("colgroup")), 1 + len(BUNDLE["settings"]))
+        ids = {n["id"] for n in table.find_all(id=True)}
+        for td in table.select("tbody td"):
+            headers = td["headers"]
+            self.assertEqual(len(headers), 3)
+            self.assertLessEqual(set(headers), ids)
 
     def test_a_zero_is_explained(self):
-        self.assertIn("A zero means no provider reported one", _text(self.soup.find(id="by-state-details")))
+        self.assertIn("A zero means no provider said yes", _text(self.soup.find(id="by-state-details")))
 
 
 class PrivateEquityBundleTest(TestCase):
@@ -151,9 +255,11 @@ class PrivateEquitySourcesTest(TestCase):
             self.assertIsNotNone(self.soup.find(id=f"method-{section}").find("a", href=f"#{section}"), section)
 
     def test_every_estimate_rows_source_is_linked_in_the_method(self):
-        method = _text(self.soup.find(id="method-how-much"))
+        items = self.soup.select("#method-how-much ol.dw-sources > li")
         for name in ("Naslund", "Private Equity Stakeholder Project", "GAO", "MedPAC", "Bhaumik", "Braun", "Cai", "American Medical Association", "Nasseh", "Zhu", "Borsa", "Journal of Urgent Care Medicine"):
-            self.assertIn(name, method)
+            named = [li for li in items if name in _text(li)]
+            self.assertTrue(named, name)
+            self.assertTrue(any(li.find("a", href=re.compile("^https://")) for li in named), name)
 
     def test_the_method_discloses_who_funded_or_made_the_hospital_numbers(self):
         method = _text(self.soup.find(id="method-how-much"))
@@ -162,8 +268,95 @@ class PrivateEquitySourcesTest(TestCase):
 
     def test_outside_links_are_https(self):
         for a in self.soup.find(class_="dw").find_all("a", href=True):
-            if not a["href"].startswith(("#", "/")):
+            if not a["href"].startswith(("#", "/", "tel:")):
                 self.assertTrue(a["href"].startswith("https://"), a["href"])
 
     def test_it_closes_with_the_general_information_note(self):
         self.assertIn("general information, not legal, medical or financial advice", _text(self.soup.find(id="sources-details")))
+
+
+def _builder():
+    spec = importlib.util.spec_from_file_location("pe_build_bundle", ROOT / "scripts" / "private_equity" / "build_bundle.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PrivateEquityBuilderTest(TestCase):
+    """The build script, on small made-up files with counts worked out by hand."""
+
+    OWNER_COLS = ["ENROLLMENT ID", "PRIVATE EQUITY COMPANY - OWNER", "REIT - OWNER"]
+
+    def _write(self, folder: Path, name: str, cols: list[str], rows: list[list[str]]) -> Path:
+        path = folder / name
+        with path.open("w", encoding="latin-1", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(cols)
+            writer.writerows(rows)
+        return path
+
+    def _tally(self, key: str, enrollments: list[list[str]], owners: list[list[str]], kind_col: str = "PROPRIETARY NONPROFIT") -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            e = self._write(folder, "e.csv", ["ENROLLMENT ID", "ENROLLMENT STATE", "CCN", kind_col], enrollments)
+            o = self._write(folder, "o.csv", self.OWNER_COLS, owners)
+            return _builder().tally(key, o, e)
+
+    def test_a_provider_with_several_owners_counts_once(self):
+        got = self._tally(
+            "hospices",
+            [["E1", "TX", "451000", "P"], ["E2", "TX", "451001", "N"], ["E3", "PR", "401000", "P"], ["E4", "OH", "361000", ""]],
+            [
+                ["E1", "Y", "N"],
+                ["E1", "Y", "Y"],
+                ["E1", "N", ""],
+                ["E2", "N", "N"],
+                ["E3", "", "Y"],
+                ["E9", "Y", "Y"],  # no such enrollment: ignored
+            ],
+        )
+        self.assertEqual(
+            got["us"],
+            {"providers": 4, "for_profit": 2, "nonprofit": 1, "kind_not_given": 1, "answered": 2, "pe_reported": 1, "reit_reported": 2},
+        )
+        self.assertEqual(got["states_and_dc"]["providers"], 3)
+        self.assertEqual(got["states_and_dc"]["reit_reported"], 1)
+        self.assertEqual(got["by_state"]["TX"]["providers"], 2)
+        self.assertEqual(got["by_state"]["TX"]["pe_reported"], 1)
+        self.assertEqual(got["by_state"]["OH"]["kind_not_given"], 1)
+        self.assertEqual(got["by_state"]["WY"]["providers"], 0)
+
+    def test_hospital_units_with_a_letter_in_their_number_are_left_out(self):
+        got = self._tally(
+            "hospitals",
+            [["E1", "CA", "050001", "N"], ["E2", "CA", "05S001", "N"], ["E3", "CA", "05T001", "P"]],
+            [["E1", "N", "N"], ["E2", "Y", "N"]],
+            kind_col="PROPRIETARY_NONPROFIT",
+        )
+        self.assertEqual(got["us"]["providers"], 1)
+        self.assertEqual(got["us"]["pe_reported"], 0)
+        self.assertEqual(got["us"]["nonprofit"], 1)
+
+    def test_the_same_number_filter_does_not_apply_to_other_kinds(self):
+        got = self._tally("nursing_homes", [["E1", "CA", "05A001", "P"]], [])
+        self.assertEqual(got["us"]["providers"], 1)
+
+    def test_an_enrollment_listed_twice_with_different_facts_stops_the_build(self):
+        with self.assertRaises(SystemExit):
+            self._tally("hospices", [["E1", "TX", "451000", "P"], ["E1", "OK", "451000", "P"]], [])
+
+    def test_an_enrollment_listed_twice_with_the_same_facts_counts_once(self):
+        got = self._tally("hospices", [["E1", "TX", "451000", "P"], ["E1", "TX", "451000", "P"]], [])
+        self.assertEqual(got["us"]["providers"], 1)
+
+    def test_owners_and_enrollments_from_different_releases_stop_the_build(self):
+        build = _builder()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for _, _, owners_prefix, enroll_prefix in build.SETTINGS:
+                self._write(folder, f"{owners_prefix}_2026.11.12.csv", self.OWNER_COLS, [])
+                self._write(folder, f"{enroll_prefix}_2026.10.12.csv", ["ENROLLMENT ID", "ENROLLMENT STATE", "CCN", "PROPRIETARY NONPROFIT"], [])
+            with self.assertRaises(SystemExit) as raised:
+                build.main(["--raw-dir", str(folder), "--out", str(folder / "out.json")])
+            self.assertIn("different releases", str(raised.exception))
+            self.assertFalse((folder / "out.json").exists())

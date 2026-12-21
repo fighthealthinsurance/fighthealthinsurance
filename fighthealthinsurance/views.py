@@ -606,9 +606,16 @@ def private_equity_numbers() -> dict[str, typing.Any]:
 
     def cell(counts: dict) -> dict:
         n = counts["providers"]
+        # Shares are of all providers, so a missing type or answer counts against them.
+        for_profit = 100 * counts["for_profit"] / n if n else 0
+        answered = 100 * counts["answered"] / n if n else 0
         return {
             "providers": f"{n:,}",
-            "for_profit": f"{round(100 * counts['for_profit'] / n)}%" if n else "",
+            "for_profit": f"{round(for_profit)}%" if n else "",
+            "for_profit_w": round(for_profit, 1),
+            "kind_not_given": f"{counts['kind_not_given']:,}",
+            "answered": f"{round(answered)}%" if n else "",
+            "answered_w": round(answered, 1),
             "pe_reported": f"{counts['pe_reported']:,}",
             "reit_reported": f"{counts['reit_reported']:,}",
         }
@@ -631,7 +638,10 @@ def private_equity_numbers() -> dict[str, typing.Any]:
             {
                 "abbr": abbr,
                 "name": help_.name if help_ else abbr,
-                "cells": [cell(s["by_state"][abbr]) for s in bundle["settings"]],
+                "cells": [
+                    {"key": s["key"], **cell(s["by_state"][abbr])}
+                    for s in bundle["settings"]
+                ],
             }
         )
     states.sort(key=lambda r: r["name"])
