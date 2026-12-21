@@ -136,11 +136,12 @@ const ID_LABEL_BEFORE =
 // Enough for the longest label and an ID in groups.
 const ID_LABEL_REACH = 60;
 
-function isPartOfAnId(text: string, start: number, end: number): boolean {
-  // Joined to digits by punctuation: "MR1-20394", "88/HM0", "A1.HM0".
-  if (/\d[-_/.#]$/.test(text.slice(Math.max(0, start - 2), start)) || /^[-_/.#]\d/.test(text.slice(end, end + 2))) {
-    return true;
-  }
+// Joined to digits by punctuation: "MR1-20394", "88/HM0", "A1.HM0".
+function isJoinedToDigits(text: string, start: number, end: number): boolean {
+  return /\d[-_/.#]$/.test(text.slice(Math.max(0, start - 2), start)) || /^[-_/.#]\d/.test(text.slice(end, end + 2));
+}
+
+function followsAnIdLabel(text: string, start: number): boolean {
   return ID_LABEL_BEFORE.test(text.slice(Math.max(0, start - ID_LABEL_REACH), start));
 }
 
@@ -154,15 +155,15 @@ function repairTerms(text: string): string {
     }
     return chunk.replace(/[A-Za-z0-9]+/g, (token: string, at: number) => {
       const word = repairedWord(token);
-      if (word !== null) {
-        return word;
-      }
-      const acronym = repairedAcronym(token);
+      const repaired = word ?? repairedAcronym(token);
       const start = chunkStart + at;
-      if (acronym === null || isPartOfAnId(text, start, start + token.length)) {
+      if (repaired === null || isJoinedToDigits(text, start, start + token.length)) {
         return token;
       }
-      return acronym;
+      // A label is often followed by a plain word ("Member lnformation"), so
+      // a word is taken for an ID there only when it has a digit in it.
+      const mayBeAnId = word === null || /\d/.test(token);
+      return mayBeAnId && followsAnIdLabel(text, start) ? token : repaired;
     });
   });
 }
