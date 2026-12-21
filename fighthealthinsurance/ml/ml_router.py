@@ -332,6 +332,7 @@ class MLRouter(object):
                     enabled_models is not None
                     and m.name not in enabled_models
                     and m.internal_name not in enabled_models
+                    and not self._is_internal_chat_model(backend, m)
                 ):
                     logger.debug(
                         f"MLRouter: skipping disabled chat model {m.name} "
@@ -431,6 +432,18 @@ class MLRouter(object):
         # about the others.
         found = self.chat_outside_models([name], limit=1, fail_open=False)
         return found[0] if found else None
+
+    @staticmethod
+    def _is_internal_chat_model(backend: Any, m: Any) -> bool:
+        """Whether a chat model is one of ours (not external), which the
+        ENABLED_REMOTE_MODELS allow-list never gates. Builds it to ask; one
+        that fails to build counts as external, so it is skipped as before."""
+        try:
+            if m.model is None:
+                m.model = backend(model=m.internal_name)
+        except Exception:
+            return False
+        return getattr(m.model, "external", True) is False
 
     @staticmethod
     def _enabled_model_names() -> Optional[set[str]]:
