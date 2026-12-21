@@ -132,6 +132,16 @@ class BackfillTest(TestCase):
 
 
 class ActorLaunchTest(SimpleTestCase):
+    def _start(self, ref, ray):
+        """``ref.start()`` against ``ray``, a module double."""
+        ref_module = "fighthealthinsurance.denied_items_normalize_actor_ref"
+        with patch("fighthealthinsurance.base_actor_ref.ray", ray), patch(
+            f"{ref_module}.ray", ray
+        ), patch("fighthealthinsurance.base_actor_ref.time.sleep"), patch(
+            "fighthealthinsurance.base_actor_ref._NAME_RELEASE_WAIT_SECONDS", 0.01
+        ):
+            return ref.start()
+
     def test_an_actor_from_an_earlier_launch_is_replaced(self):
         ref = DeniedItemsNormalizeActorRef()
         old, new = MagicMock(), MagicMock()
@@ -140,8 +150,7 @@ class ActorLaunchTest(SimpleTestCase):
         ray = MagicMock()
         # start's lookup, the wait for the name's release, then get's lookup.
         ray.get_actor.side_effect = [old, ValueError(), ValueError()]
-        with patch("fighthealthinsurance.base_actor_ref.ray", ray):
-            actor, task = ref.start()
+        actor, task = self._start(ref, ray)
         ray.kill.assert_called_once_with(old, no_restart=True)
         self.assertIs(actor, new)
         self.assertIs(task, new.backfill.remote.return_value)
@@ -151,9 +160,22 @@ class ActorLaunchTest(SimpleTestCase):
         old, ray = MagicMock(), MagicMock()
         ray.get_actor.return_value = old
         ray.kill.side_effect = RuntimeError("no")
-        with patch("fighthealthinsurance.base_actor_ref.ray", ray):
-            with self.assertRaises(RuntimeError):
-                ref.start()
+        with self.assertRaises(RuntimeError):
+            self._start(ref, ray)
+        old.backfill.remote.assert_not_called()
+
+    def test_a_killed_actor_still_holding_its_name_is_not_reused(self):
+        old, ray = MagicMock(), MagicMock()
+        ray.get_actor.return_value = old
+        with self.assertRaises(RuntimeError):
+            self._start(DeniedItemsNormalizeActorRef(), ray)
+        old.backfill.remote.assert_not_called()
+
+    def test_a_failed_lookup_of_the_earlier_actor_fails_the_launch(self):
+        old, ray = MagicMock(), MagicMock()
+        ray.get_actor.side_effect = [ConnectionError("cluster busy"), old]
+        with self.assertRaises(ConnectionError):
+            self._start(DeniedItemsNormalizeActorRef(), ray)
         old.backfill.remote.assert_not_called()
 
     def _command(self, pending, **options):

@@ -3,9 +3,10 @@ denied_items_normalize_actor.py)."""
 
 from typing import Any, Tuple
 
+import ray
 from loguru import logger
 
-from fighthealthinsurance.base_actor_ref import BaseActorRef
+from fighthealthinsurance.base_actor_ref import BaseActorRef, ray_cluster_available
 from fighthealthinsurance.denied_items_normalize_actor import DeniedItemsNormalizeActor
 
 
@@ -21,7 +22,14 @@ class DeniedItemsNormalizeActorRef(BaseActorRef):
         actor keeps running the code it was created with. That is safe even
         mid-run: each write stands alone, and the new run redoes the rest.
         """
-        existing, _ = self._existing_actor()
+        existing = None
+        if ray_cluster_available():
+            try:
+                # Not _existing_actor, which reads a failed lookup as "no such
+                # actor": here that has to fail the launch.
+                existing = ray.get_actor(self.actor_name, namespace="fhi")
+            except ValueError:
+                pass
         if existing is not None and not self._replace(
             existing, why="is from an earlier launch"
         ):

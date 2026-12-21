@@ -203,8 +203,9 @@ class BaseActorRef:
         process and a new loop either way. This waits briefly for the name to
         be released, so ``get_if_exists`` doesn't hand the dying actor back.
         When the kill fails, the creation path finds the old actor and runs
-        it, as before. Returns whether the kill succeeded, for a caller that
-        must not reuse the old one.
+        it, as before. Returns whether the old actor is known to be gone, for
+        a caller that must not reuse it; False means it may still hold the
+        name.
         """
         logger.warning(f"Actor {self.actor_name} {why}; replacing it")
         try:
@@ -220,13 +221,13 @@ class BaseActorRef:
                 return True
             except Exception as e:
                 logger.debug(f"Could not look up killed actor {self.actor_name}: {e}")
-                return True
+                return False
             time.sleep(0.5)
         logger.warning(
             f"Actor {self.actor_name}'s name was still taken "
             f"{_NAME_RELEASE_WAIT_SECONDS:.0f}s after killing it"
         )
-        return True
+        return False
 
     @cached_property
     def get(self) -> Any:
