@@ -18,7 +18,10 @@ from fighthealthinsurance.escalation_addresses import (
     RECIPIENT_DOI,
     RECIPIENT_DOL_EBSA,
     RECIPIENT_MEDICAL_DIRECTOR,
+    APPEAL_LEVEL_FIRST,
+    APPEAL_LEVEL_SECOND,
     EscalationRecipient,
+    appeal_level,
     get_recipients_for_denial,
     regulator_escalation_reasons,
 )
@@ -594,6 +597,43 @@ class RegulatorEscalationReasonsTest(TestCase):
         self.assertEqual(len(regulator_escalation_reasons(denial)), 5)
 
 
+class AppealLevelTest(TestCase):
+    """Which internal appeal level the follow-up emails name, read from the
+    denial letter: an appeal of a first denial is first-level, an appeal of
+    a letter that already turned one down is second-level."""
+
+    def test_a_plain_first_denial_is_a_first_level_appeal(self):
+        denial = _FakeDenial(denial_text="The service is not medically necessary.")
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
+
+    def test_a_first_denial_naming_later_appeal_rights_is_still_first_level(self):
+        denial = _FakeDenial(
+            denial_text=(
+                "Your request is denied. You have the right to a second level "
+                "appeal of this decision. Upon a final adverse determination, "
+                "you may request an external review."
+            )
+        )
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
+
+    def test_an_appeal_upheld_once_makes_the_next_one_second_level(self):
+        denial = _FakeDenial(
+            denial_text="After review we have upheld our original decision."
+        )
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
+
+    def test_internal_appeals_done_is_second_level(self):
+        denial = _FakeDenial(
+            denial_text="This is our final adverse benefit determination."
+        )
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
+
+    def test_no_letter_text_names_no_level(self):
+        for text in ("", "   ", None):
+            with self.subTest(text=text):
+                self.assertIsNone(appeal_level(_FakeDenial(denial_text=text)))
+
+
 TRIAGE_ON = dict(TYPESAFE_API_KEY="k", TYPESAFE_DENIAL_TRIAGE_ENABLED=True)
 
 
@@ -653,6 +693,15 @@ class JevRegulatorReasonsTest(TestCase):
     def test_unsure_jev_answers_are_not_a_reason(self):
         denial = self._triage(triage_urgent=0.5, triage_regulator=0.5)
         self.assertEqual(regulator_escalation_reasons(denial), [])
+
+    @override_settings(**TRIAGE_ON)
+    def test_jev_saying_internal_appeals_are_done_makes_it_second_level(self):
+        denial = self._triage(triage_regulator=0.9)
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
+
+    @override_settings(**TRIAGE_ON)
+    def test_jev_calling_it_routine_leaves_it_first_level(self):
+        self.assertEqual(appeal_level(self._triage()), APPEAL_LEVEL_FIRST)
 
     def test_jev_answers_are_ignored_while_triage_is_off(self):
         denial = self._triage(triage_urgent=0.9, triage_regulator=0.9)

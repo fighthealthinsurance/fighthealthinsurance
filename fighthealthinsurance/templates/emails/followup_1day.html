@@ -14,10 +14,12 @@ Quick check-in: did one of the appeal letters work for you? We'd love to hear ei
 Quick check-in: it looks like you didn't end up with an appeal letter this time. If something got in the way, we'd love to hear what.
 {% endif %}
 </p>
+{% if selected_appeal or generated_proposals %}{% include "emails/partials/appeal_level.html" with brief=True %}{% endif %}
 <p>
 If you have a minute, please fill out the follow-up form.
 </p>
 {% include "emails/partials/button.html" with href=followup_link label="Fill out the follow-up form" %}
+{% include "emails/partials/patients_union.html" %}
 <p>
 Thank you for being part of our community.
 </p>

@@ -1,0 +1,10 @@
+{% comment %}
+Which internal appeal level this is, as the denial letter reads (appeal_level
+from followup_emails.py: "first", "second", or None for no letter to read,
+which shows nothing). With brief, only the level; the email then says what
+comes next itself. Worded for someone who may not have sent a letter yet.
+{% endcomment %}{% if appeal_level == "second" %}<p>
+<strong>Your appeal level: second-level appeal.</strong> Your denial letter read like your insurance company had already turned down an appeal once, so an appeal of it is a second-level appeal (or a later one).{% if not brief %} If they turn it down again, the next step is usually an external review by an independent reviewer, and you can also file a complaint with your state's insurance regulator.{% endif %}
+</p>{% elif appeal_level == "first" %}<p>
+<strong>Your appeal level: first-level appeal.</strong> Your denial letter read like your insurance company's first decision, so an appeal of it is a first-level appeal.{% if not brief %} If they turn it down, that isn't the end: most plans let you appeal again (a second-level appeal), and after that ask for an external review by an independent reviewer. We can help you write the second-level appeal too.{% endif %}
+</p>{% endif %}

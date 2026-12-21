@@ -14,6 +14,7 @@ Did one of the appeal letters work for you? Either way, we'd value your feedback
 It looks like you didn't end up with an appeal letter this time. If something got in the way, we'd value hearing what, so we can improve.
 {% endif %}
 </p>
+{% if selected_appeal or generated_proposals %}{% include "emails/partials/appeal_level.html" %}{% endif %}
 <p>
 If you have a minute, please fill out the follow-up form.
 </p>
@@ -21,6 +22,7 @@ If you have a minute, please fill out the follow-up form.
 <p>
 You can also reply to this email, and we'll take a look. Email isn't a secure way to send medical details, so please leave those out of your reply.
 </p>
+{% include "emails/partials/patients_union.html" %}
 {% include "emails/partials/how_to_help.html" %}
 <p>
 Wishing you the best of luck in your fight with your insurance company,

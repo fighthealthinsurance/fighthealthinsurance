@@ -349,6 +349,47 @@ class TestFollowUpEmailSender:
         assert call_kwargs["subject"] == fut_7.subject
 
     @patch("fighthealthinsurance.followup_emails.send_fallback_email")
+    def test_dosend_names_a_first_level_appeal_for_a_first_denial(
+        self, mock_send_email, test_followup_sched
+    ):
+        Denial.objects.filter(pk=test_followup_sched.denial_id_id).update(
+            denial_text="The service is not medically necessary."
+        )
+        FollowUpEmailSender().dosend(follow_up_sched=test_followup_sched)
+
+        assert mock_send_email.call_args[1]["context"]["appeal_level"] == "first"
+
+    @patch("fighthealthinsurance.followup_emails.send_fallback_email")
+    def test_dosend_names_a_second_level_appeal_once_an_appeal_was_upheld(
+        self, mock_send_email, test_followup_sched
+    ):
+        Denial.objects.filter(pk=test_followup_sched.denial_id_id).update(
+            denial_text="After review we have upheld our original decision."
+        )
+        FollowUpEmailSender().dosend(follow_up_sched=test_followup_sched)
+
+        assert mock_send_email.call_args[1]["context"]["appeal_level"] == "second"
+
+    @patch("fighthealthinsurance.followup_emails.send_fallback_email")
+    def test_dosend_passes_the_patients_union_link_when_set(
+        self, mock_send_email, test_followup_sched, settings
+    ):
+        settings.PATIENTS_UNION_URL = "https://union.example.org/join"
+        FollowUpEmailSender().dosend(follow_up_sched=test_followup_sched)
+
+        context = mock_send_email.call_args[1]["context"]
+        assert context["patients_union_url"] == "https://union.example.org/join"
+
+    @patch("fighthealthinsurance.followup_emails.send_fallback_email")
+    def test_dosend_passes_no_patients_union_link_by_default(
+        self, mock_send_email, test_followup_sched, settings
+    ):
+        settings.PATIENTS_UNION_URL = ""
+        FollowUpEmailSender().dosend(follow_up_sched=test_followup_sched)
+
+        assert mock_send_email.call_args[1]["context"]["patients_union_url"] == ""
+
+    @patch("fighthealthinsurance.followup_emails.send_fallback_email")
     def test_dosend_falls_back_for_null_type(
         self, mock_send_email, test_followup_sched
     ):
@@ -752,6 +793,113 @@ class TestFollowUpEmailTemplates:
         html = render_to_string("emails/followup_90day.html", context)
 
         assert "here for you" in html
+
+
+UNION_URL = "https://union.example.org/join"
+FOLLOWUP_TEMPLATES = [
+    "followup",
+    "followup_1day",
+    "followup_7day",
+    "followup_30day",
+    "followup_90day",
+]
+
+
+def _render_followup(template, ext, **overrides):
+    context = {
+        "followup_link": "https://example.com/followup/123",
+        "selected_appeal": True,
+        "generated_proposals": True,
+        "appeal_level": None,
+        "patients_union_url": "",
+    }
+    context.update(overrides)
+    return render_to_string(f"emails/{template}.{ext}", context)
+
+
+class TestFollowUpEmailAppealLevel:
+    """Each follow-up says which appeal level the person is on, and the
+    30- and 90-day ones say what to do if that level is denied."""
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_a_first_level_appeal_is_named(self, template, ext):
+        body = _render_followup(template, ext, appeal_level="first")
+        assert "Your appeal level: first-level appeal" in body
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_a_second_level_appeal_is_named(self, template, ext):
+        body = _render_followup(template, ext, appeal_level="second")
+        assert "Your appeal level: second-level appeal" in body
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_no_level_is_named_without_a_letter_to_read(self, template, ext):
+        body = _render_followup(template, ext, appeal_level=None)
+        assert "Your appeal level" not in body
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    def test_no_level_is_named_when_no_letter_was_made(self, template):
+        body = _render_followup(
+            template,
+            "html",
+            appeal_level="first",
+            selected_appeal=None,
+            generated_proposals=False,
+        )
+        assert "Your appeal level" not in body
+
+    @pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_a_denied_first_level_appeal_points_to_a_second_level_appeal(
+        self, template, ext
+    ):
+        body = _render_followup(template, ext, appeal_level="first")
+        assert "If your first-level appeal was" in body
+        assert "second-level appeal" in body
+
+    @pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_a_denied_second_level_appeal_points_to_external_review(
+        self, template, ext
+    ):
+        body = _render_followup(template, ext, appeal_level="second")
+        assert "If your second-level appeal was" in body
+        assert "external review by an independent reviewer" in body
+
+
+class TestFollowUpEmailPatientsUnion:
+    """The Patients Union link is optional: shown only when configured."""
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    def test_html_links_the_patients_union_when_set(self, template):
+        body = _render_followup(template, "html", patients_union_url=UNION_URL)
+        assert f'href="{UNION_URL}"' in body
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    def test_txt_gives_the_patients_union_link_its_own_line_when_set(
+        self, template
+    ):
+        body = _render_followup(template, "txt", patients_union_url=UNION_URL)
+        assert UNION_URL in body.splitlines()
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_the_patients_union_is_left_out_when_unset(self, template, ext):
+        body = _render_followup(template, ext, patients_union_url="")
+        assert "Patients Union" not in body
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    def test_the_patients_union_shows_even_when_no_letter_was_made(self, template):
+        body = _render_followup(
+            template,
+            "txt",
+            patients_union_url=UNION_URL,
+            selected_appeal=None,
+            generated_proposals=False,
+        )
+        assert UNION_URL in body.splitlines()
 
 
 @pytest.mark.django_db

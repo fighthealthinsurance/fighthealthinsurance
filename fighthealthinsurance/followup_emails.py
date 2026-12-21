@@ -7,12 +7,14 @@ from functools import reduce
 from typing import Any, Optional
 
 from channels.db import database_sync_to_async
+from django.conf import settings
 from django.db.models import Q, QuerySet
 from django.urls import reverse
 from django.utils import timezone
 
 from loguru import logger
 
+from fighthealthinsurance.escalation_addresses import appeal_level
 from fighthealthinsurance.models import Denial, FollowUpSched, InterestedProfessional
 from fighthealthinsurance.utils import mask_email_for_logging, send_fallback_email
 
@@ -385,6 +387,11 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
         context = {
             "selected_appeal": selected_appeal,
             "generated_proposals": generated_proposals,
+            # "first" or "second" (the internal appeal level, as the denial
+            # letter reads), or None when there's no letter to read it from:
+            # the emails then name no level.
+            "appeal_level": appeal_level(denial),
+            "patients_union_url": settings.PATIENTS_UNION_URL,
             "followup_link": "https://www.fighthealthinsurance.com"
             + reverse(
                 "followup",

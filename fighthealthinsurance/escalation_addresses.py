@@ -621,3 +621,32 @@ def regulator_escalation_reasons(denial: Any) -> List[str]:
                 reasons.append(reason)
 
     return reasons
+
+
+APPEAL_LEVEL_FIRST = "first"
+APPEAL_LEVEL_SECOND = "second"
+
+
+def appeal_level(denial: Any) -> Optional[str]:
+    """Which internal appeal level an appeal of this denial is, as the letter
+    reads: APPEAL_LEVEL_SECOND when the letter says an appeal was already
+    turned down once, or that the internal appeals are done (the insurer's
+    final word, a second- or third-level decision), else APPEAL_LEVEL_FIRST.
+    None when there is no letter text to read it from.
+
+    The same reading regulator_escalation_reasons uses, from the letter and
+    form by the rules here or from Jev's stored triage when that is usable
+    and confident. No model call here.
+    """
+    denial_text = getattr(denial, "denial_text", "") or ""
+    if not denial_text.strip():
+        return None
+    from fighthealthinsurance.ml.denial_triage import regulator_signals
+
+    if (
+        _appeal_already_decided(denial_text)
+        or _internal_appeals_done(denial_text)
+        or regulator_signals(denial).appeals_done
+    ):
+        return APPEAL_LEVEL_SECOND
+    return APPEAL_LEVEL_FIRST

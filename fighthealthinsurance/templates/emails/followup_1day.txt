@@ -4,9 +4,9 @@ Thanks again for trying Fight Health Insurance.
 
 {% if selected_appeal %}Quick check-in: were you able to submit your appeal yet?{% elif generated_proposals %}Quick check-in: did one of the appeal letters work for you? We'd love to hear either way, and if none did, what we could do better.{% else %}Quick check-in: it looks like you didn't end up with an appeal letter this time. If something got in the way, we'd love to hear what.{% endif %}
 
-If you have a minute, please fill out the follow-up form:
+{% if selected_appeal or generated_proposals %}{% include "emails/partials/appeal_level.txt" with brief=True %}{% endif %}If you have a minute, please fill out the follow-up form:
 {{ followup_link }}
 
-Thank you for being part of our community.
+{% include "emails/partials/patients_union.txt" %}Thank you for being part of our community.
 
 The team at Fight Health Insurance and Timbit{% endautoescape %}
