@@ -119,7 +119,15 @@ async def test_a_scanned_page_is_read_and_nothing_is_written_to_disk():
     )
     (number, text), = got["texts"]
     assert number == 0 and "deductible" in text.lower() and "network" in text.lower()
-    assert set(os.listdir(scratch)) <= before
+    # Tests on other workers share this folder, and their own temporary files
+    # come and go while this one runs. A file this reading left would stay.
+    left = set(os.listdir(scratch)) - before
+    for _ in range(300):
+        if not left:
+            break
+        await asyncio.sleep(0.1)
+        left &= set(os.listdir(scratch))
+    assert not left
 
 
 def _state(pid):
