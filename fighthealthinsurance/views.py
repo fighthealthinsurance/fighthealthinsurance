@@ -3886,8 +3886,9 @@ class AppealFileView(View):
                 # well. A fax that has rebuilt its PDF has a new name for
                 # it, so failing that, the one fax of the same letter and
                 # articles for the same denial; with several there is no
-                # telling which, and none is used. Linked now, so later
-                # downloads need neither.
+                # telling which, and none is used. The link is not saved
+                # here: it is what lets the stranded-fax sweep send a fax,
+                # which a download must not decide.
                 faxes = models.FaxesToSend.objects
                 fax = faxes.filter(
                     combined_document_enc=appeal.document_enc.name
@@ -3903,10 +3904,6 @@ class AppealFileView(View):
                     ]
                     if len(candidates) == 1:
                         fax = candidates[0]
-                if fax is not None:
-                    models.Appeal.objects.filter(pk=appeal.pk, fax__isnull=True).update(
-                        fax=fax
-                    )
             # A fax of an earlier letter would rebuild that letter, not this.
             if fax is None or fax.appeal_text != appeal.appeal_text:
                 return HttpResponse(status=404)

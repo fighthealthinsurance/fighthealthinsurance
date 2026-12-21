@@ -67,6 +67,11 @@ When an appeal is assembled again, the PDF it replaces is deleted once the
 save commits, unless a fax still uses it
 (`models.delete_replaced_file_on_commit`).
 
+Rolling back: a release from before this prefix cannot rebuild a PDF, so a
+download of an expired one fails there. Remove the lifecycle rule before
+rolling back that far. Files the rule already deleted stay gone, and their
+downloads fail until a release that can rebuild them is running again.
+
 ## Not done yet
 
 - Files are not scanned with an antivirus. That needs an antivirus service in
