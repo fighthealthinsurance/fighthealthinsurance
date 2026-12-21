@@ -402,6 +402,51 @@ class AppealFileViewTest(TestCase):
             )
         self.assertEqual(response.status_code, 200)
 
+    def renamed_faxes_of_one_letter(self, fax_pmids):
+        """An expired appeal PDF and unlinked faxes of its letter, one per
+        article selection given, whose PDFs no longer share its name."""
+        from fighthealthinsurance.models import Denial, FaxesToSend
+
+        denial = Denial.objects.create(hashed_email="h")
+        appeal = Appeal.objects.create(
+            appeal_text="This is a test appeal.",
+            document_enc=SimpleUploadedFile("mine.pdf", b"Test PDF content"),
+            patient_user=self.primary_patient_user,
+            for_denial=denial,
+            pubmed_ids_json=["2"],
+        )
+        appeal.document_enc.storage.delete(appeal.document_enc.name)
+        faxes = [
+            FaxesToSend.objects.create(
+                hashed_email="h",
+                email="p@example.com",
+                denial_id=denial,
+                paid=False,
+                appeal_text=appeal.appeal_text,
+                pmids=pmids,
+                combined_document_enc=SimpleUploadedFile("rebuilt.pdf", b"rebuilt"),
+            )
+            for pmids in fax_pmids
+        ]
+        self.do_login(
+            username="initiial_patient@example.com", password=self.user_password
+        )
+        response = self.client.get(
+            reverse("appeal_file_view", kwargs={"appeal_uuid": appeal.uuid})
+        )
+        appeal.refresh_from_db()
+        return appeal, faxes, response
+
+    def test_an_unlinked_renamed_fax_is_matched_by_its_articles(self):
+        appeal, faxes, _ = self.renamed_faxes_of_one_letter([["1"], ["2"]])
+        self.assertEqual(appeal.fax, faxes[1])
+
+    def test_an_expired_appeal_pdf_is_not_rebuilt_when_several_faxes_could_be_its(
+        self,
+    ):
+        appeal, _, response = self.renamed_faxes_of_one_letter([["2"], ["2"]])
+        self.assertEqual((response.status_code, appeal.fax), (404, None))
+
     def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_another_letter(self):
         response = self.expired_appeal(with_fax=True, fax_text="An earlier letter.")
         self.assertEqual(response.status_code, 404)

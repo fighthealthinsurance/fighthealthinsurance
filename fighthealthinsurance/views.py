@@ -3883,16 +3883,26 @@ class AppealFileView(View):
             if fax is None:
                 # The link is saved after the fax is dispatched and can fail
                 # on its own, so a fax that shares the PDF's name serves as
-                # well, and so does one of the same letter for the same
-                # denial: a fax that has rebuilt its PDF has a new name for
-                # it. Linked now, so later downloads need neither.
-                same_document = Q(combined_document_enc=appeal.document_enc.name)
-                if appeal.for_denial_id:
-                    same_document |= Q(
-                        denial_id=appeal.for_denial_id,
-                        appeal_text=appeal.appeal_text,
-                    )
-                fax = models.FaxesToSend.objects.filter(same_document).first()
+                # well. A fax that has rebuilt its PDF has a new name for
+                # it, so failing that, the one fax of the same letter and
+                # articles for the same denial; with several there is no
+                # telling which, and none is used. Linked now, so later
+                # downloads need neither.
+                faxes = models.FaxesToSend.objects
+                fax = faxes.filter(
+                    combined_document_enc=appeal.document_enc.name
+                ).first()
+                if fax is None and appeal.for_denial_id:
+                    candidates = [
+                        candidate
+                        for candidate in faxes.filter(
+                            denial_id=appeal.for_denial_id,
+                            appeal_text=appeal.appeal_text,
+                        )[:20]
+                        if (candidate.pmids or []) == (appeal.pubmed_ids_json or [])
+                    ]
+                    if len(candidates) == 1:
+                        fax = candidates[0]
                 if fax is not None:
                     models.Appeal.objects.filter(pk=appeal.pk, fax__isnull=True).update(
                         fax=fax
