@@ -16,7 +16,7 @@ from __future__ import annotations
 import datetime
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from django.db.models import Q
 from django.utils import timezone
@@ -25,9 +25,18 @@ from django.views import generic
 import numpy as np
 
 from fighthealthinsurance.condition_rankings import _excluded_hashed_emails
-from fighthealthinsurance.context_utils import CONTEXT_LEVEL_CHOICES
+from fighthealthinsurance.context_utils import (
+    CONTEXT_LEVEL_CHOICES,
+    CONTEXT_LEVEL_TEMPLATE,
+)
 from fighthealthinsurance.ml import appeal_word_model
-from fighthealthinsurance.ml.model_identity import normalize_model_label
+from fighthealthinsurance.ml.model_identity import (
+    LEGACY_UNATTRIBUTED_LABEL,
+    SHARED_APPEAL_LABEL,
+    TEMPLATE_PICK_LABEL,
+    UNKNOWN_MODEL_LABEL,
+    normalize_model_label,
+)
 from fighthealthinsurance.models import (
     Appeal,
     AppealOutcome,
@@ -83,6 +92,19 @@ class Case:
     def won(self) -> Optional[bool]:
         """True or False once decided (a win in part is a win), else None."""
         return AppealOutcome.success_for(self.outcome)
+
+
+def _model_label(pick: Mapping[str, Any]) -> str:
+    """The label ML Model Usage counts this pick under
+    (staff_views._pick_counts), so its rows find their reported wins."""
+    named = normalize_model_label(pick["model_name"])
+    if named is not None:
+        return named
+    if pick["created_at"] is None:
+        return LEGACY_UNATTRIBUTED_LABEL
+    if pick["context_level"] == CONTEXT_LEVEL_TEMPLATE:
+        return TEMPLATE_PICK_LABEL
+    return SHARED_APPEAL_LABEL if pick["editted"] else UNKNOWN_MODEL_LABEL
 
 
 def cases() -> List[Case]:
@@ -155,7 +177,7 @@ def cases() -> List[Case]:
             person=row["for_denial__hashed_email"],
             pick_id=row["id"],
             picked_at=row["created_at"],
-            model=normalize_model_label(row["model_name"]) or NOT_RECORDED,
+            model=_model_label(row),
             prompt_version=row["prompt_version"] or NOT_RECORDED,
             context_level=levels.get(
                 row["context_level"] or "", row["context_level"] or NOT_RECORDED

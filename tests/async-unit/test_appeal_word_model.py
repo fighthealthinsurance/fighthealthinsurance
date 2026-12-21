@@ -41,6 +41,16 @@ def test_an_empty_bag_scores_as_chance():
     assert not result["bags"]["matching"]["beats_baselines"]
 
 
+def test_when_every_winner_is_shorter_length_is_a_perfect_guess():
+    letters = [
+        awm.Letter(
+            f"person{i}", awm.bags_of({"word": 1 if i % 2 else 9}, {}), i % 2 == 1
+        )
+        for i in range(200)
+    ]
+    assert awm.evaluate_outcomes(letters)["baselines"]["length"] == 1
+
+
 def test_letters_with_no_signal_do_not_beat_the_baselines():
     result = awm.evaluate_outcomes(make_letters(signal=False))
     assert not any(b["beats_baselines"] for b in result["bags"].values())

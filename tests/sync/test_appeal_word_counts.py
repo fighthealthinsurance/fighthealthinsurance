@@ -129,6 +129,19 @@ class TestBackfill(WordCountsCase):
         self.run_backfill()
         self.assertEqual(pick.word_counts.get(role="picked").position, 1)
 
+    def test_with_no_model_recorded_the_text_alone_can_find_the_draft(self):
+        ProposedAppeal.objects.filter(chosen=False).update(model_name=None)
+        pick = self.old_pick(text="Dear Acme, scan guidelines")
+        self.run_backfill()
+        self.assertEqual(pick.word_counts.get(role="picked").position, 1)
+
+    def test_an_edited_pick_with_no_model_recorded_is_not_guessed(self):
+        """One draft on screen has no model either, which says nothing."""
+        ProposedAppeal.objects.filter(pk=self.drafts[1].pk).update(model_name=None)
+        pick = self.old_pick()
+        self.run_backfill()
+        self.assertEqual(self.roles(pick), [("sent", None)])
+
     def test_an_edited_pick_between_two_drafts_of_one_model_is_not_guessed(self):
         ProposedAppeal.objects.filter(chosen=False).update(model_name="model-a")
         pick = self.old_pick()

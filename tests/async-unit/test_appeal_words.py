@@ -1,5 +1,6 @@
 """How a letter's words are counted and split (ml/appeal_words.py)."""
 
+import time
 from types import SimpleNamespace
 
 from fighthealthinsurance.ml import appeal_words
@@ -29,6 +30,13 @@ def test_blanks_links_and_addresses_are_left_out():
         "https://example.org/study someone@example.com appeal"
     )
     assert appeal_words.words(text) == {"appeal": 1}
+
+
+def test_a_long_unbroken_string_is_read_quickly():
+    """The pick waits for this, and its text has no length limit."""
+    start = time.process_time()
+    assert appeal_words.words("a" * 100_000 + " appeal") == {"appeal": 1}
+    assert time.process_time() - start < 2
 
 
 def test_a_possessive_counts_as_its_word_with_either_apostrophe():

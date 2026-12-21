@@ -37,9 +37,10 @@ _MAX_WORD_LENGTH = 40
 # Links, addresses, and a draft's unfilled blanks: "[Your Name]",
 # "{claim_id}", "{{SCSID}}", "$DATE". A blank is filled in on the copy the
 # person sends and not in the stored draft, so its words say which of the two
-# a text is, not how it reads.
+# a text is, not how it reads. An address is looked for only from the start of
+# its token: from every character, a long unbroken string takes minutes.
 _NOT_WORDS = re.compile(
-    r"https?://\S+|\S+@\S+|\[[^\[\]\n]{1,120}\]|\{\{?[^{}\n]{1,120}\}\}?|\$[A-Za-z_]\w*"
+    r"https?://\S+|(?<!\S)\S+@\S+|\[[^\[\]\n]{1,120}\]|\{\{?[^{}\n]{1,120}\}\}?|\$[A-Za-z_]\w*"
 )
 
 
@@ -175,24 +176,28 @@ def find_picked_draft(pick: Any) -> Optional[int]:
     """The draft a past pick was made from, or None when that is not certain.
 
     A pick copies its draft's model, prompt version and the rest but not its
-    id, so this is the one draft on screen that shares them all, or failing
-    that the one whose text, with the case's values filled in, is the pick's.
+    id, so this is the one draft on screen that shares them all. When several
+    do, or no model was recorded to compare, it is the one whose text, with or
+    without the case's values filled in, is the pick's.
     """
     from fighthealthinsurance.common_view_logic import substitute_appeal_fields
     from fighthealthinsurance.models import ProposedAppeal
 
     if not isinstance(pick.presented_ids, list) or not pick.presented_ids:
         return None
-    copied = ("model_name", "synthesized", "context_level", "prompt_version")
-    alike = [
-        draft
-        for draft in ProposedAppeal.objects.filter(
+    alike = list(
+        ProposedAppeal.objects.filter(
             for_denial_id=pick.for_denial_id, pk__in=pick.presented_ids, chosen=False
         )
-        if pick.model_name
-        and all(getattr(draft, f) == getattr(pick, f) for f in copied)
-    ]
-    if len(alike) > 1:
+    )
+    if pick.model_name:
+        copied = ("model_name", "synthesized", "context_level", "prompt_version")
+        alike = [
+            draft
+            for draft in alike
+            if all(getattr(draft, f) == getattr(pick, f) for f in copied)
+        ]
+    if len(alike) > 1 or not pick.model_name:
         target = ProposedAppeal.fingerprint(pick.appeal_text)
         alike = [
             draft

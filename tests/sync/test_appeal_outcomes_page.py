@@ -16,6 +16,7 @@ from fighthealthinsurance.models import (
     FollowUpSched,
     ProposedAppeal,
 )
+from fighthealthinsurance.staff_views import _pick_counts
 
 NOW = timezone.now()
 
@@ -87,9 +88,7 @@ class TestCases(OutcomesCase):
         self.assertFalse(self.only_case().credited)
 
     def test_test_accounts_and_excluded_cases_are_left_out(self):
-        self.case(
-            "won", hashed_email=Denial.get_hashed_email(TEST_ACCOUNT_EMAILS[0])
-        )
+        self.case("won", hashed_email=Denial.get_hashed_email(TEST_ACCOUNT_EMAILS[0]))
         self.case("won", flag_for_exclude=True)
         self.assertEqual(appeal_outcomes.cases(), [])
 
@@ -105,6 +104,26 @@ class TestCases(OutcomesCase):
         self.assertEqual(
             appeal_outcomes.wins_by_model(appeal_outcomes.cases(), days_ago(7)),
             {"model-a": (1, 2)},
+        )
+
+    def test_a_pick_with_no_model_goes_under_the_usage_pages_label(self):
+        """The Reported wins column looks its rows up by these labels."""
+        for fields in (
+            {"context_level": "template"},
+            {"editted": True},
+            {"editted": False},
+            {"created_at": None},
+        ):
+            denial = self.case("won", model=None)
+            ProposedAppeal.objects.filter(for_denial=denial).update(**fields)
+        self.assertEqual(
+            {
+                m: n
+                for m, (_, n) in appeal_outcomes.wins_by_model(
+                    appeal_outcomes.cases()
+                ).items()
+            },
+            dict(_pick_counts(ProposedAppeal.objects.filter(chosen=True))),
         )
 
 
@@ -197,6 +216,4 @@ class TestPage(OutcomesCase):
     def test_the_model_usage_page_shows_reported_wins(self):
         self.case("won", picked=3)
         self.case("lost", picked=3)
-        self.assertContains(
-            self.client.get(reverse("model_usage_dashboard")), "1 of 2"
-        )
+        self.assertContains(self.client.get(reverse("model_usage_dashboard")), "1 of 2")

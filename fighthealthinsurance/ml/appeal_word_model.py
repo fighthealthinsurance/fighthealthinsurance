@@ -233,7 +233,8 @@ def evaluate_outcomes(letters: Sequence[Letter]) -> Dict[str, Any]:
         return result
     length = np.array([x.length for x in letters], dtype=float)
     scores = {bag: held_out_scores(letters, bag) for bag in BAGS}
-    if (ranking_accuracy(length, better, folds) or 0.5) < 0.5:
+    length_accuracy = ranking_accuracy(length, better, folds)
+    if length_accuracy is not None and length_accuracy < 0.5:
         length = -length  # shorter letters won: the better guess from length
     scores["length"] = length
     scores["chance"] = np.zeros(len(letters))
