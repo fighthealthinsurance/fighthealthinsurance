@@ -593,6 +593,31 @@ class CoverageCostsView(StaticIshView):
     template_name = "coverage_costs.html"
 
 
+class AvoidingTheBillsView(StaticIshView):
+    """Avoiding the Bills: staying in network before care, and the rules and
+    letters for when a network fails you. An early work in progress (phase
+    0 of the care navigator); its rules and letters live in avoiding_bills."""
+
+    template_name = "avoiding_the_bills.html"
+
+    def get_context_data(self, **kwargs):
+        from fighthealthinsurance import avoiding_bills
+
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = avoiding_bills.PAGE_TITLE
+        context["protections"] = avoiding_bills.PROTECTIONS
+        context["call_script"] = avoiding_bills.CALL_SCRIPT
+        context["evidence_checklist"] = avoiding_bills.EVIDENCE_CHECKLIST
+        context["reminders"] = avoiding_bills.REMINDERS
+        # Keyed for the template: a hyphen can't appear in a template lookup.
+        context["letters"] = {
+            slug.replace("-", "_"): letter
+            for slug, letter in avoiding_bills.letters_by_slug().items()
+        }
+        context["chat_slug"] = avoiding_bills.CHAT_SLUG
+        return context
+
+
 class Turning26View(StaticIshView):
     """SEO page for young adults aging off a parent's health insurance at 26."""
 

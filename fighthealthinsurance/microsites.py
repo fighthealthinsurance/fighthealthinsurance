@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 from loguru import logger
 
+from fighthealthinsurance.avoiding_bills import CHAT_SLUG as AVOIDING_BILLS_CHAT_SLUG
 from fighthealthinsurance.static_data import read_static_text
 
 if TYPE_CHECKING:
@@ -435,7 +436,9 @@ def get_microsite(slug: str) -> Optional[Microsite]:
 # validate incoming microsite_slug values with is_valid_attribution_slug so
 # these funnels keep their attribution instead of being warned about as
 # invalid and nulled before OngoingChat.microsite_slug is persisted.
-ATTRIBUTION_ONLY_SLUGS = frozenset({"medicaid-eligibility"})
+# /avoiding-the-bills (avoiding_bills.CHAT_SLUG) opens a plain chat; the
+# chat's network block is attached by what the person writes, not the slug.
+ATTRIBUTION_ONLY_SLUGS = frozenset({"medicaid-eligibility", AVOIDING_BILLS_CHAT_SLUG})
 
 
 def is_valid_attribution_slug(slug: Any) -> bool:

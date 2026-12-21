@@ -36,11 +36,13 @@ from fighthealthinsurance.ml.ml_models import (
     history_token_budget,
 )
 
-# Ceilings with a little headroom over today's sizes (~1,050 and ~8,250
+# Ceilings with a little headroom over today's sizes (~1,050 and ~8,800
 # tokens). Raising one is fine when the new text earns it; the point is that
-# it happens on purpose, since every Medicaid turn pays for it.
+# it happens on purpose, since every Medicaid turn pays for it. Raised from
+# 8,700 for the check_links tool, which every chat gets so the model checks
+# a link works before sending a patient to it.
 ELIGIBILITY_BLOCK_MAX_TOKENS = 1200
-MEDICAID_SYSTEM_PROMPT_MAX_TOKENS = 8700
+MEDICAID_SYSTEM_PROMPT_MAX_TOKENS = 8950
 
 # Fields the checker accepts that the prompt deliberately does not teach:
 # aliases of documented fields, kept for older payloads.
