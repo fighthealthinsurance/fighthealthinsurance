@@ -199,7 +199,7 @@ class CombinedStorage(Storage):
         if copies is None:
             return None
         try:
-            self._sweep_fetched(copies.location)
+            self._sweep_fetched(os.fspath(copies.location))
             path = copies.path(name)
             age = time.time() - os.path.getmtime(path)
         except Exception:
