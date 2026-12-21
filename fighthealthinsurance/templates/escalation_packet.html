@@ -51,6 +51,18 @@ Fight Your Health Insurance Denial: Regulator Escalation Letters
   </form>
 </div>
 {% endif %}
+{% if overseer %}
+<div class="alert-box alert-box-info" id="escalation-overseer">
+  <h4 style="margin-top:0;">Your plan is overseen by {{ overseer.name }}</h4>
+  <p>
+    State insurance regulators don't oversee this kind of plan, so we don't
+    draft a letter to one. For a complaint or an outside review, contact
+    {{ overseer.name }}{% if overseer.phone %} at {{ overseer.phone }}{% endif %}{% if overseer.website %} or visit
+    <a href="{{ overseer.website }}" target="_blank" rel="noopener noreferrer">{{ overseer.website }}</a>{% endif %}.
+    Your denial letter also explains how to appeal.
+  </p>
+</div>
+{% endif %}
 <div class="alert-box" style="background:#f8f9fa; border:1px solid #dee2e6; padding:1rem;">
   <h4 style="margin-top:0;">We'll generate {{ recipients_count }} letter{{ recipients_count|pluralize }} for:</h4>
   <ul style="margin:0.5rem 0 0 1.5rem; line-height:1.6;">

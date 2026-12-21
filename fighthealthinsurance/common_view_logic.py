@@ -8484,18 +8484,22 @@ class EscalationPacketHelper:
         # navigating back to the page (e.g. via the "Back to all regulator
         # letters" button on the review screen, or a browser refresh) doesn't
         # burn fresh ML calls and accumulate duplicate draft rows.
-        recipient_types = [r.recipient_type for r in recipients]
+        # A draft is reused only for the recipient it is addressed to: the
+        # state regulator changes with the state or the plan.
+        name_by_type = {r.recipient_type: r.name for r in recipients}
         existing_by_type: dict[str, RegulatorEscalation] = {}
         async for esc in RegulatorEscalation.objects.filter(
             for_denial=denial,
             hashed_email=hashed_email,
-            recipient_type__in=recipient_types,
+            recipient_type__in=name_by_type,
         ).order_by("-created"):
             # Keep only the most recent draft per recipient type. Stop
             # as soon as every relevant type has been covered so we don't
             # scan unbounded history.
+            if esc.recipient_name != name_by_type[esc.recipient_type]:
+                continue
             existing_by_type.setdefault(esc.recipient_type, esc)
-            if len(existing_by_type) == len(recipient_types):
+            if len(existing_by_type) == len(name_by_type):
                 break
 
         needing_generation = [

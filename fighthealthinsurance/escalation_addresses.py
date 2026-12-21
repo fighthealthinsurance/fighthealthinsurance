@@ -4,13 +4,15 @@ Address book for the escalation packet feature.
 Given a Denial, this module computes the list of regulator / executive
 recipients the user could escalate to in parallel with their appeal:
 
-- The state Department of Insurance / insurance commissioner — pulled
-  from `state_help.py` using the denial's `your_state` abbreviation.
+- The state insurance regulator — pulled from `state_help.py` using the
+  denial's `your_state` abbreviation, when the plan is one a state may
+  regulate. In California that is the Department of Managed Health Care
+  unless the denial points to the Department of Insurance.
 - The plan's medical director — a generic placeholder addressed to the
   insurer's medical director in care of the insurer (the user fills in
   the mailing address from the denial letter).
-- DOL EBSA — for plans likely to be ERISA-covered (self-funded employer
-  plans, including those administered by a TPA).
+- DOL EBSA — for plans likely to be ERISA-covered (private employer and
+  union plans, including those administered by a TPA).
 
 The model `Regulator` already exists in the database for matching denial
 text; this module is the complementary "where do we send a letter"
@@ -22,8 +24,23 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
+from fighthealthinsurance.external_review import get_state_config
 from fighthealthinsurance.models import RegulatorEscalation
-from fighthealthinsurance.regulator_routing import letter_names_regulator
+from fighthealthinsurance.regulator_routing import (
+    FEDERAL_REGULATORS,
+    RegulatorDefaults,
+    letter_names_regulator,
+    plan_source_regulator,
+)
+from fighthealthinsurance.regulatory_citations import (
+    ERISA,
+    ERISA_LETTER,
+    EXCLUSIVE_OF_ERISA,
+    PRIVATE_COVERAGE,
+    PUBLIC_PROGRAMS,
+    classify_plan,
+    self_insured_from,
+)
 from fighthealthinsurance.state_help import (
     StateHelp,
     get_state_help_by_abbreviation,
@@ -162,61 +179,182 @@ def _dol_ebsa_recipient() -> EscalationRecipient:
         phone=DOL_EBSA_PHONE,
         url=DOL_EBSA_URL,
         rationale=(
-            "ERISA self-funded employer plans are regulated federally by "
-            "DOL EBSA. EBSA investigates fiduciary breaches and violations "
+            "Private employer and union plans under ERISA are overseen "
+            "federally by DOL EBSA. EBSA investigates fiduciary breaches and violations "
             "of the ERISA claims-and-appeals procedures (29 C.F.R. "
             "§ 2560.503-1)."
         ),
     )
 
 
-_ERISA_PLAN_SOURCE_KEYWORDS = ("erisa", "self-funded", "self funded")
+def _plan_source_names(denial: Any) -> List[str]:
+    manager = getattr(denial, "plan_source", None)
+    if manager is None or not hasattr(manager, "all"):
+        return []
+    return [getattr(source, "name", "") or "" for source in manager.all()]
+
+
+def _state_abbreviation(denial: Any) -> str:
+    return getattr(denial, "your_state", None) or getattr(denial, "state", None) or ""
+
+
+def _regulator_alt_name(denial: Any) -> str:
+    regulator = getattr(denial, "regulator", None)
+    return (getattr(regulator, "alt_name", "") or "").strip().upper()
+
+
+def _plan_programs(denial: Any) -> frozenset[str]:
+    """The kinds of plan this could be, as regulatory_citations.classify_plan
+    names them. An ERISA regulator the model only inferred counts here too:
+    it is a fair reason to suggest a recipient, if not to say the letter
+    names one."""
+    ic = getattr(denial, "insurance_company_obj", None)
+    return frozenset(
+        classify_plan(
+            _plan_source_names(denial),
+            is_tpa=bool(getattr(ic, "is_tpa", False)),
+            regulator_alt_name=_regulator_alt_name(denial),
+        )
+    )
 
 
 def _is_erisa_likely(denial: Any) -> bool:
-    """Heuristic: is this denial likely to be from an ERISA plan?
+    """Whether this looks like a private employer or union plan under ERISA.
 
-    True if any of: the denial is linked to the ERISA Regulator row, the
-    structured insurance company is flagged as a TPA, or the plan source
-    M2M contains an ERISA-tagged source.
+    What the person said about the plan comes first. The letter naming ERISA,
+    or an administrator of self-funded plans, counts only when no source says
+    the plan is one ERISA can't govern (a government employer, Medicare...).
     """
-    regulator = getattr(denial, "regulator", None)
-    if regulator is not None and (regulator.alt_name or "").upper() == "ERISA":
+    programs = _plan_programs(denial)
+    if ERISA in programs:
         return True
-
-    ic = getattr(denial, "insurance_company_obj", None)
-    if ic is not None and getattr(ic, "is_tpa", False):
+    if ERISA_LETTER in programs and not programs & EXCLUSIVE_OF_ERISA:
         return True
+    return self_insured_from(programs) is True
 
-    plan_source_manager = getattr(denial, "plan_source", None)
-    if plan_source_manager is None or not hasattr(plan_source_manager, "all"):
+
+# Regulators linked to a denial (regulator_routing.FEDERAL_REGULATORS, by
+# alt_name) that mean the plan is a federal program. CMS is not here: letters
+# from private plans name it too.
+_FEDERAL_PLAN_REGULATORS = frozenset({"OPM", "VA", "TRICARE"})
+
+
+def _is_federal_program_by_regulator(denial: Any) -> bool:
+    """Whether only the linked regulator tells us this is a federal program:
+    what the person said about the plan, when they did, wins."""
+    return (
+        not _plan_programs(denial)
+        and _regulator_alt_name(denial) in _FEDERAL_PLAN_REGULATORS
+    )
+
+
+def state_regulator_applies(denial: Any) -> bool:
+    """Whether a state insurance regulator may have a say over this plan.
+
+    No for public coverage alone (Medicare, Medicaid, VA, federal employees,
+    TRICARE), which state insurance law doesn't reach, and for an ERISA plan
+    run by an administrator of self-funded plans. Anything less certain is a
+    yes: an employer plan may be fully insured, and a regulator who gets a
+    complaint that isn't theirs says whose it is.
+    """
+    programs = _plan_programs(denial)
+    if programs & PUBLIC_PROGRAMS and not programs & PRIVATE_COVERAGE:
         return False
-    for source in plan_source_manager.all():
-        label = (getattr(source, "name", "") or "").lower()
-        if any(k in label for k in _ERISA_PLAN_SOURCE_KEYWORDS):
-            return True
-    return False
+    if _is_federal_program_by_regulator(denial):
+        return False
+    known_erisa = bool(programs & {ERISA, ERISA_LETTER})
+    return not (known_erisa and self_insured_from(programs) is True)
+
+
+def public_plan_overseer(denial: Any) -> Optional[RegulatorDefaults]:
+    """Who oversees a public plan no state insurance regulator does, with
+    their contact details, or None when we can't tell (or a state regulator
+    applies). Shown on the packet page in place of a state regulator's
+    letter: these plans have their own appeal and complaint routes."""
+    if state_regulator_applies(denial):
+        return None
+    if _is_federal_program_by_regulator(denial):
+        alt_name = _regulator_alt_name(denial)
+        return next(d for d in FEDERAL_REGULATORS.values() if d.alt_name == alt_name)
+    return plan_source_regulator(
+        _plan_source_names(denial), _state_abbreviation(denial)
+    )
+
+
+_CA_DMHC_RE = re.compile(r"\bDepartment\s+of\s+Managed\s+(?:Health\s*)?Care\b|\bDMHC\b")
+# Not the bare "CDI": in a denial that is as likely a C. difficile infection.
+_CA_CDI_RE = re.compile(r"\bCalifornia\s+Department\s+of\s+Insurance\b")
+
+
+def _california_plan_is_under_cdi(denial: Any) -> bool:
+    """Whether the Department of Insurance, not the Department of Managed
+    Health Care (DMHC), oversees this California plan.
+
+    The letter decides when it names one of the two, then the regulator
+    linked to the denial. Otherwise it is taken as the DMHC, which licenses
+    most of the state's health plans, as external_review does.
+    """
+    text = getattr(denial, "denial_text", "") or ""
+    names_dmhc = bool(_CA_DMHC_RE.search(text))
+    names_cdi = bool(_CA_CDI_RE.search(text))
+    if names_dmhc != names_cdi:
+        return names_cdi
+    return _regulator_alt_name(denial) in {"CDI", "CA INSURANCE DEPARTMENT"}
+
+
+def _dmhc_recipient(state: StateHelp) -> EscalationRecipient:
+    """The California Department of Managed Health Care, in the state
+    regulator's place."""
+    config = get_state_config("CA")
+    return EscalationRecipient(
+        recipient_type=RECIPIENT_DOI,
+        name=config["regulator_name"],
+        address=config["external_review_url"],
+        phone=config["phone"],
+        url=sanitize_http_url(config["external_review_url"]),
+        rationale=(
+            "The Department of Managed Health Care regulates most California "
+            "health plans, takes complaints about them and runs their "
+            "independent medical review. Some plans are under the California "
+            "Department of Insurance instead (800-927-4357); your denial "
+            "letter should say which."
+        ),
+        extra={
+            "state_name": state.name,
+            "state_abbreviation": state.abbreviation,
+            "external_review_available": True,
+            "external_review_url": config["form_url"],
+        },
+    )
+
+
+def _state_regulator_recipient(denial: Any) -> Optional[EscalationRecipient]:
+    """The state regulator for this plan, when one applies and we know the
+    state."""
+    state_abbr = _state_abbreviation(denial)
+    if not state_abbr or not state_regulator_applies(denial):
+        return None
+    state = get_state_help_by_abbreviation(state_abbr)
+    if state is None:
+        return None
+    if state.abbreviation == "CA" and not _california_plan_is_under_cdi(denial):
+        return _dmhc_recipient(state)
+    return _doi_recipient(state)
 
 
 def get_recipients_for_denial(denial: Any) -> List[EscalationRecipient]:
     """
     Build the list of escalation recipients for a denial.
 
-    Always returns at least the medical director recipient. Adds the DOI
-    recipient if the denial has a usable state, and the DOL EBSA recipient
-    if the plan looks ERISA-covered.
+    Always returns at least the medical director recipient. Adds the state
+    regulator if the denial has a usable state and the plan is one a state
+    may regulate, and the DOL EBSA recipient if the plan looks ERISA-covered.
     """
     recipients: List[EscalationRecipient] = []
 
-    state_abbr = (
-        getattr(denial, "your_state", None) or getattr(denial, "state", None) or ""
-    )
-    if state_abbr:
-        state = get_state_help_by_abbreviation(state_abbr)
-        if state is not None:
-            doi = _doi_recipient(state)
-            if doi is not None:
-                recipients.append(doi)
+    state_regulator = _state_regulator_recipient(denial)
+    if state_regulator is not None:
+        recipients.append(state_regulator)
 
     insurance_company = getattr(denial, "insurance_company", None)
     ic_obj = getattr(denial, "insurance_company_obj", None)
@@ -625,8 +763,8 @@ def regulator_escalation_reasons(denial: Any) -> List[str]:
 
     if _is_erisa_likely(denial):
         reasons.append(
-            "This looks like an employer self-funded (ERISA) plan, so the U.S. "
-            "Department of Labor also oversees how the appeal is handled."
+            "This looks like an employer or union plan under ERISA, so the "
+            "U.S. Department of Labor also oversees how the appeal is handled."
         )
 
     denial_type_manager = getattr(denial, "denial_type", None)
