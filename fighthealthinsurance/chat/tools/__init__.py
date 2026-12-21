@@ -16,10 +16,12 @@ from .document_search_tool import DocumentSearchTool
 from .financial_assistance_tool import FinancialAssistanceTool
 from .generate_appeal_letter_tool import GenerateAppealLetterTool
 from .json_followup_tool import JsonFollowupTool
+from .link_check_tool import LinkCheckTool
 from .medicaid_tool import MedicaidEligibilityTool, MedicaidInfoTool
 from .pa_requirement_tool import PaRequirementLookupTool
 from .patterns import (
     ALL_TOOL_PATTERNS,
+    CHECK_LINKS_REGEX,
     CLINICAL_TRIALS_QUERY_REGEX,
     CREATE_OR_UPDATE_APPEAL_REGEX,
     CREATE_OR_UPDATE_PRIOR_AUTH_REGEX,
@@ -53,6 +55,7 @@ __all__ = [
     "CREATE_OR_UPDATE_PRIOR_AUTH_REGEX",
     "GENERATE_APPEAL_LETTER_REGEX",
     "FETCH_DOC_REGEX",
+    "CHECK_LINKS_REGEX",
     "SEARCH_DOCUMENTS_REGEX",
     "RXNORM_LOOKUP_REGEX",
     "USPSTF_LOOKUP_REGEX",
@@ -73,6 +76,7 @@ __all__ = [
     "GenerateAppealLetterTool",
     "PriorAuthTool",
     "DocFetcherTool",
+    "LinkCheckTool",
     "DocumentSearchTool",
     "RxNormLookupTool",
     "USPSTFLookupTool",

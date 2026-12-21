@@ -462,6 +462,13 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         views.CoverageCostsView.as_view(),
         name="coverage-costs",
     ),
+    # Care navigator, phase 0 (an early work in progress): staying in
+    # network before care, and letters for when the network fails you.
+    path(
+        "avoiding-the-bills",
+        views.AvoidingTheBillsView.as_view(),
+        name="avoiding-the-bills",
+    ),
     path(
         "turning-26",
         views.Turning26View.as_view(),

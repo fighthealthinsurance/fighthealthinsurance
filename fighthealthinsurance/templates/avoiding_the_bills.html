@@ -1,0 +1,322 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ page_title }}{% endblock title %}
+{% block metatitle %}{{ page_title }} - Fight Health Insurance{% endblock metatitle %}
+{% block metadescription %}How to stay in network before you get care, the federal rules that protect you when a network fails you, and free fill-in letters. An early work in progress.{% endblock metadescription %}
+
+{% block scriptmagic %}
+<script>
+  // Reveal each letter's copy button; without script the box can still be
+  // selected by hand. Same behaviour as the share page's letter.
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll("button.copy-letter").forEach(function (button) {
+      var letter = document.getElementById(button.dataset.letter);
+      var status = button.nextElementSibling;
+      if (!letter || !status) {
+        return;
+      }
+      button.hidden = false;
+      function selectIt() {
+        letter.focus();
+        letter.select();
+        status.textContent = "The letter is selected. Press Ctrl+C, or Command+C on a Mac, to copy it.";
+      }
+      button.addEventListener("click", function () {
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(letter.value).then(function () {
+            status.textContent = "Copied. Paste it into a document and fill in the parts in brackets.";
+          }, selectIt);
+        } else {
+          selectIt();
+        }
+      });
+    });
+  });
+</script>
+{% endblock scriptmagic %}
+
+{% block content %}
+{% comment %}
+Avoiding the Bills (AvoidingTheBillsView), phase 0 of the care navigator.
+The rules, the call script, the evidence checklist and the letters all come
+from avoiding_bills.py, which the chat's prompt block also reads; change
+them there, not here. The page says plainly, in the hero and in the banner
+under it, that it is an early work in progress: keep both until the
+navigator's later phases land and the page has been reviewed.
+{% endcomment %}
+<!-- Hero Section -->
+<section id="avoiding-bills-hero" class="slider">
+    <div class="item item-first fhi-hero-short">
+        <div class="caption">
+            <div class="hero-inner" style="max-width: 900px;">
+                <div class="hero-badge">
+                    <span class="fhi-badge fhi-badge-warning wip-badge">Early work in progress</span>
+                </div>
+                <p class="hero-tagline">The cheapest bill to fight is the one you never get</p>
+                <h1 class="hero-headline">Avoiding the Bills</h1>
+                <p class="hero-subcopy">Navigating your health insurance: how to check that your care is in network before you get it, the rules that protect you when a network fails you, and free letters to send your plan.</p>
+                <div class="hero-cta-group">
+                    <a href="#before-care" class="fhi-button fhi-button-primary fhi-button-large primary-cta smoothScroll">Before You Get Care</a>
+                </div>
+                <div class="hero-cta-group hero-cta-secondary">
+                    <a href="#got-a-bill" class="fhi-button secondary-cta smoothScroll">Already Got a Bill?</a>
+                    <a href="{% url 'chat' %}?microsite_slug={{ chat_slug|urlencode }}" class="fhi-button secondary-cta">Ask AI Assistant</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Work-in-progress notice -->
+<section id="wip-notice" class="fhi-section fhi-section-tight">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <div class="fhi-notice fhi-notice-warning wip-banner" role="note">
+            <h2>This page is an early work in progress</h2>
+            <p>We're building a care navigator to help you avoid surprise and out-of-network bills. This first version has the rules, a script for calling your plan, and fill-in letters. It <strong>can't look up your plan or check your doctor yet</strong>, and it may have gaps or mistakes. It is general information, not legal advice: check with your plan before you rely on it, and please <a href="{% url 'contact' %}">tell us</a> what's wrong or missing.</p>
+        </div>
+    </div>
+</section>
+
+<!-- Before care -->
+<section id="before-care" class="fhi-section">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>Before you get care</h2>
+        <p class="fhi-lead">A few steps before your appointment give you an answer you can rely on, and proof if it turns out to be wrong.</p>
+        {% for reminder in reminders %}
+        <div class="fhi-notice fhi-notice-info bills-reminder" role="note" id="reminder-{{ reminder.slug }}">
+            <h3>{{ reminder.heading }}</h3>
+            <p>{{ reminder.text }}</p>
+        </div>
+        {% endfor %}
+        <ol class="fhi-list bills-steps">
+            <li><strong>Find your exact plan.</strong> Your insurance card names it. Search the directory for that plan, not just the company, and when an office says it &ldquo;takes&rdquo; your insurance, ask whether it's in network for that plan. With <strong>Original Medicare</strong> there's no network: ask whether the provider accepts Medicare (<a href="https://www.medicare.gov/care-compare/" target="_blank" rel="noopener noreferrer">Medicare Care Compare</a> can help).</li>
+            <li><strong>Check the plan's directory,</strong> on the plan's website or the member portal, and record it: a screenshot that shows the date, your plan's name and the provider's address. It can be out of date, so the next steps matter too.</li>
+            <li><strong>Call your plan,</strong> not only the provider's office. The office may not know which of an insurer's plans it's in. Use the questions below.</li>
+            <li><strong>Get the answer in writing.</strong> Employer and individual plans must send one within 1 business day when you ask by phone. Our <a href="#letter-written-network-answer">letter</a> asks for it.</li>
+            <li><strong>Keep your evidence</strong> (the list is below) until the bills are settled.</li>
+            <li><strong>No insurance, or paying yourself?</strong> Ask for a <a href="https://www.cms.gov/medical-bill-rights/help/guides/good-faith-estimate" target="_blank" rel="noopener noreferrer">good faith estimate</a> of what you'll be charged.</li>
+        </ol>
+
+        <div class="fhi-accordion">
+            <details class="fhi-accordion-item" name="before-care" open>
+                <summary>
+                    <h3 class="fhi-accordion-question">What to ask when you call your plan</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    <ol class="bills-script">
+                        {% for question, why in call_script %}
+                        <li><strong>&ldquo;{{ question }}&rdquo;</strong> {{ why }}</li>
+                        {% endfor %}
+                    </ol>
+                </div>
+            </details>
+            <details class="fhi-accordion-item" name="before-care">
+                <summary>
+                    <h3 class="fhi-accordion-question">What to keep</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    <ul>
+                        {% for item in evidence_checklist %}
+                        <li>{{ item }}</li>
+                        {% endfor %}
+                    </ul>
+                    <p>If you're billed out of network later, this is what shows the plan told you otherwise.</p>
+                </div>
+            </details>
+            <details class="fhi-accordion-item" name="before-care">
+                <summary>
+                    <h3 class="fhi-accordion-question">Letter: ask for the plan's network answer in writing</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    {% include "partials/fill_in_letter.html" with letter=letters.written_network_answer %}
+                </div>
+            </details>
+        </div>
+        <p>Not sure whether your care needs prior authorization, or what to ask? <a href="{% url 'chat' %}?microsite_slug={{ chat_slug|urlencode }}">Our AI assistant</a> can help you prepare for the call.</p>
+    </div>
+</section>
+
+<!-- Protections -->
+<section id="protections" class="fhi-section fhi-section-alt">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>Rules that protect you</h2>
+        <p class="fhi-lead">Each rule reaches only some kinds of coverage, so check the &ldquo;Applies to&rdquo; line against your plan.</p>
+        <div class="fhi-cards fhi-cards-roomy">
+            {% for protection in protections %}
+            <div class="fhi-card" id="rule-{{ protection.slug }}">
+                <h3>{{ protection.name }}</h3>
+                <p>{{ protection.what_you_get }}</p>
+                <p class="fhi-note"><strong>Applies to:</strong> {{ protection.reaches }}</p>
+                <p class="fhi-note"><a href="{{ protection.source_url }}" target="_blank" rel="noopener noreferrer">{{ protection.citation }}</a></p>
+            </div>
+            {% endfor %}
+        </div>
+        <p>Federal law also limits surprise bills for emergency care, air ambulances, and out-of-network clinicians at in-network hospitals and surgery centers. See <a href="https://www.cms.gov/medical-bill-rights" target="_blank" rel="noopener noreferrer">CMS: your rights against surprise medical bills</a>, and our glossary entries for <a href="{% url 'glossary_term' slug='balance-billing' %}">balance billing</a> and <a href="{% url 'glossary_term' slug='continuity-of-care' %}">continuity of care</a>. Many states add protections of their own; <a href="{% url 'state_help_index' %}">your state's insurance department</a> can tell you which.</p>
+    </div>
+</section>
+
+<!-- No in-network provider -->
+<section id="no-provider" class="fhi-section">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>When no in-network provider can treat you</h2>
+        <p>If the in-network providers you've found aren't taking new patients, are months out, are too far away, or don't provide the care you need, ask the plan to cover an out-of-network provider at in-network prices. That's called a <strong>network exception</strong>, and the deal the plan makes with the provider is often called a <strong>single-case agreement</strong>. Write down each provider you tried, the date and what they said; the letter asks for that list.</p>
+        <div class="fhi-accordion">
+            <details class="fhi-accordion-item" name="no-provider">
+                <summary>
+                    <h3 class="fhi-accordion-question">Letter for Medicare Advantage</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    {% include "partials/fill_in_letter.html" with letter=letters.network_gap_medicare_advantage %}
+                </div>
+            </details>
+            <details class="fhi-accordion-item" name="no-provider">
+                <summary>
+                    <h3 class="fhi-accordion-question">Letter for Medicaid managed care</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    {% include "partials/fill_in_letter.html" with letter=letters.network_gap_medicaid %}
+                </div>
+            </details>
+            <details class="fhi-accordion-item" name="no-provider">
+                <summary>
+                    <h3 class="fhi-accordion-question">Letter for employer, Marketplace and other private plans</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    {% include "partials/fill_in_letter.html" with letter=letters.network_gap_private %}
+                </div>
+            </details>
+        </div>
+    </div>
+</section>
+
+<!-- Doctor leaving the network -->
+<section id="doctor-leaving" class="fhi-section fhi-section-alt">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>When your doctor leaves your plan's network</h2>
+        <p>If you're in the middle of care, you may be able to keep seeing your doctor on in-network terms for a while. With an <strong>employer or individual plan</strong>, federal law gives a continuing care patient up to 90 days (see <a href="#rule-continuity-of-care">the rule</a>). With <strong>Medicaid</strong>, ask your plan or state for its transition-of-care policy. With <strong>Medicare Advantage</strong>, ask the plan what it offers, and if no other in-network provider can meet your needs, the network exception above may fit.</p>
+        <div class="fhi-accordion">
+            <details class="fhi-accordion-item" name="doctor-leaving">
+                <summary>
+                    <h3 class="fhi-accordion-question">Letter: keep my care with a provider who is leaving the network</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    {% include "partials/fill_in_letter.html" with letter=letters.continuity_of_care %}
+                </div>
+            </details>
+        </div>
+    </div>
+</section>
+
+<!-- Got a bill -->
+<section id="got-a-bill" class="fhi-section">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>Already got a bill?</h2>
+        <p>If the plan's list or a representative told you the provider was in network, gather what you recorded: the dated screenshot, your call notes and any written answer. That's your proof.</p>
+        <ul class="fhi-list bills-steps">
+            <li><strong>The plan said the provider was in network, but the claim was processed as out of network.</strong> For employer and individual plans, the plan must charge you in-network cost sharing. Send the letter below with your screenshot or call notes.</li>
+            <li><strong>It was an emergency, an air ambulance, or an out-of-network clinician at an in-network hospital or surgery center.</strong> Federal surprise-billing rules may limit what you owe. <a href="{% url 'scan' %}">Start an appeal</a> and we'll include the rules that fit.</li>
+            <li><strong>You're uninsured or paid yourself, and the bill is at least $400 over your good faith estimate.</strong> You have 120 days from the bill to <a href="https://www.cms.gov/medical-bill-rights/help/dispute-a-bill" target="_blank" rel="noopener noreferrer">dispute it with CMS</a>.</li>
+            <li><strong>The plan denied the claim outright.</strong> <a href="{% url 'scan' %}">Generate an appeal</a>.</li>
+        </ul>
+        <div class="fhi-accordion">
+            <details class="fhi-accordion-item" name="got-a-bill">
+                <summary>
+                    <h3 class="fhi-accordion-question">Letter: reprocess my claim at in-network cost sharing</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    {% include "partials/fill_in_letter.html" with letter=letters.directory_reliance %}
+                </div>
+            </details>
+        </div>
+    </div>
+</section>
+
+<!-- Coming next -->
+<section id="coming-next" class="fhi-section fhi-section-alt">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>What we're building next</h2>
+        <ul class="bills-next">
+            <li><strong>Checking a provider for you.</strong> Some insurers publish their directories in a form we can read. We plan to look providers up there, show you what the directory says and when we checked, and save it as your evidence.</li>
+            <li><strong>Estimating what you'll pay,</strong> from your plan's documents and public price data.</li>
+        </ul>
+        <p class="fhi-hint">Neither is ready yet. Until then, the steps above are the way to check.</p>
+    </div>
+</section>
+
+<!-- Sources and Disclaimer -->
+<section id="sources" class="fhi-section fhi-section-tight">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <div class="fhi-panel">
+            <p class="fhi-note"><strong>Sources:</strong>
+                {% for protection in protections %}<a href="{{ protection.source_url }}" target="_blank" rel="noopener noreferrer">{{ protection.citation }}</a>, {% endfor %}
+                <a href="https://www.cms.gov/medical-bill-rights" target="_blank" rel="noopener noreferrer">CMS medical bill rights</a>.
+            </p>
+            <p class="fhi-note">
+                <strong>Please note:</strong> This page is an early work in progress and general information, not legal, medical or financial advice. Plans and state laws vary, so check your own plan's documents. Last updated: December 2026.
+            </p>
+        </div>
+    </div>
+</section>
+{% endblock content %}
+
+{% block extra_style %}
+<style>
+    #avoiding-bills-hero .hero-inner {
+        padding-inline: 2rem;
+        border-radius: 14px;
+    }
+    .wip-badge {
+        display: inline-block;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    /* Beat main.css h2 sizing: this heading is a notice's, not a section's. */
+    .wip-banner h2 {
+        color: inherit;
+        font-size: 1.2rem;
+        padding-bottom: 0;
+        margin-bottom: 0.5rem;
+    }
+    .bills-reminder {
+        border-left: 4px solid #0d6efd;
+    }
+    .bills-reminder h3 {
+        font-size: 1.1rem;
+        margin-bottom: 0.4rem;
+    }
+    .bills-reminder p {
+        margin-bottom: 0;
+    }
+    .bills-steps > * {
+        border-left: 4px solid #a5c422;
+    }
+    .bills-steps {
+        padding-left: 0;
+        list-style: decimal inside;
+    }
+    ul.bills-steps {
+        list-style: none;
+    }
+    .bills-steps > * {
+        display: list-item;
+    }
+    .bills-script li + li,
+    .bills-next li + li {
+        margin-top: 0.75rem;
+    }
+    .fill-in-letter textarea {
+        font-family: inherit;
+        width: 100%;
+    }
+    section {
+        scroll-margin-top: 80px;
+    }
+    @media (max-width: 768px) {
+        #avoiding-bills-hero .hero-inner {
+            padding-inline: 1.5rem;
+        }
+    }
+</style>
+{% endblock extra_style %}
