@@ -6,6 +6,7 @@ This test suite exercises the failover semantics with MagicMock-backed
 `Storage` instances, plus temporary-directory backends for delete.
 """
 
+import os
 import tempfile
 from unittest import TestCase
 from unittest.mock import MagicMock, call, patch
@@ -823,12 +824,14 @@ class TestCombinedStorageSaveThatFailsAfterStoringTheFile(TestCase):
 
 class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
     """A file open() had to fetch from an object store (here an in-memory
-    store, which is no filesystem) is kept on the local disk tried first,
-    so the next open on this pod does not fetch it again."""
+    store, which is no filesystem) is kept for a while in FETCHED_DIR on the
+    local disk, so the next open on this pod does not fetch it again."""
 
-    STORED = b"gAAAAA-stored-bytes-as-they-are"
+    STORED = b"gAAAAA-stored-bytes-as-they-are" * 100
 
     def setUp(self):
+        import fighthealthinsurance.combined_storage as combined
+
         from django.core.files.storage import InMemoryStorage
 
         self.tmp = tempfile.TemporaryDirectory()
@@ -837,11 +840,15 @@ class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
         self.bucket = InMemoryStorage()
         self.name = self.bucket.save("plan_abc.pdf", ContentFile(self.STORED))
         self.storage = CombinedStorage(self.disk, self.bucket)
+        self.copies = os.path.join(self.tmp.name, combined.FETCHED_DIR)
         for setting, value in (
             ("CACHE_MIN_FREE_BYTES", 0),
             ("CACHE_MIN_FREE_FRACTION", 0),
+            ("CACHE_COPY_CHUNK", 64),
+            ("_last_sweep", [float("-inf")]),
+            ("_deleted_at", {}),
         ):
-            patcher = patch(f"fighthealthinsurance.combined_storage.{setting}", value)
+            patcher = patch.object(combined, setting, value)
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -849,25 +856,56 @@ class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
         with self.storage.open(self.name, "rb") as f:
             return f.read()
 
+    def copy_path(self):
+        return os.path.join(self.copies, self.name)
+
+    def age_the_copy(self, seconds):
+        import time
+
+        then = time.time() - seconds
+        os.utime(self.copy_path(), (then, then))
+
     def test_the_fetched_file_is_read_whole(self):
         self.assertEqual(self.read(), self.STORED)
 
-    def test_the_fetched_file_is_kept_on_the_disk_as_stored(self):
+    def test_the_fetched_file_is_kept_as_stored(self):
         self.read()
-        with self.disk.open(self.name, "rb") as f:
+        with open(self.copy_path(), "rb") as f:
             self.assertEqual(f.read(), self.STORED)
+
+    def test_the_copy_is_kept_apart_from_the_disks_own_files(self):
+        self.read()
+        self.assertFalse(self.disk.exists(self.name))
 
     def test_the_next_open_does_not_fetch_it_again(self):
         self.read()
         with patch.object(self.bucket, "open", side_effect=AssertionError):
             self.assertEqual(self.read(), self.STORED)
 
+    def test_a_copy_past_its_time_is_fetched_again(self):
+        from fighthealthinsurance.combined_storage import FETCHED_COPY_SECONDS
+
+        self.read()
+        self.age_the_copy(FETCHED_COPY_SECONDS + 60)
+        with patch.object(self.bucket, "open", wraps=self.bucket.open) as fetch:
+            self.assertEqual(self.read(), self.STORED)
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_the_sweep_removes_copies_past_their_time(self):
+        old = os.path.join(self.copies, "old_xyz.pdf")
+        os.makedirs(self.copies)
+        with open(old, "wb") as f:
+            f.write(b"old")
+        os.utime(old, (0, 0))
+        self.read()
+        self.assertFalse(os.path.exists(old))
+
     def test_no_copy_is_kept_when_the_disk_is_too_full(self):
         with patch(
             "fighthealthinsurance.combined_storage.CACHE_MIN_FREE_BYTES", 1 << 62
         ):
             self.assertEqual(self.read(), self.STORED)
-        self.assertFalse(self.disk.exists(self.name))
+        self.assertFalse(os.path.exists(self.copy_path()))
 
     def test_a_copy_that_cannot_be_written_still_gives_the_file(self):
         with patch(
@@ -876,15 +914,34 @@ class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
         ):
             self.assertEqual(self.read(), self.STORED)
 
-    def test_a_copy_that_cannot_be_written_leaves_nothing_on_the_disk(self):
-        import os
-
+    def test_a_copy_that_cannot_be_written_leaves_nothing_behind(self):
         with patch(
             "fighthealthinsurance.combined_storage.os.replace",
             side_effect=OSError("disk gone"),
         ):
             self.read()
-        self.assertEqual(os.listdir(self.tmp.name), [])
+        self.assertEqual(os.listdir(self.copies), [])
+
+    def test_a_fetch_that_fails_part_way_is_never_handed_back(self):
+        stored = self.STORED
+
+        class CutOff(File):
+            # Like MinIO's spooled file: what came before the failure stays.
+            reads = 0
+
+            def read(self, *args):
+                CutOff.reads += 1
+                if CutOff.reads > 1:
+                    raise ConnectionError("connection reset")
+                return stored[:64]
+
+        cut = CutOff(ContentFile(stored), name=self.name)
+        with patch.object(
+            self.bucket, "open", side_effect=[cut, File(ContentFile(stored))]
+        ) as fetch:
+            self.assertEqual(self.read(), stored)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertFalse(os.path.exists(self.copy_path()))
 
     def test_a_fetched_file_that_cannot_be_rewound_is_fetched_again(self):
         class OneWay(File):
@@ -893,7 +950,7 @@ class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
 
         fetched = OneWay(ContentFile(self.STORED), name=self.name)
         with patch.object(
-            self.storage, "_copy_to_disk", side_effect=OSError("disk gone")
+            self.storage, "_copy_fetched", side_effect=OSError("disk gone")
         ), patch.object(
             self.bucket, "open", side_effect=[fetched, File(ContentFile(self.STORED))]
         ) as bucket_open:
@@ -905,13 +962,31 @@ class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
         with patch.object(self.bucket, "open", side_effect=AssertionError):
             self.assertEqual(self.read(), self.STORED)
 
-    def test_a_disk_after_the_store_keeps_no_copy(self):
-        storage = CombinedStorage(self.bucket, self.disk)
+    def test_with_no_local_disk_no_copy_is_kept(self):
+        storage = CombinedStorage(self.bucket)
         with storage.open(self.name, "rb") as f:
             self.assertEqual(f.read(), self.STORED)
-        self.assertFalse(self.disk.exists(self.name))
+        self.assertFalse(os.path.exists(self.copies))
 
     def test_delete_removes_the_kept_copy(self):
         self.read()
         self.storage.delete(self.name)
-        self.assertFalse(self.disk.exists(self.name))
+        self.assertFalse(os.path.exists(self.copy_path()))
+
+    def test_a_fetch_that_overlaps_a_deletion_keeps_no_copy(self):
+        storage, name, stored = self.storage, self.name, self.STORED
+
+        class DeletedMeanwhile(File):
+            deleted = False
+
+            def read(self, *args):
+                if not DeletedMeanwhile.deleted:
+                    DeletedMeanwhile.deleted = True
+                    storage.delete(name)
+                return super().read(*args)
+
+        fetched = DeletedMeanwhile(ContentFile(stored), name=name)
+        with patch.object(self.bucket, "open", return_value=fetched):
+            with storage.open(name, "rb") as f:
+                f.read()
+        self.assertFalse(os.path.exists(self.copy_path()))

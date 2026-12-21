@@ -1,7 +1,9 @@
 import os
 import shutil
 import tempfile
-from typing import IO, Any, List, Optional
+import threading
+import time
+from typing import IO, Any, Dict, List, Optional
 
 from django.core.files.base import File
 from django.core.files.storage import FileSystemStorage, Storage
@@ -11,13 +13,34 @@ from loguru import logger
 
 from fighthealthinsurance.log_tags import error_text, file_tag
 
-#: open() keeps a local copy of a file it had to fetch from an object store
-#: only while the local disk keeps at least this much room, both of them, so
-#: the copies never push a node into disk pressure.
+#: open() keeps a copy of a file it had to fetch from an object store in
+#: this folder of the first local disk, apart from the copies save() writes,
+#: and uses it for FETCHED_COPY_SECONDS from the fetch. delete() removes a
+#: file's copy only on the pod that runs it, so a copy another pod fetched
+#: outlives a deletion by that long at most (or until that pod restarts).
+FETCHED_DIR = ".fetched"
+FETCHED_COPY_SECONDS = 6 * 60 * 60
+#: How often one process at most sweeps out copies past their time.
+FETCHED_SWEEP_SECONDS = 10 * 60
+#: A copy is kept only while the local disk keeps at least this much room,
+#: both of them, so the copies never push a node into disk pressure.
 CACHE_MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024
 CACHE_MIN_FREE_FRACTION = 0.15
 #: The chunk a fetched file is copied to the local disk in.
 CACHE_COPY_CHUNK = 1024 * 1024
+
+# Held while a fetched copy takes its name and while delete() removes one,
+# so a fetch that overlaps a deletion of the same file in this process
+# never puts it back: _deleted_at says when each name was last deleted.
+_fetch_lock = threading.Lock()
+_deleted_at: Dict[str, float] = {}
+_DELETED_KEPT = 1000
+_last_sweep = [float("-inf")]
+
+
+class _FetchFailed(Exception):
+    """Reading a fetched file failed part way: the store, not the disk."""
+
 
 #: Length of the random part save() puts in every name it stores.
 NAME_TOKEN_LENGTH = 12
@@ -79,6 +102,20 @@ def correct_size(content: Any) -> None:
         logger.opt(exception=True).warning("Could not correct a stored file's size")
 
 
+def _unlink_quietly(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _close_quietly(f: File) -> None:
+    try:
+        f.close()
+    except Exception:
+        pass
+
+
 class CombinedStorage(Storage):
     """Storage spread over several backends: reads fall through them in order,
     and save() and delete() act on all of them.
@@ -114,7 +151,15 @@ class CombinedStorage(Storage):
     def open(self, name: str, mode: str = "rb") -> File:
         last_error: Optional[BaseException] = None
         error_list: List[BaseException] = []
-        for index, backend in enumerate(self.backends):
+        started = time.monotonic()
+        looked_for_copy = False
+        for backend in self.backends:
+            remote = mode == "rb" and not isinstance(backend, FileSystemStorage)
+            if remote and not looked_for_copy:
+                looked_for_copy = True
+                copy = self._open_fetched_copy(name)
+                if copy is not None:
+                    return copy
             try:
                 result = backend.open(name, mode=mode)
                 assert isinstance(result, File), "Opened object is not a File instance."
@@ -125,8 +170,8 @@ class CombinedStorage(Storage):
                 )
                 last_error = e
                 continue
-            if mode == "rb" and not isinstance(backend, FileSystemStorage):
-                return self._keep_local_copy(name, result, backend, index)
+            if remote:
+                return self._keep_fetched_copy(name, result, backend, started)
             return result
         if last_error is not None:
             logger.error(
@@ -136,34 +181,61 @@ class CombinedStorage(Storage):
         else:
             raise Exception("No backends errored but still did not succeed.")
 
-    def _keep_local_copy(
-        self, name: str, fetched: File, source: Storage, source_index: int
-    ) -> File:
-        """``fetched``, the file as ``source`` (an object store) gave it, after
-        keeping its stored bytes (still encrypted) on the first local disk
-        that open() tries before ``source``, so the next open() on this pod
-        reads the disk rather than fetching it again: every fetch from the
-        bucket is a billed request and a download. The pod's disk empties on
-        restart, and delete() removes this copy like the others. Never
-        fails the open: when the copy cannot be made, the fetched file is
-        handed back as it is (or fetched again, when it cannot be rewound).
-        """
-        cache = next(
-            (
-                b
-                for b in self.backends[:source_index]
-                if isinstance(b, FileSystemStorage)
-            ),
-            None,
+    def _fetched_copies(self) -> Optional[FileSystemStorage]:
+        """Where fetched copies are kept: FETCHED_DIR on the first local
+        disk, or None with no local disk."""
+        disk = next(
+            (b for b in self.backends if isinstance(b, FileSystemStorage)), None
         )
-        if cache is not None:
+        if disk is None:
+            return None
+        return FileSystemStorage(location=os.path.join(disk.location, FETCHED_DIR))
+
+    def _open_fetched_copy(self, name: str) -> Optional[File]:
+        """The copy of ``name`` an earlier fetch kept, while it is within
+        FETCHED_COPY_SECONDS of that fetch; None otherwise. A copy past its
+        time is removed. Never raises."""
+        copies = self._fetched_copies()
+        if copies is None:
+            return None
+        try:
+            self._sweep_fetched(copies.location)
+            path = copies.path(name)
+            age = time.time() - os.path.getmtime(path)
+        except Exception:
+            return None
+        if not 0 <= age <= FETCHED_COPY_SECONDS:
+            _unlink_quietly(path)
+            return None
+        try:
+            return copies.open(name, "rb")
+        except Exception:
+            return None
+
+    def _keep_fetched_copy(
+        self, name: str, fetched: File, source: Storage, started: float
+    ) -> File:
+        """``fetched``, the file as ``source`` (an object store) gave it,
+        read from a copy of its stored bytes (still encrypted) kept for the
+        next open() on this pod: every fetch from the bucket is a billed
+        request and a download. Never fails the open over the copy: when it
+        cannot be kept, the fetched file is handed back as it is (fetched
+        again when it cannot be rewound). A fetch that fails part way is
+        never handed back, since what it holds is only part of the file:
+        the file is opened again on ``source``, and reading it raises as
+        before when the store still fails."""
+        copies = self._fetched_copies()
+        if copies is not None:
             try:
-                if self._copy_to_disk(cache, name, fetched):
-                    try:
-                        fetched.close()
-                    except Exception:
-                        pass
-                    return cache.open(name, "rb")
+                if self._copy_fetched(copies, name, fetched, started):
+                    _close_quietly(fetched)
+                    return copies.open(name, "rb")
+            except _FetchFailed as e:
+                logger.warning(
+                    f"Fetching {file_tag(name)} from {source} failed part way: {e}; opening it again"
+                )
+                _close_quietly(fetched)
+                return source.open(name, "rb")
             except Exception as e:
                 logger.warning(
                     f"Could not keep a local copy of {file_tag(name)} from {source}: {error_text(e)}"
@@ -172,18 +244,19 @@ class CombinedStorage(Storage):
             fetched.seek(0)
             return fetched
         except Exception:
-            try:
-                fetched.close()
-            except Exception:
-                pass
+            _close_quietly(fetched)
             return source.open(name, "rb")
 
-    def _copy_to_disk(self, cache: FileSystemStorage, name: str, fetched: File) -> bool:
-        """Write ``fetched``'s bytes under ``name`` on ``cache``. False, and
-        nothing written, when the disk is too full to keep it. The bytes go
-        to a temporary file first and take the name in one rename, so a
-        reader never finds part of a file under it."""
-        path = cache.path(name)
+    def _copy_fetched(
+        self, copies: FileSystemStorage, name: str, fetched: File, started: float
+    ) -> bool:
+        """Copy ``fetched``'s bytes under ``name`` in ``copies``. False, and
+        nothing kept, when the disk is too full or the file was deleted in
+        this process since ``started``. The bytes go to a temporary file
+        first and take the name in one rename, so a reader never finds part
+        of a file under it. Raises _FetchFailed when reading ``fetched``
+        fails."""
+        path = copies.path(name)
         directory = os.path.dirname(path)
         os.makedirs(directory, exist_ok=True)
         usage = shutil.disk_usage(directory)
@@ -198,18 +271,66 @@ class CombinedStorage(Storage):
         fd, partial = tempfile.mkstemp(dir=directory, prefix=".fetching-")
         try:
             with os.fdopen(fd, "wb") as out:
-                shutil.copyfileobj(fetched, out, CACHE_COPY_CHUNK)
-            mode = getattr(cache, "file_permissions_mode", None)
+                while True:
+                    try:
+                        chunk = fetched.read(CACHE_COPY_CHUNK)
+                    except Exception as e:
+                        raise _FetchFailed(error_text(e)) from e
+                    if not chunk:
+                        break
+                    out.write(chunk)
+            mode = getattr(copies, "file_permissions_mode", None)
             if mode is not None:
                 os.chmod(partial, mode)
-            os.replace(partial, path)
+            with _fetch_lock:
+                if _deleted_at.get(name, float("-inf")) >= started:
+                    _unlink_quietly(partial)
+                    return False
+                os.replace(partial, path)
         except BaseException:
-            try:
-                os.unlink(partial)
-            except OSError:
-                pass
+            _unlink_quietly(partial)
             raise
         return True
+
+    def _sweep_fetched(self, root: str) -> None:
+        """Remove fetched copies past their time, at most once every
+        FETCHED_SWEEP_SECONDS in this process. Never raises."""
+        now = time.monotonic()
+        with _fetch_lock:
+            if now - _last_sweep[0] < FETCHED_SWEEP_SECONDS:
+                return
+            _last_sweep[0] = now
+        cutoff = time.time() - FETCHED_COPY_SECONDS
+        try:
+            for directory, _, files in os.walk(root):
+                for file_name in files:
+                    path = os.path.join(directory, file_name)
+                    try:
+                        if os.path.getmtime(path) < cutoff:
+                            os.unlink(path)
+                    except OSError:
+                        pass
+        except Exception as e:
+            logger.warning(f"Could not sweep fetched copies: {error_text(e)}")
+
+    def _forget_fetched_copy(self, name: str) -> None:
+        """Remove this pod's fetched copy of ``name``, and keep any fetch
+        still running from putting one back. Never raises."""
+        with _fetch_lock:
+            now = time.monotonic()
+            _deleted_at[name] = now
+            if len(_deleted_at) > _DELETED_KEPT:
+                # Only fetches that started before a deletion need its
+                # time, and none runs for an hour.
+                for old in [n for n, t in _deleted_at.items() if now - t > 3600]:
+                    del _deleted_at[old]
+            copies = self._fetched_copies()
+            if copies is None:
+                return
+            try:
+                _unlink_quietly(copies.path(name))
+            except Exception:
+                pass
 
     def delete(self, name: str) -> None:
         """Delete the file from every backend, since save() writes to all of them.
@@ -217,6 +338,7 @@ class CombinedStorage(Storage):
         A backend without a copy is fine. Each failure is logged, and the
         last one is raised only when no backend deleted the file.
         """
+        self._forget_fetched_copy(name)
         deleted = False
         last_error: Optional[BaseException] = None
         for backend in self.backends:
