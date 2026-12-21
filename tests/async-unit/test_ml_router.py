@@ -2084,6 +2084,16 @@ class TestFineTuneOnOurOwnGpu(unittest.TestCase):
     def test_base_model_is_refused_to_chat_even_when_named(self):
         self.assertEqual(self.router.chat_outside_models([self.BASE]), [])
 
+    def test_base_model_is_not_gated_by_the_remote_allow_list(self):
+        env = {
+            **TestFireworksFineTune.ENV,
+            "FINE_TUNE_HEALTH_BACKEND_HOST": "gpu",
+            "ENABLED_REMOTE_MODELS": "some/other-model",
+        }
+        with patch.dict("os.environ", env):
+            router = MLRouter()
+        self.assertIn(self.BASE, router.chat_outside_models_by_name)
+
     def test_nothing_registers_without_a_host(self):
         router = MLRouter()
         self.assertNotIn("fhiv0.9", router.models_by_name)
