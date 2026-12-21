@@ -22,7 +22,6 @@ from django.conf import settings
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
-from django.db.models import Q
 from django.http import (
     Http404,
     HttpRequest,
@@ -3882,28 +3881,15 @@ class AppealFileView(View):
             fax = appeal.fax
             if fax is None:
                 # The link is saved after the fax is dispatched and can fail
-                # on its own, so a fax that shares the PDF's name serves as
-                # well. A fax that has rebuilt its PDF has a new name for
-                # it, so failing that, the one fax of the same letter and
-                # articles for the same denial; with several there is no
-                # telling which, and none is used. The link is not saved
-                # here: it is what lets the stranded-fax sweep send a fax,
-                # which a download must not decide.
-                faxes = models.FaxesToSend.objects
-                fax = faxes.filter(
+                # on its own, so a fax staged with this very PDF serves as
+                # well. Only that one: a fax of another submission for the
+                # same denial and letter can carry a health history this
+                # one left out. The link is not saved here either: it is
+                # what lets the stranded-fax sweep send a fax, which a
+                # download must not decide.
+                fax = models.FaxesToSend.objects.filter(
                     combined_document_enc=appeal.document_enc.name
                 ).first()
-                if fax is None and appeal.for_denial_id:
-                    candidates = [
-                        candidate
-                        for candidate in faxes.filter(
-                            denial_id=appeal.for_denial_id,
-                            appeal_text=appeal.appeal_text,
-                        )
-                        if (candidate.pmids or []) == (appeal.pubmed_ids_json or [])
-                    ]
-                    if len(candidates) == 1:
-                        fax = candidates[0]
             # A fax of an earlier letter, or of other articles, would rebuild
             # that document, not this one.
             if (
@@ -3913,7 +3899,9 @@ class AppealFileView(View):
             ):
                 return HttpResponse(status=404)
             try:
-                content = fax.get_fax_document()
+                # Rebuilt without storing it on the fax: renaming the fax's
+                # PDF would lose the name the lookup above finds it by.
+                content = fax.get_fax_document(keep_rebuilt=False)
             except Exception:
                 logger.opt(exception=True).warning(
                     f"Could not rebuild the PDF of appeal {appeal.uuid}"

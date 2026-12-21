@@ -344,11 +344,9 @@ class AppealFileViewTest(TestCase):
         self.expired.refresh_from_db()
         self.assertIsNone(self.expired.fax)
 
-    def test_an_expired_appeal_pdf_downloads_again_after_its_unlinked_fax_is_renamed(
-        self,
-    ):
-        """The first download rebuilds the fax's PDF under a new name; the
-        second finds the fax by its denial and letter instead."""
+    def test_an_expired_appeal_pdf_downloads_again_from_its_unlinked_fax(self):
+        """Rebuilding for a download leaves the fax's PDF name alone, so the
+        next download finds the same fax by it."""
         from unittest.mock import patch
 
         from fighthealthinsurance.models import FaxesToSend
@@ -359,22 +357,32 @@ class AppealFileViewTest(TestCase):
             return_value=b"%PDF rebuilt",
         ):
             first = self.expired_appeal(with_fax=True, linked=False)
-            fax = FaxesToSend.objects.get()
-            self.assertNotEqual(
-                fax.combined_document_enc.name, self.expired.document_enc.name
-            )
             second = self.client.get(
                 reverse("appeal_file_view", kwargs={"appeal_uuid": self.expired.uuid})
             )
         self.assertEqual((first.status_code, second.status_code), (200, 200))
 
-    def test_an_expired_appeal_pdf_is_rebuilt_from_an_unlinked_fax_that_rebuilt_first(
-        self,
-    ):
-        """The fax's sender rebuilt its PDF, under a new name, before any
-        download: the fax is found by its denial and letter instead."""
+    def test_downloading_an_expired_appeal_pdf_does_not_rename_its_fax_pdf(self):
         from unittest.mock import patch
 
+        from fighthealthinsurance.models import FaxesToSend
+
+        with patch.object(
+            FaxesToSend,
+            "_regenerate_document_from_appeal_data",
+            return_value=b"%PDF rebuilt",
+        ):
+            self.expired_appeal(with_fax=True, linked=False)
+        self.assertEqual(
+            FaxesToSend.objects.get().combined_document_enc.name,
+            self.expired.document_enc.name,
+        )
+
+    def test_an_expired_appeal_pdf_is_not_rebuilt_from_another_submissions_fax(
+        self,
+    ):
+        """A fax of the same denial, letter and articles, staged from another
+        appeal, may carry a health history this appeal left out."""
         from fighthealthinsurance.models import Denial, FaxesToSend
 
         denial = Denial.objects.create(hashed_email="h")
@@ -391,63 +399,15 @@ class AppealFileViewTest(TestCase):
             denial_id=denial,
             paid=False,
             appeal_text=appeal.appeal_text,
-            combined_document_enc=SimpleUploadedFile("rebuilt.pdf", b"rebuilt"),
+            health_history="history this appeal left out",
+            combined_document_enc=SimpleUploadedFile("theirs.pdf", b"theirs"),
         )
-        self.do_login(
-            username="initiial_patient@example.com", password=self.user_password
-        )
-        with patch.object(
-            FaxesToSend, "get_fax_document", return_value=b"%PDF rebuilt"
-        ):
-            response = self.client.get(
-                reverse("appeal_file_view", kwargs={"appeal_uuid": appeal.uuid})
-            )
-        self.assertEqual(response.status_code, 200)
-
-    def renamed_faxes_of_one_letter(self, fax_pmids):
-        """An expired appeal PDF and unlinked faxes of its letter, one per
-        article selection given, whose PDFs no longer share its name."""
-        from fighthealthinsurance.models import Denial, FaxesToSend
-
-        denial = Denial.objects.create(hashed_email="h")
-        appeal = Appeal.objects.create(
-            appeal_text="This is a test appeal.",
-            document_enc=SimpleUploadedFile("mine.pdf", b"Test PDF content"),
-            patient_user=self.primary_patient_user,
-            for_denial=denial,
-            pubmed_ids_json=["2"],
-        )
-        appeal.document_enc.storage.delete(appeal.document_enc.name)
-        faxes = [
-            FaxesToSend.objects.create(
-                hashed_email="h",
-                email="p@example.com",
-                denial_id=denial,
-                paid=False,
-                appeal_text=appeal.appeal_text,
-                pmids=pmids,
-                combined_document_enc=SimpleUploadedFile(
-                    "rebuilt.pdf", f"articles {pmids}".encode()
-                ),
-            )
-            for pmids in fax_pmids
-        ]
         self.do_login(
             username="initiial_patient@example.com", password=self.user_password
         )
         response = self.client.get(
             reverse("appeal_file_view", kwargs={"appeal_uuid": appeal.uuid})
         )
-        return response
-
-    def test_an_unlinked_renamed_fax_is_matched_by_its_articles(self):
-        response = self.renamed_faxes_of_one_letter([["1"], ["2"]])
-        self.assertEqual(response.content, b"articles ['2']")
-
-    def test_an_expired_appeal_pdf_is_not_rebuilt_when_several_faxes_could_be_its(
-        self,
-    ):
-        response = self.renamed_faxes_of_one_letter([["2"], ["2"]])
         self.assertEqual(response.status_code, 404)
 
     def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_another_letter(self):

@@ -2659,7 +2659,9 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
             )
             return None
 
-    def get_fax_document(self, return_encrypted: bool = False) -> bytes:
+    def get_fax_document(
+        self, return_encrypted: bool = False, keep_rebuilt: bool = True
+    ) -> bytes:
         """
         Get fax document bytes, regenerating from appeal data if necessary.
 
@@ -2675,6 +2677,9 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
         Args:
             return_encrypted: If False (default), returns decrypted bytes ready for faxing.
                             If True, returns encrypted bytes suitable for storage.
+            keep_rebuilt: If True (default), a rebuilt document is stored on
+                            this fax under a new name. A reader that must not
+                            change the fax (the appeal download) passes False.
 
         Returns:
             bytes: Document content in requested format (encrypted or decrypted)
@@ -2738,6 +2743,8 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
 
         try:
             regenerated_bytes = self._regenerate_document_from_appeal_data()
+            if not keep_rebuilt:
+                return self._format_document_output(regenerated_bytes, return_encrypted)
 
             # Save regenerated document to database (field handles encryption automatically)
             logger.info(f"Saving regenerated document for fax {self.fax_id}")
