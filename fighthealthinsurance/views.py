@@ -3904,8 +3904,13 @@ class AppealFileView(View):
                     ]
                     if len(candidates) == 1:
                         fax = candidates[0]
-            # A fax of an earlier letter would rebuild that letter, not this.
-            if fax is None or fax.appeal_text != appeal.appeal_text:
+            # A fax of an earlier letter, or of other articles, would rebuild
+            # that document, not this one.
+            if (
+                fax is None
+                or fax.appeal_text != appeal.appeal_text
+                or (fax.pmids or []) != (appeal.pubmed_ids_json or [])
+            ):
                 return HttpResponse(status=404)
             try:
                 content = fax.get_fax_document()

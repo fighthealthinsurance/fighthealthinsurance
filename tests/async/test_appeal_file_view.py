@@ -454,6 +454,16 @@ class AppealFileViewTest(TestCase):
         response = self.expired_appeal(with_fax=True, fax_text="An earlier letter.")
         self.assertEqual(response.status_code, 404)
 
+    def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_other_articles(self):
+        from fighthealthinsurance.models import FaxesToSend
+
+        self.expired_appeal(with_fax=True)
+        FaxesToSend.objects.update(pmids=["1"])
+        response = self.client.get(
+            reverse("appeal_file_view", kwargs={"appeal_uuid": self.expired.uuid})
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_an_expired_appeal_pdf_with_no_fax_is_not_found(self):
         response = self.expired_appeal(with_fax=False)
         self.assertEqual(response.status_code, 404)
