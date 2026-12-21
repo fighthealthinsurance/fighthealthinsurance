@@ -2025,7 +2025,9 @@ class ChatInterface:
             appeal_details = await database_sync_to_async(appeal.details)()
             if appeal.chat_id != chat.id:
                 appeal.chat = chat
-                await appeal.asave()
+                # Only this field: a full save would write back the document
+                # this copy was read with, over one assembled since.
+                await appeal.asave(update_fields=["chat", "mod_date"])
                 link_message = f"Linked this chat to Appeal #{appeal.id} -- help the user iterate on {appeal_details}"
                 user_facing_message = "I've linked this chat to your appeal. How can I help you iterate on it?"
             else:

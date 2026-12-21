@@ -852,3 +852,73 @@ def before_send_transaction_filter(event: Any, hint: Any) -> Any:
     ):
         return None
     return scrub_outbound_http(strip_confirm_delete_details(event))
+
+
+# Requests that infrastructure makes on a timer, never a person: the kubelet's
+# startup, readiness and liveness probes (k8s/deploy.yaml, ~4 a minute per pod
+# once started) and the Prometheus PodMonitor scrape plus UptimeRobot
+# (k8s/fhi-web-podmonitor.yaml, every 30s). With every request traced, these
+# were ~6 transactions a minute per pod -- at 6 replicas, ~1.5M a month, each
+# with its own spans -- and every one is the same fast, uninteresting request.
+# Their health is watched by the probes themselves and by django_prometheus, so
+# nothing is lost by never tracing them. Exact paths, compared without a
+# trailing slash: a prefix would also silence anything mounted beneath them.
+UNTRACED_PATHS = frozenset({"/ziggy/rest/ping", "/metrics"})
+
+DEFAULT_TRACES_SAMPLE_RATE = 1.0
+
+
+def parse_traces_sample_rate(value: Any) -> float:
+    """``SENTRY_TRACES_SAMPLE_RATE`` as a rate in [0, 1].
+
+    Unset, blank or unreadable values fall back to
+    :data:`DEFAULT_TRACES_SAMPLE_RATE` rather than raising: a typo in a
+    deployment's env must not stop the app from booting, and must not turn
+    tracing off by surprise either. Out-of-range values are clamped.
+    """
+    if not isinstance(value, str):
+        return DEFAULT_TRACES_SAMPLE_RATE
+    try:
+        rate = float(value.strip())
+    except ValueError:
+        return DEFAULT_TRACES_SAMPLE_RATE
+    if rate != rate:  # NaN
+        return DEFAULT_TRACES_SAMPLE_RATE
+    return min(1.0, max(0.0, rate))
+
+
+def _sampled_request_path(sampling_context: Any) -> str:
+    """The request path a transaction is about to be started for, or ""."""
+    if not isinstance(sampling_context, dict):
+        return ""
+    scope = sampling_context.get("asgi_scope")
+    if isinstance(scope, dict):
+        path = scope.get("path")
+        if isinstance(path, str):
+            return path
+    return ""
+
+
+def make_traces_sampler(rate: float) -> Any:
+    """A ``traces_sampler`` that never traces :data:`UNTRACED_PATHS` and
+    samples everything else at ``rate``.
+
+    An incoming trace's own decision (``parent_sampled``) is kept for every
+    other request, so a trace started by one of our services is recorded
+    whole or not at all rather than in fragments.
+
+    sentry-sdk unsamples the trace if the sampler raises, so like the hooks
+    above this treats the context as untrusted shape and never raises.
+    """
+
+    def traces_sampler(sampling_context: Any) -> float:
+        path = _sampled_request_path(sampling_context)
+        if path and (path.rstrip("/") or "/") in UNTRACED_PATHS:
+            return 0.0
+        if isinstance(sampling_context, dict):
+            parent_sampled = sampling_context.get("parent_sampled")
+            if isinstance(parent_sampled, bool):
+                return 1.0 if parent_sampled else 0.0
+        return rate
+
+    return traces_sampler

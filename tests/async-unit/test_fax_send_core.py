@@ -443,7 +443,9 @@ class TestFinalizeOrdering:
     def test_appeal_persisted_before_notification(self):
         fax = self._pro_fax()
         order: list = []
-        fax.for_appeal.save.side_effect = lambda: order.append("appeal_save")
+        fax.for_appeal.save.side_effect = lambda **kwargs: order.append(
+            "appeal_save"
+        )
         with self._row_present(), patch(
             "fighthealthinsurance.fax_send_core.send_fax_status_notification",
             side_effect=lambda *a, **k: order.append("notify"),

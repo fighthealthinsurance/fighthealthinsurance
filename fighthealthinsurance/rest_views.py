@@ -1075,7 +1075,8 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
 
         pmids = serializer.validated_data["pmids"]
         appeal.pubmed_ids_json = pmids
-        appeal.save()
+        # Only this field, so a document replaced meanwhile stays.
+        appeal.save(update_fields=["pubmed_ids_json", "mod_date"])
         return Response(
             serializers.SuccessSerializer(
                 {"message": f"Selected {len(pmids)} articles for this appeal"}
@@ -1195,7 +1196,7 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         # Notifying the patient makes it visible.
         if not appeal.patient_visible:
             appeal.patient_visible = True
-            appeal.save()
+            appeal.save(update_fields=["patient_visible", "mod_date"])
         patient_user: Optional[PatientUser] = appeal.patient_user
         if patient_user is None:
             return Response(
@@ -1255,8 +1256,9 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             Appeal.filter_to_allowed_appeals(current_user), pk=appeal_id
         )
         if serializer["fax_number"] is not None:
+            # Not a column: nothing to save, and a full save here could write
+            # back a document replaced since this row was read.
             appeal.fax_number = serializer["fax_number"]
-            appeal.save()
         patient_user = None
         try:
             patient_user = PatientUser.objects.get(user=current_user)
@@ -1269,7 +1271,15 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             appeal.pending_patient = False
             appeal.pending_professional = True
             appeal.pending = True
-            appeal.save()
+            # Only these fields, so a document replaced meanwhile stays.
+            appeal.save(
+                update_fields=[
+                    "pending_patient",
+                    "pending_professional",
+                    "pending",
+                    "mod_date",
+                ]
+            )
             return Response(
                 data=serializers.StatusResponseSerializer(
                     {
@@ -1283,7 +1293,14 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             appeal.pending_patient = False
             appeal.pending_professional = False
             appeal.pending = False
-            appeal.save()
+            appeal.save(
+                update_fields=[
+                    "pending_patient",
+                    "pending_professional",
+                    "pending",
+                    "mod_date",
+                ]
+            )
             staged = SendFaxHelper.stage_appeal_as_fax(
                 appeal, email=current_user.email, professional=True
             )
@@ -1376,7 +1393,8 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             include_provided_health_history=include_provided_health_history,
             include_cover=include_cover,  # for now -- make this a flag on appeal
         )
-        appeal.save()
+        # Saved by the helper. A second full save here could write this
+        # request's document back over one a later assembly stored.
         # The professional's pick, for the model-usage reporting the consumer
         # flow feeds through ChooseAppealHelper: without this no professional
         # pick ever reached ProposedAppeal.chosen=True.

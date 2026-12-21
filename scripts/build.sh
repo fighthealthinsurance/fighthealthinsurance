@@ -176,15 +176,6 @@ kubectl apply -f k8s/db-config.yaml
 kubectl apply -f k8s/feature-flags.yaml
 echo "PDBHOST now set to: $(kubectl -n totallylegitco get configmap fhi-db-config -o jsonpath='{.data.PDBHOST}')"
 
-# Backup schedule for fhi-pg-main-9 -- re-asserted on every deploy (same
-# pattern as db-config above) so a deleted/suspended schedule self-heals and
-# the 26h backup-age alert in k8s/fhi-pg-main-9-alerts.yaml always has a real
-# schedule behind it. Idempotent. NOTE: the barman-cloud plugin INSTALL is
-# deliberately NOT managed here -- colo-scripts owns it as a single pinned
-# helm release; this script must never apply a second copy (July 2026
-# incident: two plugin installs deadlocked reconciliation for 12 days).
-kubectl apply -f k8s/fhi-pg-main-9-scheduledbackup.yaml
-
 # --- deploy gate helpers ---------------------------------------------------
 # Every POLLING call below carries an explicit --request-timeout. kubectl's
 # default is 0, i.e. wait forever, so one stuck API request would hang the
@@ -241,6 +232,23 @@ crd_present() {
     echo "kubectl get crd $crd failed ($out), and API discovery did too, refusing to guess whether it exists: $listed" >&2
     exit 1
 }
+
+# Backups for fhi-pg-main-9 -- re-asserted on every deploy (same pattern as
+# db-config above) so a deleted/suspended schedule self-heals. The alert and
+# the ObjectStore go first: the schedule is weekly, and an older 26h
+# backup-age alert left in place would page on every healthy week. The
+# ObjectStore carries the retention window. Idempotent. NOTE: the
+# barman-cloud plugin INSTALL is deliberately NOT managed here -- colo-scripts
+# owns it as a single pinned helm release; this script must never apply a
+# second copy (July 2026 incident: two plugin installs deadlocked
+# reconciliation for 12 days).
+if crd_present prometheusrules.monitoring.coreos.com; then
+    kubectl apply -f k8s/fhi-pg-main-9-alerts.yaml
+else
+    echo "WARNING: no PrometheusRule CRD in this cluster -- fhi-pg-main-9 backup alerts not installed"
+fi
+kubectl apply -f k8s/fhi-pg-main-9-objectstore.yaml
+kubectl apply -f k8s/fhi-pg-main-9-scheduledbackup.yaml
 
 # Pods under a selector that are marked for deletion but whose processes are
 # still running.
