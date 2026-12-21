@@ -431,6 +431,172 @@ class DemoRequests(models.Model):
         return self.email
 
 
+class AppealOutcome(models.TextChoices):
+    """What happened to an appeal once it reached the insurer.
+
+    One vocabulary for every place an outcome is reported: the patient's
+    follow-up form (``FollowUp`` and ``Denial``) and a professional's record
+    of an appeal (``Appeal``). Outcomes are reported more than once -- a
+    follow-up email at 30 days and again at 90 -- so ``supersedes`` decides
+    whether a later report replaces the one already stored.
+    """
+
+    WON = "won", "Won"
+    # Counted as a win, as denial_watch counts an appeal won in part.
+    PARTIAL = "partial", "Won in part"
+    LOST = "lost", "Lost"
+    PENDING = "pending", "No answer yet"
+    NOT_SENT = "not_sent", "Appeal not sent"
+    UNDISCLOSED = "undisclosed", "Did not wish to disclose"
+    OTHER = "other", "Other"
+
+    @classmethod
+    def decided(cls) -> "tuple[AppealOutcome, ...]":
+        """The outcomes in which the insurer gave its answer."""
+        return (cls.WON, cls.PARTIAL, cls.LOST)
+
+    @classmethod
+    def from_followup_answer(
+        cls, answer: typing.Optional[str]
+    ) -> "typing.Optional[AppealOutcome]":
+        """The outcome for an answer to the follow-up form's ``appeal_result``
+        question (``FollowUpForm.Appeal_Result_Choices``), or None for no
+        answer. An answer the form no longer offers is kept as OTHER, so a
+        reply is never read as no reply."""
+        if not answer or not answer.strip():
+            return None
+        return _FOLLOWUP_ANSWER_OUTCOMES.get(answer.strip(), cls.OTHER)
+
+    @classmethod
+    def success_for(cls, outcome: typing.Optional[str]) -> typing.Optional[bool]:
+        """``Appeal.success`` for an outcome: True for a win in whole or in
+        part, False for a loss, None while the insurer has not decided."""
+        if outcome in (cls.WON, cls.PARTIAL):
+            return True
+        if outcome == cls.LOST:
+            return False
+        return None
+
+    @classmethod
+    def supersedes(
+        cls, new: typing.Optional[str], current: typing.Optional[str]
+    ) -> bool:
+        """Whether a newly reported outcome should replace the stored one.
+
+        A report never replaces a more definite one: "no answer yet" at 90
+        days must not erase a win reported at 30, and an empty answer erases
+        nothing. Between equally definite reports the later one wins, so a
+        loss reported after a win (say, the insurer reversed itself, or the
+        first answer was a mistake) replaces it.
+        """
+        if not new:
+            return False
+        return _OUTCOME_RANK.get(new, 0) >= _OUTCOME_RANK.get(current or "", 0)
+
+
+# Answers the follow-up form offers (FollowUpForm.Appeal_Result_Choices). The
+# 0289 migration holds a frozen copy for its backfill.
+_FOLLOWUP_ANSWER_OUTCOMES: dict[str, AppealOutcome] = {
+    "Yes": AppealOutcome.WON,
+    "Partial": AppealOutcome.PARTIAL,
+    "No": AppealOutcome.LOST,
+    "Do not know yet": AppealOutcome.PENDING,
+    "No Appeal Sent": AppealOutcome.NOT_SENT,
+    "Do not wish to disclose": AppealOutcome.UNDISCLOSED,
+    "Other": AppealOutcome.OTHER,
+}
+
+# How definite each outcome is, for AppealOutcome.supersedes: the insurer's
+# answer, then "not sent" (a fact, though the person may still send it), then
+# replies that say nothing about the result. No outcome is 0.
+_OUTCOME_RANK: dict[str, int] = {
+    AppealOutcome.WON: 3,
+    AppealOutcome.PARTIAL: 3,
+    AppealOutcome.LOST: 3,
+    AppealOutcome.NOT_SENT: 2,
+    AppealOutcome.PENDING: 1,
+    AppealOutcome.UNDISCLOSED: 1,
+    AppealOutcome.OTHER: 1,
+}
+
+
+class OutcomeFieldsMixin:
+    """Keeps a stale copy of a row from writing old outcome fields back.
+
+    Outcomes are written while other code may hold a copy of the same row
+    loaded earlier: assembling an appeal builds its PDF before saving, and a
+    follow-up reply can land meanwhile. A ``save()`` without
+    ``update_fields`` on an existing row would write that copy's old outcome
+    over the new one. So such a save leaves out each of ``outcome_fields``
+    this instance has not changed since it was loaded or last saved; one it
+    did change (a staff correction in the admin, say) is still written.
+    """
+
+    outcome_fields: typing.ClassVar[tuple[str, ...]] = ()
+
+    @classmethod
+    def from_db(cls, db: typing.Any, field_names: typing.Any, values: typing.Any):
+        instance = super().from_db(db, field_names, values)  # type: ignore[misc]
+        instance.note_outcome_fields_stored()
+        return instance
+
+    def save(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        update_fields = self.full_save_update_fields(kwargs)
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
+        super().save(*args, **kwargs)  # type: ignore[misc]
+        self.note_outcome_fields_stored(kwargs.get("update_fields"))
+
+    def refresh_from_db(
+        self,
+        using: typing.Any = None,
+        fields: typing.Any = None,
+        from_queryset: typing.Any = None,
+    ) -> None:
+        super().refresh_from_db(  # type: ignore[misc]
+            using=using, fields=fields, from_queryset=from_queryset
+        )
+        self.note_outcome_fields_stored(fields)
+
+    def note_outcome_fields_stored(
+        self, names: typing.Optional[typing.Iterable[str]] = None
+    ) -> None:
+        """Record the current values of the outcome fields in ``names`` (all
+        of them when None) as what the row holds. Deferred fields are not
+        loaded and are left out, as Django leaves them out of a save."""
+        stored = self.__dict__.setdefault("_outcome_fields_stored", {})
+        written = None if names is None else set(names)
+        for name in self.outcome_fields:
+            if (written is None or name in written) and name in self.__dict__:
+                stored[name] = self.__dict__[name]
+
+    def full_save_update_fields(
+        self, kwargs: dict[str, typing.Any]
+    ) -> typing.Optional[list[str]]:
+        """The update_fields a save without them should use, or None to save
+        as Django would: every loaded field but the unchanged outcome
+        fields."""
+        if (
+            kwargs.get("update_fields") is not None
+            or kwargs.get("force_insert")
+            or self._state.adding  # type: ignore[attr-defined]
+            or self.pk is None  # type: ignore[attr-defined]
+        ):
+            return None
+        stored = getattr(self, "_outcome_fields_stored", {})
+        unchanged = {
+            name for name, value in stored.items() if getattr(self, name) == value
+        }
+        deferred = self.get_deferred_fields()  # type: ignore[attr-defined]
+        return [
+            f.name
+            for f in self._meta.concrete_fields  # type: ignore[attr-defined]
+            if not f.primary_key
+            and f.attname not in deferred
+            and f.name not in unchanged
+        ]
+
+
 class FollowUpType(models.Model):
     """
     Defines types of follow-up emails with their templates and timing.
@@ -465,6 +631,11 @@ class FollowUp(models.Model):
     email = models.CharField(max_length=300, null=True)
     name_for_quote = models.TextField(null=True)
     appeal_result = models.CharField(max_length=200, null=True)
+    # appeal_result read as an AppealOutcome; null when the question was not
+    # answered. appeal_result keeps the answer as the form gave it.
+    appeal_outcome = models.CharField(
+        max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
     response_date = models.DateField(auto_now=False, auto_now_add=True)
 
 
@@ -2844,7 +3015,7 @@ class PlanSourceRelation(models.Model):
     src = models.ForeignKey(DataSource, on_delete=models.SET_NULL, null=True)
 
 
-class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignore
+class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Model):  # type: ignore
     """
     Core model representing an insurance denial submitted by a user.
     Stores denial text, extracted entities (procedure, diagnosis), user information,
@@ -2975,6 +3146,18 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
     plan_id = models.CharField(max_length=200, null=True, blank=True)
     state = models.CharField(max_length=4, null=True, blank=True)
     appeal_result = models.CharField(max_length=200, null=True, blank=True)
+    # The most definite outcome reported for this denial so far, from the
+    # follow-up form or a professional's record of its appeal (see
+    # AppealOutcome.supersedes), and when it was reported. The insurer's
+    # answer to the letter in the denial's chosen ProposedAppeal: what the
+    # outcome-by-letter numbers read. Not indexed: adding an index would scan
+    # this large table while the migration holds its lock.
+    appeal_outcome = models.CharField(
+        max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
+    appeal_outcome_at = models.DateTimeField(null=True, blank=True)
+    # Written by record_outcome; a stale copy's full save leaves them alone.
+    outcome_fields = ("appeal_result", "appeal_outcome", "appeal_outcome_at")
     last_interaction = models.DateTimeField(auto_now=True)
     follow_up_semi_sekret = models.CharField(max_length=256, default=sekret_gen)
     references = models.TextField(null=True, blank=True)
@@ -3160,14 +3343,12 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
             # direct UPDATE: a full save of an instance loaded before that
             # flip must not write the stale False back (review). Existing
             # rows saved without update_fields get one that excludes it, and
-            # excludes deferred fields the way Django itself would.
-            deferred = self.get_deferred_fields()
+            # excludes deferred fields the way Django itself would, and the
+            # outcome fields this copy did not change (OutcomeFieldsMixin).
             kwargs["update_fields"] = [
-                f.name
-                for f in self._meta.concrete_fields
-                if not f.primary_key
-                and f.name != "person_counted"
-                and f.attname not in deferred  # deferred names are attnames
+                name
+                for name in self.full_save_update_fields(kwargs) or []
+                if name != "person_counted"
             ]
             update_fields = kwargs["update_fields"]
         check_lookup = update_fields is None or "latest_ucr_lookup" in update_fields
@@ -3268,6 +3449,43 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
 
     def chose_appeal(self):
         return self.appeal_text is not None and len(self.appeal_text) > 10
+
+    def record_outcome(
+        self,
+        outcome: typing.Optional[str],
+        appeal_result: typing.Optional[str] = None,
+    ) -> bool:
+        """Store a reported appeal outcome unless the denial already has a
+        more definite one (AppealOutcome.supersedes), and return whether it
+        was stored. ``appeal_result`` is the follow-up form's answer as given,
+        kept alongside when the outcome is stored.
+
+        Either way the report counts as an interaction (``last_interaction``).
+        The current outcome is read under a row lock, so two reports landing
+        together cannot both read the old value and the less definite one win.
+        Only these fields are written, so a copy of the denial read earlier
+        cannot write stale values (a withdrawn email, say) back.
+        """
+        now = timezone.now()
+        with transaction.atomic():
+            current = (
+                Denial.objects.select_for_update()
+                .filter(pk=self.pk)
+                .values_list("appeal_outcome", flat=True)
+                .first()
+            )
+            fields: dict[str, typing.Any] = {"last_interaction": now}
+            stored = AppealOutcome.supersedes(outcome, current)
+            if stored:
+                fields["appeal_outcome"] = outcome
+                fields["appeal_outcome_at"] = now
+                if appeal_result is not None:
+                    fields["appeal_result"] = appeal_result
+            Denial.objects.filter(pk=self.pk).update(**fields)
+        for name, value in fields.items():
+            setattr(self, name, value)
+        self.note_outcome_fields_stored(fields)
+        return stored
 
     def __str__(self):
         return f"{self.denial_id} -- {self.date} -- Follow Up: {self.follow_up()} -- Chose Appeal {self.chose_appeal()}"
@@ -3746,7 +3964,7 @@ class RegulatorEscalation(ExportModelOperationsMixin("RegulatorEscalation"), mod
         return f"RegulatorEscalation({self.recipient_type}) for denial {self.for_denial_id}"
 
 
-class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignore
+class Appeal(OutcomeFieldsMixin, ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignore
     """
     Represents a finalized appeal letter that has been or will be submitted.
     Links to the original denial, associated chat, and fax sending records.
@@ -3810,8 +4028,16 @@ class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignor
     response_date = models.DateField(auto_now=False, null=True)
     # Notes for the professional
     notes = models.TextField(max_length=3000000000, null=True, blank=True)
-    # Track whether an appeal was successful (not just if it got a response)
+    # Track whether an appeal was successful (not just if it got a response).
+    # Set from outcome by record_outcome (AppealOutcome.success_for).
     success = models.BooleanField(default=False, null=True)
+    # The insurer's answer as the professional recorded it; null until then.
+    outcome = models.CharField(
+        max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
+    # Written by AppealViewSet.record_outcome; assembling an appeal saves a
+    # copy loaded before its PDF was built, which must not write them back.
+    outcome_fields = ("outcome", "success", "response_date")
     mod_date = models.DateField(auto_now=True, null=True)
     creation_date = models.DateField(auto_now_add=True, null=True)
     billed = models.BooleanField(default=False)

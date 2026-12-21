@@ -15,6 +15,7 @@ from fighthealthinsurance.ml import denial_triage
 from fighthealthinsurance.models import (
     Appeal,
     AppealAttachment,
+    AppealOutcome,
     ChatType,
     Denial,
     InterestedProfessional,
@@ -240,6 +241,7 @@ class AppealSummarySerializer(serializers.ModelSerializer):
             "status",
             "response_text",
             "response_date",
+            "outcome",
             "pending",
             "professional_name",
             "patient_name",
@@ -359,6 +361,7 @@ class AppealDetailSerializer(serializers.ModelSerializer):
             "status",
             "response_text",
             "response_date",
+            "outcome",
             "appeal_text",
             "pending",
             "professional_name",
@@ -634,6 +637,24 @@ class SelectContextArticlesSerializer(serializers.Serializer):
 
     denial_id = serializers.IntegerField(required=True)
     pmids = serializers.ListField(child=serializers.CharField(), required=True)
+
+
+class RecordAppealOutcomeSerializer(serializers.Serializer):
+    """The insurer's answer to an appeal, as a professional records it."""
+
+    appeal_id = serializers.IntegerField(required=True)
+    outcome = serializers.ChoiceField(
+        choices=[(o.value, o.label) for o in AppealOutcome.decided()]
+    )
+    # When the insurer answered. Defaults to the appeal's stored response
+    # date, else today, so the appeal counts in the success rate's
+    # denominator (appeals with a response date).
+    response_date = serializers.DateField(required=False, allow_null=True)
+
+    def validate_response_date(self, value):
+        if value is not None and value > timezone.localdate():
+            raise serializers.ValidationError("The response date is in the future.")
+        return value
 
 
 class SelectAppealArticlesSerializer(serializers.Serializer):

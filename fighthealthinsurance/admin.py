@@ -333,7 +333,7 @@ class DenialAdmin(admin.ModelAdmin):
         "insurance_company_obj",
         "insurance_plan_obj",
         "patient_visible",
-        "appeal_result",
+        "appeal_outcome",
         "referral_source",
         "triage_category_current",
         "appeal_deadline_current",
@@ -356,6 +356,7 @@ class DenialAdmin(admin.ModelAdmin):
         "denial_type__name",
         "date",
         ("appeal_text", admin.EmptyFieldListFilter),
+        "appeal_outcome",
         "referral_source",
     )
     ordering = ("-date",)
@@ -530,10 +531,11 @@ class FollowUpAdmin(admin.ModelAdmin):
         "email",
         "denial_id",
         "response_date",
+        "appeal_outcome",
         "more_follow_up_requested",
     )
     search_fields = ("email", "appeal_result", "user_comments")
-    list_filter = ("response_date", "more_follow_up_requested")
+    list_filter = ("response_date", "appeal_outcome", "more_follow_up_requested")
     ordering = ("-response_date",)
 
 
@@ -1372,11 +1374,12 @@ class AppealAdmin(admin.ModelAdmin):
         "chat",
         "pending",
         "sent",
+        "outcome",
         "success",
         "creation_date",
     )
     search_fields = ("uuid", "appeal_text")
-    list_filter = ("pending", "sent", "success", "creation_date")
+    list_filter = ("pending", "sent", "outcome", "success", "creation_date")
     ordering = ("-creation_date",)
     # Use raw_id_fields to avoid loading all Denials in FK dropdown
     raw_id_fields = ("for_denial",)
