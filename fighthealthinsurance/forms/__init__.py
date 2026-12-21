@@ -752,6 +752,119 @@ class FaxResendForm(forms.Form, FaxNumberCheckMixin):
         return cleaned_data
 
 
+class DirectFaxForm(ReCaptchaOptionalMixin, forms.Form, FaxNumberCheckMixin):
+    """The direct fax page's form (fax_views.DirectFaxView): fax a PDF the
+    person already has, such as an appeal they wrote themselves, with no
+    appeal flow before it.
+
+    Only a PDF of up to helpers.fax_helpers.DIRECT_FAX_MAX_PAGES pages that
+    opens without a password. ``document_bytes`` holds the file once the
+    form is valid. The captcha is on when its keys are set, as on the
+    site's other public forms.
+    """
+
+    name = forms.CharField(
+        required=True,
+        max_length=300,
+        label="Your full name",
+        help_text="This will appear on the fax cover page.",
+        widget=forms.TextInput(attrs={"placeholder": "e.g., Jane Smith"}),
+    )
+    email = forms.EmailField(
+        required=True,
+        max_length=300,
+        label="Your email",
+        help_text="We'll email you when the fax goes through, or if it doesn't.",
+    )
+    # No longer than FaxesToSend.destination, which it is saved into.
+    fax_phone = forms.CharField(
+        required=True,
+        max_length=20,
+        label="Fax number to send to",
+        widget=forms.TextInput(
+            attrs={"placeholder": "e.g., 1-800-555-1234", "type": "tel"}
+        ),
+    )
+    fax_number_is_right = FaxNumberCheckMixin.fax_number_box()
+    document = forms.FileField(
+        required=True,
+        label="Document to fax (PDF)",
+        widget=forms.ClearableFileInput(attrs={"accept": ".pdf,application/pdf"}),
+    )
+    i_may_send_this = forms.BooleanField(
+        required=True,
+        label=(
+            "This is my own document (or I have the right to send it), and "
+            "it isn't advertising"
+        ),
+        label_suffix="",
+        template_name="partials/check_row_field.html",
+    )
+    captcha = forms.CharField(required=False, widget=forms.HiddenInput())
+
+    document_bytes: bytes = b""
+
+    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._hold_fax_number_box()
+        from fighthealthinsurance.helpers.fax_helpers import DIRECT_FAX_MAX_PAGES
+
+        self.fields["document"].help_text = (
+            f"A PDF of up to {DIRECT_FAX_MAX_PAGES} pages and "
+            f"{upload_limits.megabytes(upload_limits.MAX_UPLOAD_FILE_BYTES)}MB. "
+            "We add a cover page."
+        )
+
+    def clean_document(self) -> typing.Any:
+        import io
+
+        from pypdf import PdfReader
+
+        from fighthealthinsurance.helpers.fax_helpers import DIRECT_FAX_MAX_PAGES
+
+        upload = self.cleaned_data["document"]
+        if upload.size > upload_limits.MAX_UPLOAD_FILE_BYTES:
+            raise ValidationError(
+                "This file is too big to fax. Please upload a PDF of up to "
+                f"{upload_limits.megabytes(upload_limits.MAX_UPLOAD_FILE_BYTES)}MB."
+            )
+        upload.seek(0)
+        data = upload.read()
+        not_a_pdf = ValidationError(
+            "We can only fax PDF files. Please save or print your document "
+            "as a PDF and upload that."
+        )
+        if not data.startswith(b"%PDF"):
+            raise not_a_pdf
+        try:
+            reader = PdfReader(io.BytesIO(data))
+            if reader.is_encrypted:
+                raise ValidationError(
+                    "This PDF is password protected, so we can't fax it. "
+                    "Please upload a copy without a password."
+                )
+            pages = len(reader.pages)
+        except ValidationError:
+            raise
+        except Exception:
+            raise not_a_pdf
+        if pages == 0:
+            raise ValidationError("This PDF has no pages to fax.")
+        if pages > DIRECT_FAX_MAX_PAGES:
+            raise ValidationError(
+                f"This PDF has {pages} pages; we can fax up to "
+                f"{DIRECT_FAX_MAX_PAGES}. Please send the most important "
+                "pages, or split it into more than one fax."
+            )
+        self.document_bytes = data
+        return upload
+
+    def clean(self) -> typing.Optional[dict[str, typing.Any]]:
+        cleaned_data = super().clean()
+        self._check_fax_number()
+        return cleaned_data
+
+
 class BasePostInferedForm(DenialRefForm):
     """The form to double check what we inferred. This leads to our next steps /
     FindNextSteps."""

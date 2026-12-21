@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Your fax is on its way{% endblock title %}
+{% load static %}
+{% block content %}
+{% comment %}
+Where the direct fax page sends someone once the fax is sending
+(fax_views.DirectFaxSentView): straight away for a free fax, and from
+Stripe after paying (paid) or cancelling. Cancelling doesn't stop the fax.
+{% endcomment %}
+<div class="fhi-page">
+{% include "partials/page_title.html" with title="Your fax is on its way" %}
+<div class="fhi-stack">
+{% if paid %}
+<p>Thank you for paying for your fax: it helps us keep the fax machine running for everyone.</p>
+{% endif %}
+<p>We've started sending your fax. We'll email you when it goes through, or if it doesn't, with a link to send it again. Paying is optional, so your fax is sending either way.</p>
+<p>Once it goes through, it's still worth calling whoever you sent it to, to confirm they received it.</p>
+<p>Questions? Email <a href="mailto:support42@fighthealthinsurance.com">support42@fighthealthinsurance.com</a>.</p>
+<p><a href="{% url 'direct-fax' %}">Send another fax</a></p>
+</div>
+</div>
+{% endblock content %}

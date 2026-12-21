@@ -23,6 +23,7 @@ from fighthealthinsurance.helpers.fax_helpers import (
     MAX_RESENDS_PER_NUMBER,
     RESEND_DELIVERED,
     RESEND_IN_PROGRESS,
+    FaxHelperResults,
     SendFaxHelper,
 )
 from fighthealthinsurance.models import *
@@ -397,6 +398,157 @@ class FaxPaymentCancelledView(View):
         )
 
 
+def posted_fax_amount(request) -> tuple[int, Optional[str]]:
+    """The pay-what-you-want fax price posted, in dollars, and an error for
+    the page when it isn't a whole number from 0 to 1000 (then the amount
+    is 0).
+
+    The page's script fills fax_amount; without it, the radio button
+    (fax_pwyw), and its custom box (fax_amount_custom), are read instead.
+    """
+    fax_pwyw_selection = request.POST.get("fax_pwyw", "0")
+    fax_amount_raw = request.POST.get("fax_amount")
+    if not fax_amount_raw:
+        if fax_pwyw_selection == "custom":
+            fax_amount_raw = request.POST.get("fax_amount_custom") or "0"
+            logger.info("Using fax_amount_custom fallback (JavaScript may be disabled)")
+        else:
+            fax_amount_raw = fax_pwyw_selection or "0"
+    try:
+        fax_amount = int(fax_amount_raw)
+    except (ValueError, TypeError):
+        logger.warning(
+            f"Invalid fax_amount received: {fax_amount_raw} (not a valid integer)"
+        )
+        return 0, "Invalid fax amount. Please enter a number between 0 and 1000."
+    if not (0 <= fax_amount <= 1000):
+        logger.warning(
+            f"Invalid fax_amount received: {fax_amount} (out of valid range 0-1000)"
+        )
+        return 0, "Fax amount must be between 0 and 1000."
+    return fax_amount, None
+
+
+def fax_checkout_url(
+    request,
+    staged: FaxHelperResults,
+    email: str,
+    amount: int,
+    success_url: str,
+    cancel_url: str,
+    product_label: str = "Appeal Fax",
+) -> str:
+    """A Stripe checkout page for paying ``amount`` dollars for a staged
+    fax. The fax is already sending, so paying is optional."""
+    stripe.api_key = settings.STRIPE_API_SECRET_KEY
+    _product_id, price_id = get_or_create_price(
+        product_name=f"{product_label} - ${amount}",
+        amount=amount * 100,  # Convert to cents
+        currency="usd",
+        recurring=False,
+    )
+    items = [{"price": price_id, "quantity": 1}]
+    stripe_recovery_info = StripeRecoveryInfo.objects.create(items=items)
+    metadata: dict[str, str] = {
+        "payment_type": "fax",
+        "fax_request_uuid": str(staged.uuid),
+        "recovery_info_id": str(stripe_recovery_info.id),
+    }
+    # Capture client IP/ASN into the session metadata so an expired
+    # checkout can be tied back to the originating client (the expiry
+    # webhook comes from Stripe, not the user).
+    from fhi_users.audit import tracking_metadata_for_request
+
+    metadata.update(tracking_metadata_for_request(request))
+    checkout = stripe.checkout.Session.create(
+        line_items=items,  # type: ignore
+        mode="payment",  # No subscriptions
+        success_url=success_url,
+        cancel_url=cancel_url,
+        customer_email=email,
+        metadata=metadata,
+    )
+    if checkout.url is None:
+        raise Exception("Could not create checkout url")
+    return checkout.url
+
+
+@method_decorator(never_cache, name="dispatch")
+class DirectFaxView(generic.FormView):
+    """Fax a PDF the person already has, to any number, with no appeal flow
+    before it: an appeal they wrote themselves, or a form their insurer
+    asked for.
+
+    The fax goes through the same senders, retries and follow-up email as
+    an appeal fax (SendFaxHelper.stage_direct_fax), and starts sending as
+    soon as the form is sent: paying, pay what you want, is optional, as
+    for an appeal fax. Each email address, each number, and the page as a
+    whole send only so many a day (SendFaxHelper.direct_fax_refusal).
+    """
+
+    template_name = "direct_fax.html"
+    form_class = core_forms.DirectFaxForm
+
+    def get_context_data(self, **kwargs):
+        from fighthealthinsurance.helpers.fax_helpers import DIRECT_FAX_PER_EMAIL
+
+        return super().get_context_data(per_day=DIRECT_FAX_PER_EMAIL, **kwargs)
+
+    def form_valid(self, form):
+        data = form.cleaned_data
+        fax_amount, amount_error = posted_fax_amount(self.request)
+        if amount_error is not None:
+            form.add_error(None, amount_error)
+            return self.form_invalid(form)
+        refusal = SendFaxHelper.direct_fax_refusal(data["email"], data["fax_phone"])
+        if refusal is not None:
+            form.add_error(None, refusal)
+            return self.form_invalid(form)
+        try:
+            staged = SendFaxHelper.stage_direct_fax(
+                document=form.document_bytes,
+                email=data["email"],
+                fax_number=data["fax_phone"],
+                name=data["name"],
+            )
+        except Exception:
+            logger.opt(exception=True).error("Could not stage a direct fax")
+            form.add_error(
+                None,
+                "We couldn't start sending your fax, so nothing was sent. "
+                "Please try again in a few minutes.",
+            )
+            return self.form_invalid(form)
+        if fax_amount == 0:
+            return redirect("direct-fax-sent")
+        sent_url = self.request.build_absolute_uri(reverse("direct-fax-sent"))
+        return redirect(
+            fax_checkout_url(
+                self.request,
+                staged,
+                email=data["email"],
+                amount=fax_amount,
+                success_url=sent_url + "?" + urlencode({"paid": "1"}),
+                # The fax is already on its way, so cancelling the payment
+                # lands on the same page, which says so.
+                cancel_url=sent_url,
+                product_label="Fax",
+            )
+        )
+
+
+class DirectFaxSentView(generic.TemplateView):
+    """Where the direct fax page sends someone once their fax is on its way,
+    paid or not. The address carries nothing about the fax."""
+
+    template_name = "direct_fax_sent.html"
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            paid=self.request.GET.get("paid") == "1", **kwargs
+        )
+
+
 class StageFaxView(generic.FormView):
     form_class = core_forms.FaxForm
     template_name = "appeal.html"
@@ -470,45 +622,9 @@ class StageFaxView(generic.FormView):
                 "Fax staged with placeholders the sender confirmed: "
                 f"{form.placeholders_sent_as_they_are}"
             )
-        stripe.api_key = settings.STRIPE_API_SECRET_KEY
-
-        # Get fax amount from form (PWYW) with validation
-        # Check both fax_amount (set by JS) and fax_amount_custom (fallback if JS disabled)
-        # ----- PWYW handling -----
-        fax_pwyw_selection = self.request.POST.get("fax_pwyw", "0")
-        fax_amount_hidden = self.request.POST.get("fax_amount")
-        fax_amount_custom = self.request.POST.get("fax_amount_custom")
-
-        fax_amount_raw = fax_amount_hidden
-        if not fax_amount_raw:
-            if fax_pwyw_selection == "custom":
-                fax_amount_raw = fax_amount_custom or "0"
-                logger.info(
-                    "Using fax_amount_custom fallback (JavaScript may be disabled)"
-                )
-            else:
-                fax_amount_raw = fax_pwyw_selection or "0"
-
-        try:
-            fax_amount = int(fax_amount_raw)
-        except (ValueError, TypeError):
-            logger.warning(
-                f"Invalid fax_amount received: {fax_amount_raw} (not a valid integer)"
-            )
-            form.add_error(
-                None,
-                "Invalid fax amount. Please enter a number between 0 and 1000.",
-            )
-            return self.form_invalid(form)
-
-        if not (0 <= fax_amount <= 1000):
-            logger.warning(
-                f"Invalid fax_amount received: {fax_amount} (out of valid range 0-1000)"
-            )
-            form.add_error(
-                None,
-                "Fax amount must be between 0 and 1000.",
-            )
+        fax_amount, amount_error = posted_fax_amount(self.request)
+        if amount_error is not None:
+            form.add_error(None, amount_error)
             return self.form_invalid(form)
 
         if fax_amount == 0:
@@ -520,31 +636,6 @@ class StageFaxView(generic.FormView):
             )
             return render(self.request, "fax_thankyou.html")
 
-        # Check if the product already exists
-        product_id, price_id = get_or_create_price(
-            product_name=f"Appeal Fax - ${fax_amount}",
-            amount=fax_amount * 100,  # Convert to cents
-            currency="usd",
-            recurring=False,
-        )
-        items = [
-            {
-                "price": price_id,
-                "quantity": 1,
-            }
-        ]
-        stripe_recovery_info = StripeRecoveryInfo.objects.create(items=items)
-        metadata: dict[str, str] = {
-            "payment_type": "fax",
-            "fax_request_uuid": str(staged.uuid),
-            "recovery_info_id": str(stripe_recovery_info.id),
-        }
-        # Capture client IP/ASN into the session metadata so an expired
-        # checkout can be tied back to the originating client (the expiry
-        # webhook comes from Stripe, not the user).
-        from fhi_users.audit import tracking_metadata_for_request
-
-        metadata.update(tracking_metadata_for_request(self.request))
         # Cancelling brings the person back to their letter, not the home
         # page. The address names the staged fax only through a reference
         # this browser's session can open.
@@ -558,24 +649,21 @@ class StageFaxView(generic.FormView):
         )
         if cancel_ref:
             cancel_path += "?" + urlencode({DENIAL_REF_QUERY_PARAM: cancel_ref})
-        checkout = stripe.checkout.Session.create(
-            line_items=items,  # type: ignore
-            mode="payment",  # No subscriptions
-            success_url=self.request.build_absolute_uri(
-                reverse(
-                    "sendfaxview",
-                    kwargs={
-                        "uuid": staged.uuid,
-                        "hashed_email": staged.hashed_email,
-                    },
+        return redirect(
+            fax_checkout_url(
+                self.request,
+                staged,
+                email=form.cleaned_data["email"],
+                amount=fax_amount,
+                success_url=self.request.build_absolute_uri(
+                    reverse(
+                        "sendfaxview",
+                        kwargs={
+                            "uuid": staged.uuid,
+                            "hashed_email": staged.hashed_email,
+                        },
+                    ),
                 ),
-            ),
-            cancel_url=self.request.build_absolute_uri(cancel_path),
-            customer_email=form.cleaned_data["email"],
-            metadata=metadata,
+                cancel_url=self.request.build_absolute_uri(cancel_path),
+            )
         )
-        checkout_url = checkout.url
-        if checkout_url is None:
-            raise Exception("Could not create checkout url")
-        else:
-            return redirect(checkout_url)

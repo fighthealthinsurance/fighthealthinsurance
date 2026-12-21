@@ -2387,6 +2387,11 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
     resends_by_number = models.JSONField(null=True, blank=True)
     # Professional we may use different backends.
     professional = models.BooleanField(default=False)
+    # Sent from the direct fax page (fax_views.DirectFaxView): a PDF the
+    # person uploaded, with no denial or appeal behind it. The uploaded PDF
+    # in combined_document_enc is the whole document, so there is nothing to
+    # rebuild it from, and precheck sends it with no denial.
+    direct = models.BooleanField(default=False, db_default=False)
     for_appeal = models.ForeignKey(
         "Appeal", on_delete=models.SET_NULL, null=True, blank=True
     )
