@@ -91,6 +91,10 @@ elif [ -n "$SWEEP_ASSISTANT_DRAFTS" ]; then
   # Assistant drafts sweep (k8s/assistant-drafts-sweep-cronjob.yaml, hourly):
   # delete drafts past their expiry. Runs whatever the MCP flags say.
   exec python manage.py sweep_assistant_drafts
+elif [ -n "$FIT_APPEAL_WORD_MODEL" ]; then
+  # Staff word model (k8s/appeal-word-model-cronjob.yaml, weekly): refit on
+  # the stored word counts for the Appeal Outcomes page.
+  exec python manage.py fit_appeal_word_model
 elif [ -n "$TEMPORAL_WORKER" ]; then
   # Long-running Temporal worker hosting SendFaxWorkflow + fax activities.
   # Unlike the Ray launchers above this stays in the foreground; exec so signals

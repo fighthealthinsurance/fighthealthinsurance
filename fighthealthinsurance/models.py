@@ -3886,6 +3886,17 @@ class AppealWordCounts(models.Model):
         ]
 
 
+class AppealWordModelRun(models.Model):
+    """One fit of the staff word model (ml/appeal_word_model.evaluate), added
+    by fit_appeal_word_model and never edited. Its words are only ones that
+    several different people's letters used, so a run outlives any one case.
+    """
+
+    id = models.AutoField(primary_key=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    results = models.JSONField()
+
+
 class AppealGenerationLease(models.Model):
     """Single-writer lease for appeal generation on one denial.
 

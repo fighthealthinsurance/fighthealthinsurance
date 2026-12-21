@@ -36,6 +36,9 @@ same measure, a success rate.
     .track { position: relative; height: 16px; background: linear-gradient(#dee2e6, #dee2e6) center / 100% 1px no-repeat; }
     .track .band { position: absolute; top: 6px; height: 4px; border-radius: 2px; background: #9ec5f4; }
     .track .dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #2a78d6; }
+    details { margin: 6px 0; }
+    summary { cursor: pointer; }
+    table.counts td { vertical-align: top; }
     .bar { height: 12px; border-radius: 0 4px 4px 0; background: #2a78d6; min-width: 1px; }
   </style>
 </head>
@@ -115,6 +118,49 @@ same measure, a success rate.
     </table>
     {% else %}<p><em>No data.</em></p>{% endif %}
     {% endfor %}
+  </div>
+
+  <div class="section" id="words">
+    <h2>Which words go with the better letter</h2>
+    {% if not word_model %}
+    <p><em>Not fitted yet. It runs weekly, or by hand with <code>python manage.py fit_appeal_word_model</code>.</em></p>
+    {% else %}
+    <p class="note">
+      A Bayesian word model, fitted {{ word_model.created_at|date:"F j, Y" }}, for this page only: it does not change which drafts people see.
+      Each score is on letters from people the model did not learn from. It is worth using only where it beats every simple guess beside it.
+      Words need at least {{ word_model.min_people }} different people's letters to be read or shown. All reported cases, whatever is chosen at the top.
+    </p>
+    {% for target in word_model.targets %}
+    <h3>{{ target.title }}</h3>
+    {% if not target.result.enough %}
+    <p>Not enough data yet:
+      {% if target.result.choices is not None %}{{ target.result.choices }} page{{ target.result.choices|pluralize }} with a recorded pick, of the {{ word_model.min_choices }} it needs.{% else %}{{ target.result.wins }} winning and {{ target.result.losses }} losing letters, of the {{ word_model.min_wins }} and {{ word_model.min_losses }} it needs.{% endif %}
+    </p>
+    {% else %}
+    <p class="note">Score: {{ target.measures }}. From {% if target.result.choices is not None %}{{ target.result.choices }} pages{% else %}{{ target.result.wins }} winning and {{ target.result.losses }} losing letters{% endif %} by {{ target.result.people }} people.</p>
+    <table class="counts">
+      <thead><tr><th>Judged by</th><th class="num">Score</th><th>Beats the simple guesses?</th></tr></thead>
+      <tbody>
+        {% for b in target.baselines %}<tr><td>{{ b.label }} <span class="range">(simple guess)</span></td><td class="num">{{ b.percent|floatformat:0 }}%</td><td></td></tr>{% endfor %}
+        {% for b in target.bags %}<tr><td>{{ b.label }}</td><td class="num">{{ b.percent|floatformat:0 }}% <span class="range">({{ b.low|floatformat:0 }}&ndash;{{ b.high|floatformat:0 }}%)</span></td><td>{% if b.beats %}<strong>Yes</strong>{% else %}Not shown{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% for b in target.bags %}
+    <details>
+      <summary>{{ b.label }}: the clearest words</summary>
+      <table class="counts">
+        <thead><tr><th>More often in the better letters</th><th>More often in the others</th></tr></thead>
+        <tbody><tr>
+          <td>{% for w in b.words.better %}{{ w.word }} <span class="range">&times;{{ w.ratio }}, {{ w.people }} people</span><br>{% empty %}<em>None stand out.</em>{% endfor %}</td>
+          <td>{% for w in b.words.worse %}{{ w.word }} <span class="range">&times;{{ w.ratio }}, {{ w.people }} people</span><br>{% empty %}<em>None stand out.</em>{% endfor %}</td>
+        </tr></tbody>
+      </table>
+    </details>
+    {% endfor %}
+    {% endif %}
+    {% endfor %}
+    <p class="note">Many words are tested at once, so a few will look clear by luck, and matching words largely say what kind of case it was. Read these as leads.</p>
+    {% endif %}
   </div>
 </body>
 </html>

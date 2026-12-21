@@ -26,10 +26,12 @@ import numpy as np
 
 from fighthealthinsurance.condition_rankings import _excluded_hashed_emails
 from fighthealthinsurance.context_utils import CONTEXT_LEVEL_CHOICES
+from fighthealthinsurance.ml import appeal_word_model
 from fighthealthinsurance.ml.model_identity import normalize_model_label
 from fighthealthinsurance.models import (
     Appeal,
     AppealOutcome,
+    AppealWordModelRun,
     Denial,
     FollowUp,
     FollowUpSched,
@@ -328,6 +330,72 @@ BREAKDOWNS: Tuple[Tuple[str, Callable[[Case], str]], ...] = (
 )
 
 
+BAG_LABELS = {
+    "all": "All words",
+    "new": "New words (not in the case)",
+    "matching": "Matching words (also in the case)",
+}
+BASELINE_LABELS = {
+    "chance": "Guessing",
+    "length": "Length alone",
+    "first": "First draft on the page",
+}
+
+
+def _word_target(title: str, measures: str, result: Dict[str, Any]) -> Dict[str, Any]:
+    """One target of a word model run, as the page's tables read it."""
+    out: Dict[str, Any] = {
+        "title": title,
+        "measures": measures,
+        "result": result,
+        "bags": [],
+    }
+    if result["enough"]:
+        out["baselines"] = [
+            {"label": BASELINE_LABELS.get(name, name), "percent": value * 100}
+            for name, value in result["baselines"].items()
+        ]
+        out["bags"] = [
+            {
+                "label": label,
+                "percent": bag["accuracy"] * 100,
+                "low": bag["low"] * 100,
+                "high": bag["high"] * 100,
+                "beats": bag["beats_baselines"],
+                "words": bag["words"],
+            }
+            for name, label in BAG_LABELS.items()
+            for bag in [result["bags"][name]]
+        ]
+    return out
+
+
+def word_model_panel() -> Optional[Dict[str, Any]]:
+    """The latest word model run, or None before the first."""
+    run = AppealWordModelRun.objects.order_by("-id").first()
+    if run is None:
+        return None
+    return {
+        "created_at": run.created_at,
+        "min_people": appeal_word_model.MIN_PEOPLE,
+        "min_wins": appeal_word_model.MIN_WINS,
+        "min_losses": appeal_word_model.MIN_LOSSES,
+        "min_choices": appeal_word_model.MIN_CHOICES,
+        "targets": [
+            _word_target(
+                "Which letters win",
+                "how often a winning letter outscores a losing one",
+                run.results["outcome"],
+            ),
+            _word_target(
+                "Which drafts people pick",
+                "how often the draft it scores highest is the one picked",
+                run.results["choice"],
+            ),
+        ],
+    }
+
+
 class AppealOutcomesView(generic.TemplateView):
     """Staff page: how often appeals win, as reported back to us, and what the
     letters behind them have in common. Reads only."""
@@ -369,5 +437,6 @@ class AppealOutcomesView(generic.TemplateView):
             ],
             min_group=MIN_GROUP_DECIDED,
             prior_cases=int(PRIOR_CASES),
+            word_model=word_model_panel(),
         )
         return ctx
