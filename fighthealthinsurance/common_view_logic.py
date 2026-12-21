@@ -466,6 +466,7 @@ class AppealAssemblyHelper:
             t.seek(0)
             doc_fname = os.path.basename(t.name)
 
+            replaced_document = None
             if appeal is None:
                 appeal = Appeal.objects.create(
                     for_denial=denial,
@@ -486,6 +487,7 @@ class AppealAssemblyHelper:
                     appeal.appeal_text = completed_appeal_text
                 if hashed_email:
                     appeal.hashed_email = hashed_email
+                replaced_document = appeal.document_enc
                 appeal.document_enc = File(t, name=doc_fname)
                 if primary_professional:
                     appeal.primary_professional = primary_professional
@@ -500,6 +502,12 @@ class AppealAssemblyHelper:
             if pending is not None:
                 appeal.pending = pending
             appeal.save()
+            if replaced_document is not None:
+                # Each assembly stores a new PDF; the one it replaces would
+                # otherwise stay in storage with no row naming it.
+                delete_replaced_file_on_commit(
+                    appeal, "document_enc", replaced_document
+                )
             return appeal
 
     # TODO: Asyncify

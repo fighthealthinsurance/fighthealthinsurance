@@ -275,6 +275,46 @@ class AppealFileViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/pdf")
 
+    def expired_appeal(self, with_fax):
+        """One of the patient's own appeals whose stored PDF has expired."""
+        from fighthealthinsurance.models import Denial, FaxesToSend
+
+        appeal = Appeal.objects.create(
+            appeal_text="This is a test appeal.",
+            document_enc=SimpleUploadedFile("mine.pdf", b"Test PDF content"),
+            patient_user=self.primary_patient_user,
+        )
+        self.assertTrue(appeal.document_enc.name.startswith("expiring/appeals/"))
+        appeal.document_enc.storage.delete(appeal.document_enc.name)
+        if with_fax:
+            denial = Denial.objects.create(hashed_email="h")
+            appeal.fax = FaxesToSend.objects.create(
+                hashed_email="h", email="p@example.com", denial_id=denial, paid=False
+            )
+            appeal.save()
+        self.do_login(
+            username="initiial_patient@example.com", password=self.user_password
+        )
+        return self.client.get(
+            reverse("appeal_file_view", kwargs={"appeal_uuid": appeal.uuid})
+        )
+
+    def test_an_expired_appeal_pdf_is_rebuilt_from_its_fax(self):
+        from unittest.mock import patch
+
+        from fighthealthinsurance.models import FaxesToSend
+
+        with patch.object(
+            FaxesToSend, "get_fax_document", return_value=b"%PDF rebuilt"
+        ):
+            response = self.expired_appeal(with_fax=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"%PDF rebuilt")
+
+    def test_an_expired_appeal_pdf_with_no_fax_is_not_found(self):
+        response = self.expired_appeal(with_fax=False)
+        self.assertEqual(response.status_code, 404)
+
     def test_appeal_file_view_authenticated_incorrect(self):
         # Check for different patient
         self.do_login(

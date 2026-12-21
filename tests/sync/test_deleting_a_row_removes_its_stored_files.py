@@ -380,3 +380,70 @@ class RemovalDoneLineTest(_StoredFilesTestCase):
         for callback in callbacks:
             callback()
         self.assertEqual(messages[-1], done)
+
+
+class ReplacedAppealDocumentTest(_StoredFilesTestCase):
+    """Assembling an appeal again stores a new PDF; the old one must go."""
+
+    def setUp(self):
+        super().setUp()
+        self.appeal_row = self.appeal()
+        self.appeal_row.document_enc.save("a.pdf", ContentFile(b"%PDF-1.4 one"))
+        self.old_name = self.appeal_row.document_enc.name
+
+    def replace(self):
+        from fighthealthinsurance.models import delete_replaced_file_on_commit
+
+        old = self.appeal_row.document_enc
+        self.appeal_row.document_enc = ContentFile(b"%PDF-1.4 two", name="a.pdf")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.appeal_row.save()
+            delete_replaced_file_on_commit(self.appeal_row, "document_enc", old)
+
+    def test_the_replaced_file_is_removed_from_every_backend(self):
+        self.replace()
+        self.assertEqual(self.copies_left([self.old_name]), [])
+
+    def test_the_new_file_is_kept(self):
+        self.replace()
+        self.assertEqual(len(self.copies_left([self.appeal_row.document_enc.name])), 3)
+
+    def test_the_replaced_file_stays_while_a_fax_still_uses_it(self):
+        fax = self.fax()
+        fax.combined_document_enc = self.appeal_row.document_enc
+        fax.save()
+        self.replace()
+        self.assertEqual(len(self.copies_left([self.old_name])), 3)
+
+
+class ExpiringDocumentPathTest(_StoredFilesTestCase):
+    """Only PDFs the app can build again go under the bucket's expiring prefix."""
+
+    def stored_appeal_name(self, **fields):
+        row = Appeal(
+            hashed_email=Denial.get_hashed_email(EMAIL),
+            for_denial=self.denial,
+            appeal_text="appeal",
+            **fields,
+        )
+        row.document_enc.save("a.pdf", ContentFile(b"%PDF-1.4"))
+        return row.document_enc.name
+
+    def test_a_persons_own_appeal_pdf_is_stored_under_the_expiring_prefix(self):
+        self.assertTrue(self.stored_appeal_name().startswith("expiring/appeals/"))
+
+    def test_a_professionals_appeal_pdf_is_not_stored_under_the_expiring_prefix(self):
+        from fhi_users.models import UserDomain
+
+        domain = UserDomain.objects.create(
+            name="practice",
+            visible_phone_number="1234567890",
+            internal_phone_number="1234567891",
+            active=True,
+        )
+        self.assertFalse(self.stored_appeal_name(domain=domain).startswith("expiring/"))
+
+    def test_a_rebuilt_fax_pdf_is_stored_under_the_expiring_prefix(self):
+        fax = self.fax()
+        fax.combined_document_enc.save("f.pdf", ContentFile(b"%PDF-1.4"))
+        self.assertTrue(fax.combined_document_enc.name.startswith("expiring/faxes/"))

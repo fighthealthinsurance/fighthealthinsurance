@@ -2332,6 +2332,34 @@ class KnownNonFaxNumber(models.Model):
         return f"{self.number} ({self.get_kind_display()}) {self.label}".strip()
 
 
+#: Stored files under this prefix are removed by the bucket itself a week
+#: after upload (a lifecycle rule on the prefix, docs/file-uploads.md), so
+#: only a file the app can build again goes here, and every reader must
+#: cope with one that is gone.
+EXPIRING_PREFIX = "expiring/"
+
+
+def expiring_fax_document_path(instance: typing.Any, filename: str) -> str:
+    """A fax's PDF: FaxesToSend.get_fax_document rebuilds one that is gone."""
+    return f"{EXPIRING_PREFIX}faxes/{filename}"
+
+
+def appeal_document_path(instance: typing.Any, filename: str) -> str:
+    """Where an appeal's assembled PDF is kept.
+
+    A professional's appeal keeps its PDF: it was built with the practice's
+    cover and choices, which the rows do not record, so it could not be
+    built again. Anyone else's goes under EXPIRING_PREFIX: its fax rebuilds
+    it from the letter (FaxesToSend.get_fax_document)."""
+    if (
+        instance.creating_professional_id
+        or instance.primary_professional_id
+        or instance.domain_id
+    ):
+        return filename
+    return f"{EXPIRING_PREFIX}appeals/{filename}"
+
+
 class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # type: ignore
     """
     Queues faxes to be sent with appeal documents.
@@ -2354,7 +2382,10 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
         null=True, storage=settings.COMBINED_STORAGE, blank=True
     )
     combined_document_enc = EncryptedFileField(
-        null=True, storage=settings.COMBINED_STORAGE, blank=True
+        null=True,
+        storage=settings.COMBINED_STORAGE,
+        blank=True,
+        upload_to=expiring_fax_document_path,
     )
     uuid = models.CharField(max_length=300, default=uuid.uuid4, editable=False)
     sent = models.BooleanField(default=False)
@@ -3738,7 +3769,9 @@ class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignor
     )
     patient_user = models.ForeignKey(PatientUser, null=True, on_delete=models.SET_NULL)
     domain = models.ForeignKey(UserDomain, null=True, on_delete=models.SET_NULL)
-    document_enc = EncryptedFileField(null=True, storage=settings.COMBINED_STORAGE)
+    document_enc = EncryptedFileField(
+        null=True, storage=settings.COMBINED_STORAGE, upload_to=appeal_document_path
+    )
     # TODO: Use signals on pending
     pending = models.BooleanField(default=True)
     pending_patient = models.BooleanField(default=False)
@@ -5896,6 +5929,26 @@ for _model in STORED_FILE_MODELS:
         sender=_model,
         dispatch_uid=f"delete_stored_files_{_model.__name__}",
     )
+
+
+def delete_replaced_file_on_commit(
+    instance: models.Model, field: str, old_file: typing.Any
+) -> None:
+    """Remove the file a row's ``field`` named before it was given a new one,
+    once the transaction commits and unless another row still names it.
+    Django leaves the old file in storage when a file field is reassigned.
+
+    ``old_file`` is the field's value read before the new one was assigned;
+    call this after the row is saved, so it no longer names the old file."""
+    if not old_file or old_file.name == getattr(instance, field).name:
+        return
+    # A copy on a row of its own: FieldFile.delete() blanks the field on the
+    # row it belongs to, which here would blank the new file's name.
+    model = type(instance)
+    file_field = model._meta.get_field(field)
+    assert isinstance(file_field, models.FileField)
+    detached = file_field.attr_class(model(pk=instance.pk), file_field, old_file.name)
+    _delete_files_on_commit(model, instance.pk, [(field, detached)])
 
 
 def delete_policy_document_file_on_commit(

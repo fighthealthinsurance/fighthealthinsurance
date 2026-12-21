@@ -3866,8 +3866,27 @@ class AppealFileView(View):
             return HttpResponse(status=404)
         # The PDF is one this server assembled, so its size is ours; the
         # handle is closed once read rather than left to the collector.
-        with appeal.document_enc.open() as file:
-            content = Cryptographer.decrypted(file.read())
+        try:
+            with appeal.document_enc.open() as file:
+                content = Cryptographer.decrypted(file.read())
+        except Exception as e:
+            # A PDF under models.EXPIRING_PREFIX is gone after a week: the
+            # appeal's fax builds it again, and without a fax there is none.
+            if not appeal.document_enc.name.startswith(models.EXPIRING_PREFIX):
+                raise
+            logger.info(
+                f"Appeal {appeal.uuid}'s stored PDF could not be read "
+                f"({type(e).__name__}); rebuilding it from its fax"
+            )
+            if appeal.fax is None:
+                return HttpResponse(status=404)
+            try:
+                content = appeal.fax.get_fax_document()
+            except Exception:
+                logger.opt(exception=True).warning(
+                    f"Could not rebuild the PDF of appeal {appeal.uuid}"
+                )
+                return HttpResponse(status=404)
         return HttpResponse(content, content_type="application/pdf")
 
 
