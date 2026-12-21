@@ -451,7 +451,7 @@ class UCREnrichmentHelper:
 
     @staticmethod
     def _is_finalized(denial: Denial) -> bool:
-        return bool(denial.appeal_result)
+        return denial.appeal_finalized()
 
     @classmethod
     def _lookup_rates(

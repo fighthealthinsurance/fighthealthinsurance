@@ -18,6 +18,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from fighthealthinsurance.models import (
+    AppealOutcome,
     Denial,
     UCRGeographicArea,
     UCRLookup,
@@ -244,6 +245,16 @@ class MaybeEnrichEndToEndTests(TestCase):
         result = UCREnrichmentHelper.maybe_enrich(self.denial)
         self.assertIsNone(result)
         self.assertEqual(UCRLookup.objects.filter(denial=self.denial).count(), 0)
+
+    def test_denial_with_a_decided_outcome_is_skipped(self):
+        # A professional's recorded outcome sets no appeal_result.
+        self.denial.appeal_outcome = AppealOutcome.WON
+        self.denial.save(update_fields=["appeal_outcome"])
+        self.assertIsNone(UCREnrichmentHelper.maybe_enrich(self.denial))
+
+    def test_denial_still_waiting_on_the_insurer_is_not_finalized(self):
+        self.denial.appeal_outcome = AppealOutcome.PENDING
+        self.assertFalse(self.denial.appeal_finalized())
 
 
 class PruneLookupsTests(TestCase):

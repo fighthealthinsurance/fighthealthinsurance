@@ -35,6 +35,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from fhi_users.audit import is_professional_user
 from fhi_users.auth import auth_utils
 from fhi_users.models import PatientUser, ProfessionalUser, UserDomain
 from fighthealthinsurance import (
@@ -1089,10 +1090,11 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         responses={
             200: serializers.SuccessSerializer,
             400: serializers.ErrorSerializer,
+            403: serializers.ErrorSerializer,
             404: serializers.ErrorSerializer,
         },
     )
-    @action(detail=False, methods=["post"])
+    @action(detail=False, methods=["post"], permission_classes=[IsAuthenticated])
     def record_outcome(self, request: Request) -> Response:
         """Record the insurer's answer to an appeal: won, won in part, or lost.
 
@@ -1100,10 +1102,21 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         statistics endpoints read), and offers the outcome to the appeal's
         denial, which keeps the most definite one reported
         (Denial.record_outcome). Recording again corrects the outcome.
+
+        Only an active professional may record one: a patient can see their
+        appeal but does not write the professional's record of it (they
+        report outcomes through the follow-up form).
         """
+        current_user: User = request.user  # type: ignore
+        if not is_professional_user(current_user):
+            return Response(
+                serializers.ErrorSerializer(
+                    {"error": "Only a professional can record an appeal's outcome."}
+                ).data,
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = self.deserialize(data=request.data)
         serializer.is_valid(raise_exception=True)
-        current_user: User = request.user  # type: ignore
         allowed = get_object_or_404(
             Appeal.filter_to_allowed_appeals(current_user),
             id=serializer.validated_data["appeal_id"],

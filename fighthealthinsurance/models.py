@@ -3450,6 +3450,22 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
     def chose_appeal(self):
         return self.appeal_text is not None and len(self.appeal_text) > 10
 
+    def appeal_finalized(self) -> bool:
+        """Whether the appeal's result is in, so the case's pricing context
+        (UCR) is kept as it was: any follow-up answer, as before outcomes
+        were structured, or an outcome the insurer decided, which a
+        professional records with no follow-up answer."""
+        return (
+            bool(self.appeal_result) or self.appeal_outcome in AppealOutcome.decided()
+        )
+
+    @staticmethod
+    def appeal_unfinalized_q() -> Q:
+        """The denials ``appeal_finalized`` is False for, as a filter."""
+        return Q(appeal_result__isnull=True) & ~Q(
+            appeal_outcome__in=AppealOutcome.decided()
+        )
+
     def record_outcome(
         self,
         outcome: typing.Optional[str],
