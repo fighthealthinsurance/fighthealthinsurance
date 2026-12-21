@@ -1072,7 +1072,8 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
 
         pmids = serializer.validated_data["pmids"]
         appeal.pubmed_ids_json = pmids
-        appeal.save()
+        # Only this field, so a document replaced meanwhile stays.
+        appeal.save(update_fields=["pubmed_ids_json", "mod_date"])
         return Response(
             serializers.SuccessSerializer(
                 {"message": f"Selected {len(pmids)} articles for this appeal"}
@@ -1138,7 +1139,7 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         # Notifying the patient makes it visible.
         if not appeal.patient_visible:
             appeal.patient_visible = True
-            appeal.save()
+            appeal.save(update_fields=["patient_visible", "mod_date"])
         patient_user: Optional[PatientUser] = appeal.patient_user
         if patient_user is None:
             return Response(
@@ -1335,7 +1336,8 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             include_provided_health_history=include_provided_health_history,
             include_cover=include_cover,  # for now -- make this a flag on appeal
         )
-        appeal.save()
+        # Saved by the helper. A second full save here could write this
+        # request's document back over one a later assembly stored.
         # The professional's pick, for the model-usage reporting the consumer
         # flow feeds through ChooseAppealHelper: without this no professional
         # pick ever reached ProposedAppeal.chosen=True.
