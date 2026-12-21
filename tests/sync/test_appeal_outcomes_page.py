@@ -78,6 +78,14 @@ class TestCases(OutcomesCase):
             FollowUp.objects.create(denial_id=denial, letter_sent=answer)
         self.assertTrue(self.only_case().credited)
 
+    def test_a_later_reply_about_another_letter_keeps_the_results_own_answer(self):
+        denial = self.case("lost")
+        for outcome, letter in (("lost", "different"), ("pending", "as_written")):
+            FollowUp.objects.create(
+                denial_id=denial, appeal_outcome=outcome, letter_sent=letter
+            )
+        self.assertFalse(self.only_case().credited)
+
     def test_test_accounts_and_excluded_cases_are_left_out(self):
         self.case(
             "won", hashed_email=Denial.get_hashed_email(TEST_ACCOUNT_EMAILS[0])

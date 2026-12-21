@@ -72,6 +72,23 @@ def test_a_longer_letter_with_the_same_mix_scores_the_same():
     assert awm.score(short, "all", model) == awm.score(long, "all", model)
 
 
+def test_wins_and_losses_from_people_in_different_folds_get_counts_only():
+    """Nothing held out can be compared, however many letters there are."""
+    winner = "person0"
+    loser = next(
+        p
+        for p in (f"person{i}" for i in range(1, 100))
+        if awm.fold_of(p) != awm.fold_of(winner)
+    )
+    letters = [
+        awm.Letter(person, awm.bags_of({"alpha": 1}, {}), person == winner)
+        for person in (winner, loser)
+        for _ in range(30)
+    ]
+    result = awm.evaluate_outcomes(letters)
+    assert (result["wins"], result["losses"], result["enough"]) == (30, 30, False)
+
+
 @pytest.mark.parametrize("wins, losses", [(29, 200), (200, 29)])
 def test_too_few_of_either_result_gives_counts_only(wins, losses):
     letters = [

@@ -221,10 +221,16 @@ def evaluate_outcomes(letters: Sequence[Letter]) -> Dict[str, Any]:
         "wins": int(better.sum()),
         "losses": int((~better).sum()),
     }
-    result["enough"] = result["wins"] >= MIN_WINS and result["losses"] >= MIN_LOSSES
+    folds = np.array([fold_of(x.person) for x in letters], dtype=int)
+    result["enough"] = (
+        result["wins"] >= MIN_WINS
+        and result["losses"] >= MIN_LOSSES
+        # Many letters can come from few people, leaving no fold with both a
+        # win and a loss to compare.
+        and bool(np.intersect1d(folds[better], folds[~better]).size)
+    )
     if not result["enough"]:
         return result
-    folds = np.array([fold_of(x.person) for x in letters])
     length = np.array([x.length for x in letters], dtype=float)
     scores = {bag: held_out_scores(letters, bag) for bag in BAGS}
     if (ranking_accuracy(length, better, folds) or 0.5) < 0.5:

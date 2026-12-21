@@ -134,7 +134,7 @@ same measure, a success rate.
     <h3>{{ target.title }}</h3>
     {% if not target.result.enough %}
     <p>Not enough data yet:
-      {% if target.result.choices is not None %}{{ target.result.choices }} page{{ target.result.choices|pluralize }} with a recorded pick, of the {{ word_model.min_choices }} it needs.{% else %}{{ target.result.wins }} winning and {{ target.result.losses }} losing letters, of the {{ word_model.min_wins }} and {{ word_model.min_losses }} it needs.{% endif %}
+      {% if target.result.choices is not None %}{{ target.result.choices }} page{{ target.result.choices|pluralize }} with a recorded pick, of the {{ word_model.min_choices }} it needs.{% else %}{{ target.result.wins }} winning and {{ target.result.losses }} losing letters by {{ target.result.people }} people. It needs {{ word_model.min_wins }} and {{ word_model.min_losses }}, from enough different people to compare.{% endif %}
     </p>
     {% else %}
     <p class="note">Score: {{ target.measures }}. From {% if target.result.choices is not None %}{{ target.result.choices }} pages{% else %}{{ target.result.wins }} winning and {{ target.result.losses }} losing letters{% endif %} by {{ target.result.people }} people.</p>

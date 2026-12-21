@@ -88,12 +88,17 @@ class Case:
 def cases() -> List[Case]:
     """Every case with a picked letter, test accounts and excluded cases
     aside."""
-    sent = dict(
-        # Later replies overwrite earlier ones.
-        FollowUp.objects.exclude(letter_sent__isnull=True)
+    # Which letter each reply says was sent, by the result it reported: a later
+    # reply can be about another letter, and the denial keeps the more definite
+    # result. Later replies overwrite earlier ones with the same result.
+    sent = {
+        (denial_id, reported): letter
+        for denial_id, reported, letter in FollowUp.objects.exclude(
+            letter_sent__isnull=True
+        )
         .order_by("followup_result_id")
-        .values_list("denial_id_id", "letter_sent")
-    )
+        .values_list("denial_id_id", "appeal_outcome", "letter_sent")
+    }
     by_professional = set(
         Appeal.objects.filter(outcome__in=AppealOutcome.decided()).values_list(
             "for_denial_id", flat=True
@@ -143,6 +148,8 @@ def cases() -> List[Case]:
         )
         if too_late and denial_id in out:
             continue
+        # A reply that gave no result speaks for it only if no other does.
+        letter_sent = sent.get((denial_id, outcome), sent.get((denial_id, None)))
         out[denial_id] = Case(
             denial_id=denial_id,
             person=row["for_denial__hashed_email"],
@@ -165,7 +172,7 @@ def cases() -> List[Case]:
             ),
             outcome=outcome,
             source=PROFESSIONAL if denial_id in by_professional else PATIENT,
-            credited=not too_late and sent.get(denial_id) not in LetterSent.not_ours(),
+            credited=not too_late and letter_sent not in LetterSent.not_ours(),
         )
     return list(out.values())
 
