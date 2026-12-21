@@ -248,6 +248,14 @@ _APPEAL_UPHELD_RE = re.compile(
     r"(decision|determination|denial)\b[^.;:!?\n]{0,60}?"
     r"\b(stands|remains|(is|was|has\s+been|have\s+been)\s+"
     r"(upheld|maintained|affirmed|reaffirmed|unchanged))\b"
+    # An appeal said to be denied: "your first-level appeal was denied",
+    # "we denied your appeal". A later level named so is read by
+    # _later_level_decided; "we denied your second-level appeal" has no
+    # first-level word before "appeal", so it does not match here.
+    r"|\bappeals?\s+(?:was|were|has\s+been|have\s+been|is|are)\s+"
+    r"(?:also\s+)?denied\b"
+    r"|\bdenied\s+your\s+(?:(?:first|1st|initial)[- ]level\s+"
+    r"|level[- ](?:1|one|i)\s+)?appeal\b"
     r")",
     re.IGNORECASE | re.UNICODE | re.DOTALL,
 )
@@ -370,6 +378,16 @@ def _subclause_breaks(denial_text: str, start: int, end: int) -> List[int]:
     )
 
 
+def _states_decision(text: str) -> bool:
+    """Whether *text* states a decision (_DECISION_RE) that is not negated:
+    "has not been decided" and "has not yet been reviewed and decided" are
+    no decision."""
+    return any(
+        not _NEGATED_RE.search(text[: match.start()])
+        for match in _DECISION_RE.finditer(text)
+    )
+
+
 def _later_level_decided(denial_text: str) -> bool:
     """Whether the letter states a decision on a second- or third-level
     appeal (see _LATER_LEVEL_RE).
@@ -418,13 +436,13 @@ def _later_level_decided(denial_text: str) -> bool:
             denial_text[c_start:c_end]
         ) or _PENDING_RE.search(rest):
             continue
-        if _DECISION_RE.search(denial_text[c_start:c_end]):
+        if _states_decision(denial_text[c_start:c_end]):
             return True
         later = denial_text[c_end:s_end]
         for clause in _CLAUSE_BREAK_RE.split(later):
             if _OTHER_APPEAL_RE.search(clause) or _LATER_LEVEL_RE.search(clause):
                 break
-            if _DECISION_RE.search(clause):
+            if _states_decision(clause):
                 return True
     return False
 
@@ -621,3 +639,36 @@ def regulator_escalation_reasons(denial: Any) -> List[str]:
                 reasons.append(reason)
 
     return reasons
+
+
+APPEAL_LEVEL_FIRST = "first"
+APPEAL_LEVEL_SECOND = "second"
+APPEAL_LEVEL_FINAL = "final"
+
+
+def appeal_level(denial: Any) -> Optional[str]:
+    """Where an appeal of this denial stands in the insurer's internal
+    appeals, as the letter reads:
+
+    - APPEAL_LEVEL_FINAL when the letter says the internal appeals are done
+      (the insurer's final word, a second- or third-level decision): the
+      next step is an external review now, not after another denial.
+    - APPEAL_LEVEL_SECOND when it says an appeal was turned down once and
+      another internal level may remain.
+    - APPEAL_LEVEL_FIRST otherwise.
+    - None when there is no letter text to read it from.
+
+    The same reading regulator_escalation_reasons uses, from the letter and
+    form by the rules here or from Jev's stored triage when that is usable
+    and confident. No model call here.
+    """
+    denial_text = getattr(denial, "denial_text", "") or ""
+    if not denial_text.strip():
+        return None
+    from fighthealthinsurance.ml.denial_triage import regulator_signals
+
+    if _internal_appeals_done(denial_text) or regulator_signals(denial).appeals_done:
+        return APPEAL_LEVEL_FINAL
+    if _appeal_already_decided(denial_text):
+        return APPEAL_LEVEL_SECOND
+    return APPEAL_LEVEL_FIRST

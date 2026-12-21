@@ -89,6 +89,12 @@ def _env_list(name: str) -> list:
     return [item.strip() for item in (os.getenv(name) or "").split(",") if item.strip()]
 
 
+def _env_https_url(name: str) -> str:
+    """An env var holding an https:// URL, or "" when unset or anything else."""
+    value = (os.getenv(name) or "").strip()
+    return value if value.lower().startswith("https://") else ""
+
+
 # This pod's own IP, from the downward API (k8s/deploy.yaml). Needed in
 # ALLOWED_HOSTS so the Prometheus PodMonitor -- which scrapes pods by IP, making
 # the pod IP the Host header -- isn't rejected as a DisallowedHost. Empty
@@ -168,6 +174,10 @@ class Base(Configuration):
     except ValueError:
         # Misconfigured env var should not block app startup.
         IMR_REFRESH_INTERVAL_HOURS = 168
+    # Optional link to the Patients Union, shown in patient follow-up emails
+    # (emails/partials/patients_union). Unset, or not an https:// URL, means
+    # the emails leave it out.
+    PATIENTS_UNION_URL = _env_https_url("PATIENTS_UNION_URL")
     # When true, /pro_version shows a "professional version is here" page with
     # trial / learn-more CTAs instead of the "coming soon" interest form.
     PRO_VERSION_AVAILABLE = (

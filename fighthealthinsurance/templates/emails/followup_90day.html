@@ -6,12 +6,21 @@
 It's been about 90 days since you used Fight Health Insurance. We wanted to do a final check-in and see how everything turned out.
 </p>
 {% if selected_appeal %}
+{% include "emails/partials/appeal_level.html" with brief=True %}
 <p>
 <strong>What was the outcome of your appeal?</strong> Whether it was successful or not, we'd appreciate hearing from you:
 </p>
 <ul>
   <li>If your appeal was <strong>approved</strong>, that's wonderful. Your story can inspire others to keep fighting.</li>
+{% if appeal_level == "first" %}
+  <li>If your first-level appeal was <strong>denied</strong>, you may still have options. Most plans allow a second-level appeal (check the decision letter for the deadline), and we can help you write it. After that, you could be eligible for an external review or could file a complaint with your state's insurance commissioner.</li>
+{% elif appeal_level == "final" %}
+  <li>If your appeal was <strong>denied</strong>, you may still have options. An external review by an independent reviewer is usually your next step, or you could file a complaint with your state's insurance commissioner.</li>
+{% elif appeal_level == "second" %}
+  <li>If your second-level appeal was <strong>denied</strong>, you may still have options. Depending on your plan, you could be eligible for an external review by an independent reviewer or could file a complaint with your state's insurance commissioner.</li>
+{% else %}
   <li>If your appeal was <strong>denied</strong>, you may still have options. Depending on your plan, you could be eligible for an external review or could file a complaint with your state's insurance commissioner.</li>
+{% endif %}
   <li>If you're <strong>still waiting</strong>, consider contacting your insurance company again. Long delays can sometimes be a sign that your appeal needs a nudge.</li>
 </ul>
 {% else %}
@@ -23,6 +32,7 @@ If you still need help with your denial, we're here for you. Health insurance de
 Please share your experience with us. Hearing about outcomes helps us improve and helps others in similar situations know what to expect.
 </p>
 {% include "emails/partials/button.html" with href=followup_link label="Tell us how it turned out" %}
+{% include "emails/partials/patients_union.html" %}
 {% include "emails/partials/how_to_help.html" %}
 <p>
 Thank you for fighting for the care you deserve,

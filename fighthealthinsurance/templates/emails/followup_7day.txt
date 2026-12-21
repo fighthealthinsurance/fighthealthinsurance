@@ -2,20 +2,28 @@
 
 It's been about a week since you used Fight Health Insurance, so we wanted to check in.
 
-{% if selected_appeal %}Have you sent your appeal to your insurance company yet? If not, now is a good time. You can send it by:
+{% if selected_appeal and appeal_level == "final" %}{% include "emails/partials/appeal_level.txt" with brief=True %}Have you asked for an external review yet? Because the internal appeals look done, the usual next step is an external review by an independent reviewer, not another appeal to your insurance company. Your denial letter should say how to ask for one and by when, and your appeal letter can go with the request. The deadline may already be running, so don't wait long.
+
+{% elif selected_appeal %}Have you sent your appeal to your insurance company yet? If not, now is a good time. You can send it by:
 
 - Fax: often the fastest way. Check your denial letter for the fax number.
 - Mail: send it by certified mail so you have proof of delivery.
 - Online portal: some insurers let you upload appeals through their member portal.
 
-If you've already sent it, we recommend calling your insurance company to confirm they received it and asking for a reference number or confirmation. This helps make sure your appeal doesn't get lost.{% elif generated_proposals %}Did one of the appeal letters work for you? If so, now is a good time to send it to your insurance company, by fax, certified mail or their member portal. If none of them worked, we'd love to know what we could do better.{% else %}It looks like you didn't end up with an appeal letter. If something got in the way, we'd love to hear what. Your feedback helps us improve for everyone.{% endif %}
+If you've already sent it, we recommend calling your insurance company to confirm they received it and asking for a reference number or confirmation. This helps make sure your appeal doesn't get lost.
 
-Please let us know how things are going. It only takes a minute and helps us improve our service.
+{% include "emails/partials/appeal_level.txt" %}{% elif generated_proposals and appeal_level == "final" %}{% include "emails/partials/appeal_level.txt" with brief=True %}Did one of the appeal letters work for you? Because the internal appeals look done, the usual next step is an external review by an independent reviewer, not another appeal to your insurance company. Your denial letter should say how to ask for one and by when, and the letter can go with the request. If none of them worked, we'd love to know what we could do better.
+
+{% elif generated_proposals %}Did one of the appeal letters work for you? If so, now is a good time to send it to your insurance company, by fax, certified mail or their member portal. If none of them worked, we'd love to know what we could do better.
+
+{% include "emails/partials/appeal_level.txt" %}{% else %}It looks like you didn't end up with an appeal letter. If something got in the way, we'd love to hear what. Your feedback helps us improve for everyone.
+
+{% endif %}Please let us know how things are going. It only takes a minute and helps us improve our service.
 
 Tell us how it's going:
 {{ followup_link }}
 
-{% include "emails/partials/how_to_help.txt" %}
+{% include "emails/partials/patients_union.txt" %}{% include "emails/partials/how_to_help.txt" %}
 Wishing you the best of luck with your fight with insurance,
 
 The team at Fight Health Insurance and Timbit{% endautoescape %}

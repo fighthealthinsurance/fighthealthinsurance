@@ -45,19 +45,36 @@ def _strict_templates():
     return templates
 
 
+UNION_LINK = "https://union.example.org/join"
+
+
 def _followups(name, nothing_made_branch=True):
     """A follow-up in each of its branches: an appeal picked, letters made
     but none picked (or taken into an AI chat), nothing made. The 90-day
-    one says the same for the last two, so it gets two rows."""
-    rows = [
-        (name, dict(selected_appeal=True, generated_proposals=True, followup_link=FOLLOWUP_LINK), FHI, FOLLOWUP_LINK),
-        (name, dict(selected_appeal=None, generated_proposals=True, followup_link=FOLLOWUP_LINK), FHI, FOLLOWUP_LINK),
+    one says the same for the last two, so it gets two rows. Each branch
+    once per appeal level the sender passes (first, second, final, none read), the
+    first-level rows with the optional Patients Union link set."""
+    branches = [
+        dict(selected_appeal=True, generated_proposals=True),
+        dict(selected_appeal=None, generated_proposals=True),
     ]
     if nothing_made_branch:
-        rows.append(
-            (name, dict(selected_appeal=None, generated_proposals=False, followup_link=FOLLOWUP_LINK), FHI, FOLLOWUP_LINK)
+        branches.append(dict(selected_appeal=None, generated_proposals=False))
+    return [
+        (
+            name,
+            dict(
+                branch,
+                followup_link=FOLLOWUP_LINK,
+                appeal_level=level,
+                patients_union_url=UNION_LINK if level == "first" else "",
+            ),
+            FHI,
+            FOLLOWUP_LINK,
         )
-    return rows
+        for branch in branches
+        for level in ("first", "second", "final", None)
+    ]
 
 
 # (template, the context its sender passes, sign-off, the link the email

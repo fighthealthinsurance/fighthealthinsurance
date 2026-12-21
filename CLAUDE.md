@@ -145,6 +145,9 @@ Appeal Arena:
 - `HUMAN_JUDGE_OAI_CALLBACK`, `HUMANJUDGE_ARENA_ID` - a HumanJudge arena judges our appeal models for hallucination: it calls our OpenAI-compatible endpoint (`/ziggy/humanjudge/v1/`, `humanjudge_arena.py`; 404 without the key) for each model's letter on synthetic Arena cases, answered from stored drafts or written on a miss; its verdicts live in `HumanJudgeArenaVerdict` (see docs/chooser.md)
 - `RENTAHUMAN_API_KEY`, `RENTAHUMAN_WEBHOOK_SECRET` - paid reviewers hired through RentAHuman bounties judge in the Arena itself; their votes are `ChooserVote` rows tagged with `paid_review` (see docs/chooser.md, "Paid reviewers")
 
+Follow-up emails:
+- `PATIENTS_UNION_URL` - optional `https://` link to the Patients Union, shown in patient follow-up emails (`emails/partials/patients_union`); unset leaves it out
+
 Development:
 - `RECAPTCHA_TESTING=true` - Disable reCAPTCHA locally
 

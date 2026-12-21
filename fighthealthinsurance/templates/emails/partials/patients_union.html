@@ -1,0 +1,6 @@
+{% comment %}
+The optional Patients Union link (settings.PATIENTS_UNION_URL, passed as
+patients_union_url). Unset shows nothing.
+{% endcomment %}{% if patients_union_url %}<p>
+You don't have to fight denials alone. The Patients Union brings patients together to push back on unfair denials. <a href="{{ patients_union_url }}">Learn about the Patients Union</a>.
+</p>{% endif %}
