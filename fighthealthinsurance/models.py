@@ -3843,6 +3843,49 @@ class ProposedAppeal(ExportModelOperationsMixin("ProposedAppeal"), models.Model)
         return (model_name, synthesized, context_level)
 
 
+class AppealWordCounts(models.Model):
+    """Word counts of one letter at one pick, for the staff word model
+    (ml/appeal_words.py, which writes these and says what the bags are).
+
+    Each pick has one ``sent`` row, the text the person took. A pick whose
+    page reported its drafts also has a row for each draft shown. Rows go with
+    the pick, and so with the case.
+    """
+
+    class Role(models.TextChoices):
+        SENT = "sent", "Sent: the text the person took, edits included"
+        PICKED = "picked", "Picked: the draft it came from, as generated"
+        PASSED_OVER = "passed_over", "Passed over: on screen and not picked"
+
+    id = models.BigAutoField(primary_key=True)
+    pick = models.ForeignKey(
+        ProposedAppeal, on_delete=models.CASCADE, related_name="word_counts"
+    )
+    role = models.CharField(max_length=12, choices=Role.choices)
+    # The draft's ProposedAppeal id and its place on the page, from 0. Null on
+    # the ``sent`` row.
+    proposal_id = models.IntegerField(null=True, blank=True)
+    position = models.PositiveSmallIntegerField(null=True, blank=True)
+    new_words = models.JSONField(default=dict)
+    matching_words = models.JSONField(default=dict)
+    tokenizer_version = models.PositiveSmallIntegerField()
+    # Counted later by backfill_appeal_word_counts, against the case as it
+    # stood then rather than at the pick.
+    backfilled = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            # Every pick's rows include one of these, so two writers cannot
+            # both record a pick.
+            models.UniqueConstraint(
+                fields=["pick"],
+                condition=models.Q(role="sent"),
+                name="uniq_appealwordcounts_sent_per_pick",
+            ),
+        ]
+
+
 class AppealGenerationLease(models.Model):
     """Single-writer lease for appeal generation on one denial.
 
