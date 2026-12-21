@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("fighthealthinsurance", "0290_merge_fax_direct_and_appeal_outcome"),
+        ("fighthealthinsurance", "0291_normalized_denied_items"),
     ]
 
     operations = [
