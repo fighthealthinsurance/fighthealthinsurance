@@ -428,7 +428,7 @@ def finalize_fax(
         appeal = fax.for_appeal
         if appeal is not None:
             appeal.sent = fax_success
-            appeal.save()
+            appeal.save(update_fields=["sent", "mod_date"])
         else:
             logger.warning(f"No appeal found for professional fax uuid={fax.uuid}")
     # Best-effort side effects: state is durable now, so these run once and must

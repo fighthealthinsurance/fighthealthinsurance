@@ -46,6 +46,32 @@ keeps its own daily budgets on top of these.
   uploader's browser, and `X-Content-Type-Options: nosniff`.
 - Every upload form is a POST protected by Django's CSRF check.
 
+## Files that expire
+
+The PDF assembled for a person's own appeal, and the PDF of a fax, are
+stored under `expiring/` (`models.EXPIRING_PREFIX`). The app never deletes
+there on a timer: the bucket does, through a lifecycle rule on that prefix
+that hides a file 7 days after upload and deletes it a day later. In
+Backblaze B2: Bucket > Lifecycle Settings > custom rule, prefix `expiring/`,
+`daysFromUploadingToHiding` 7, `daysFromHidingToDeleting` 1. Without the
+rule nothing expires and nothing breaks.
+
+Only files the app can build again go there. A fax whose PDF is gone is
+rebuilt from the letter when it is next sent (`FaxesToSend.get_fax_document`),
+and the appeal download rebuilds from that fax (`AppealFileView`). A
+professional's appeal PDF is kept (`models.appeal_document_path`): it was
+built with the practice's cover and choices, which the rows do not record.
+Uploads are never stored under the prefix.
+
+When an appeal is assembled again, the PDF it replaces is deleted once the
+save commits, unless a fax still uses it
+(`models.delete_replaced_file_on_commit`).
+
+Rolling back: a release from before this prefix cannot rebuild a PDF, so a
+download of an expired one fails there. Remove the lifecycle rule before
+rolling back that far. Files the rule already deleted stay gone, and their
+downloads fail until a release that can rebuild them is running again.
+
 ## Not done yet
 
 - Files are not scanned with an antivirus. That needs an antivirus service in

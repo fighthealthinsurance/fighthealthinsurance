@@ -466,6 +466,7 @@ class AppealAssemblyHelper:
             t.seek(0)
             doc_fname = os.path.basename(t.name)
 
+            replacing_document = False
             if appeal is None:
                 appeal = Appeal.objects.create(
                     for_denial=denial,
@@ -486,6 +487,7 @@ class AppealAssemblyHelper:
                     appeal.appeal_text = completed_appeal_text
                 if hashed_email:
                     appeal.hashed_email = hashed_email
+                replacing_document = True
                 appeal.document_enc = File(t, name=doc_fname)
                 if primary_professional:
                     appeal.primary_professional = primary_professional
@@ -499,7 +501,25 @@ class AppealAssemblyHelper:
                     appeal.pubmed_ids_json = pubmed_ids_parsed
             if pending is not None:
                 appeal.pending = pending
-            appeal.save()
+            if not replacing_document:
+                appeal.save()
+                return appeal
+            # Each assembly stores a new PDF; the one it replaces would
+            # otherwise stay in storage with no row naming it. The row is
+            # locked first, as staging a fax locks it to read the document
+            # (SendFaxHelper.stage_appeal_as_fax): a fax staged before this
+            # keeps the old PDF, and one staged after shares the new one. The
+            # name to delete is read under the lock, not from this copy of
+            # the row: another assembly may have replaced the PDF since.
+            with transaction.atomic():
+                stored_name = (
+                    Appeal.objects.select_for_update()
+                    .filter(pk=appeal.pk)
+                    .values_list("document_enc", flat=True)
+                    .first()
+                )
+                appeal.save()
+                delete_replaced_file_on_commit(appeal, "document_enc", stored_name)
             return appeal
 
     # TODO: Asyncify
