@@ -371,6 +371,17 @@ class TestFollowUpEmailSender:
         assert mock_send_email.call_args[1]["context"]["appeal_level"] == "second"
 
     @patch("fighthealthinsurance.followup_emails.send_fallback_email")
+    def test_dosend_names_the_internal_appeals_done_when_the_letter_says_so(
+        self, mock_send_email, test_followup_sched
+    ):
+        Denial.objects.filter(pk=test_followup_sched.denial_id_id).update(
+            denial_text="You have exhausted all internal appeals."
+        )
+        FollowUpEmailSender().dosend(follow_up_sched=test_followup_sched)
+
+        assert mock_send_email.call_args[1]["context"]["appeal_level"] == "final"
+
+    @patch("fighthealthinsurance.followup_emails.send_fallback_email")
     def test_dosend_passes_the_patients_union_link_when_set(
         self, mock_send_email, test_followup_sched, settings
     ):
@@ -832,6 +843,19 @@ class TestFollowUpEmailAppealLevel:
     def test_a_second_level_appeal_is_named(self, template, ext):
         body = _render_followup(template, ext, appeal_level="second")
         assert "Your appeal level: second-level appeal" in body
+
+    @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_internal_appeals_done_is_named_not_as_second_level(self, template, ext):
+        body = _render_followup(template, ext, appeal_level="final")
+        assert "Your appeal level: internal appeals done" in body
+        assert "second-level" not in body
+
+    @pytest.mark.parametrize("template", ["followup", "followup_7day"])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_internal_appeals_done_points_to_external_review_now(self, template, ext):
+        body = _render_followup(template, ext, appeal_level="final")
+        assert "the usual next step now, rather than another internal appeal" in body
 
     @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
     @pytest.mark.parametrize("ext", ["html", "txt"])

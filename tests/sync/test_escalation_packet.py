@@ -18,6 +18,7 @@ from fighthealthinsurance.escalation_addresses import (
     RECIPIENT_DOI,
     RECIPIENT_DOL_EBSA,
     RECIPIENT_MEDICAL_DIRECTOR,
+    APPEAL_LEVEL_FINAL,
     APPEAL_LEVEL_FIRST,
     APPEAL_LEVEL_SECOND,
     EscalationRecipient,
@@ -600,7 +601,8 @@ class RegulatorEscalationReasonsTest(TestCase):
 class AppealLevelTest(TestCase):
     """Which internal appeal level the follow-up emails name, read from the
     denial letter: an appeal of a first denial is first-level, an appeal of
-    a letter that already turned one down is second-level."""
+    a letter that already turned one down is second-level, and a letter
+    ending the internal appeals is final (external review is next now)."""
 
     def test_a_plain_first_denial_is_a_first_level_appeal(self):
         denial = _FakeDenial(denial_text="The service is not medically necessary.")
@@ -622,11 +624,15 @@ class AppealLevelTest(TestCase):
         )
         self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
 
-    def test_internal_appeals_done_is_second_level(self):
-        denial = _FakeDenial(
-            denial_text="This is our final adverse benefit determination."
-        )
-        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
+    def test_internal_appeals_done_is_final_not_second_level(self):
+        for text in (
+            "This is our final adverse benefit determination.",
+            "You have exhausted all internal appeals.",
+            "Your second level appeal has been reviewed and the denial stands.",
+        ):
+            with self.subTest(text=text):
+                denial = _FakeDenial(denial_text=text)
+                self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FINAL)
 
     def test_no_letter_text_names_no_level(self):
         for text in ("", "   ", None):
@@ -695,9 +701,9 @@ class JevRegulatorReasonsTest(TestCase):
         self.assertEqual(regulator_escalation_reasons(denial), [])
 
     @override_settings(**TRIAGE_ON)
-    def test_jev_saying_internal_appeals_are_done_makes_it_second_level(self):
+    def test_jev_saying_internal_appeals_are_done_makes_it_final(self):
         denial = self._triage(triage_regulator=0.9)
-        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
+        self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FINAL)
 
     @override_settings(**TRIAGE_ON)
     def test_jev_calling_it_routine_leaves_it_first_level(self):

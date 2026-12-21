@@ -52,7 +52,7 @@ def _followups(name, nothing_made_branch=True):
     """A follow-up in each of its branches: an appeal picked, letters made
     but none picked (or taken into an AI chat), nothing made. The 90-day
     one says the same for the last two, so it gets two rows. Each branch
-    once per appeal level the sender passes (first, second, none read), the
+    once per appeal level the sender passes (first, second, final, none read), the
     first-level rows with the optional Patients Union link set."""
     branches = [
         dict(selected_appeal=True, generated_proposals=True),
@@ -73,7 +73,7 @@ def _followups(name, nothing_made_branch=True):
             FOLLOWUP_LINK,
         )
         for branch in branches
-        for level in ("first", "second", None)
+        for level in ("first", "second", "final", None)
     ]
 
 

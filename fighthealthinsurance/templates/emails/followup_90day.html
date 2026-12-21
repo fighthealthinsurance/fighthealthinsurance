@@ -14,6 +14,8 @@ It's been about 90 days since you used Fight Health Insurance. We wanted to do a
   <li>If your appeal was <strong>approved</strong>, that's wonderful. Your story can inspire others to keep fighting.</li>
 {% if appeal_level == "first" %}
   <li>If your first-level appeal was <strong>denied</strong>, you may still have options. Most plans allow a second-level appeal (check the decision letter for the deadline), and we can help you write it. After that, you could be eligible for an external review or could file a complaint with your state's insurance commissioner.</li>
+{% elif appeal_level == "final" %}
+  <li>If your appeal was <strong>denied</strong>, you may still have options. An external review by an independent reviewer is usually your next step, or you could file a complaint with your state's insurance commissioner.</li>
 {% elif appeal_level == "second" %}
   <li>If your second-level appeal was <strong>denied</strong>, you may still have options. Depending on your plan, you could be eligible for an external review by an independent reviewer or could file a complaint with your state's insurance commissioner.</li>
 {% else %}

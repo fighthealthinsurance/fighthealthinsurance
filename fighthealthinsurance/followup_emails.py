@@ -387,9 +387,9 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
         context = {
             "selected_appeal": selected_appeal,
             "generated_proposals": generated_proposals,
-            # "first" or "second" (the internal appeal level, as the denial
-            # letter reads), or None when there's no letter to read it from:
-            # the emails then name no level.
+            # "first", "second" or "final" (where the appeal stands in the
+            # internal appeals, as the denial letter reads), or None when
+            # there's no letter to read it from: the emails then name none.
             "appeal_level": appeal_level(denial),
             "patients_union_url": settings.PATIENTS_UNION_URL,
             "followup_link": "https://www.fighthealthinsurance.com"

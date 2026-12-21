@@ -625,14 +625,20 @@ def regulator_escalation_reasons(denial: Any) -> List[str]:
 
 APPEAL_LEVEL_FIRST = "first"
 APPEAL_LEVEL_SECOND = "second"
+APPEAL_LEVEL_FINAL = "final"
 
 
 def appeal_level(denial: Any) -> Optional[str]:
-    """Which internal appeal level an appeal of this denial is, as the letter
-    reads: APPEAL_LEVEL_SECOND when the letter says an appeal was already
-    turned down once, or that the internal appeals are done (the insurer's
-    final word, a second- or third-level decision), else APPEAL_LEVEL_FIRST.
-    None when there is no letter text to read it from.
+    """Where an appeal of this denial stands in the insurer's internal
+    appeals, as the letter reads:
+
+    - APPEAL_LEVEL_FINAL when the letter says the internal appeals are done
+      (the insurer's final word, a second- or third-level decision): the
+      next step is an external review now, not after another denial.
+    - APPEAL_LEVEL_SECOND when it says an appeal was turned down once and
+      another internal level may remain.
+    - APPEAL_LEVEL_FIRST otherwise.
+    - None when there is no letter text to read it from.
 
     The same reading regulator_escalation_reasons uses, from the letter and
     form by the rules here or from Jev's stored triage when that is usable
@@ -643,10 +649,8 @@ def appeal_level(denial: Any) -> Optional[str]:
         return None
     from fighthealthinsurance.ml.denial_triage import regulator_signals
 
-    if (
-        _appeal_already_decided(denial_text)
-        or _internal_appeals_done(denial_text)
-        or regulator_signals(denial).appeals_done
-    ):
+    if _internal_appeals_done(denial_text) or regulator_signals(denial).appeals_done:
+        return APPEAL_LEVEL_FINAL
+    if _appeal_already_decided(denial_text):
         return APPEAL_LEVEL_SECOND
     return APPEAL_LEVEL_FIRST
