@@ -3265,6 +3265,17 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
     good_appeal_example = models.BooleanField(default=False)
     candidate_procedure = models.CharField(max_length=300, null=True, blank=True)
     candidate_diagnosis = models.CharField(max_length=300, null=True, blank=True)
+    # procedure and diagnosis as comparison keys, for grouping denials that
+    # spell the same thing differently. Written only by the normalization
+    # backfill (denied_item_normalization.py), so they are as of its last run:
+    # null on a newer row, and behind on one edited since. Never shown to the
+    # person or used in a letter; those read what they typed.
+    normalized_procedure = models.CharField(
+        max_length=300, null=True, blank=True, editable=False
+    )
+    normalized_diagnosis = models.CharField(
+        max_length=300, null=True, blank=True, editable=False
+    )
     # The review-page fields the person emptied for the letter on the row,
     # each between spaces (find_next_steps), so extraction leaves them empty.
     review_cleared = models.CharField(
@@ -4471,6 +4482,10 @@ class OngoingChat(models.Model):
         null=True,
         blank=True,
         help_text="The item that was denied, extracted from chat context",
+    )
+    # denied_item as a comparison key, as Denial.normalized_procedure is.
+    normalized_denied_item = models.CharField(
+        max_length=2000, null=True, blank=True, editable=False
     )
     denied_reason = models.CharField(
         max_length=2000,

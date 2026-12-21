@@ -44,8 +44,9 @@ BOILERPLATE_SERVICE_PHRASES: tuple[str, ...] = (
 
 
 # Pre-compiled pattern that matches any boilerplate phrase (case-insensitive).
+# Only at the start of a word: "cauterisation" contains "erisa".
 _BOILERPLATE_RE = re.compile(
-    "|".join(re.escape(p) for p in BOILERPLATE_SERVICE_PHRASES),
+    r"\b(?:" + "|".join(re.escape(p) for p in BOILERPLATE_SERVICE_PHRASES) + ")",
     re.IGNORECASE,
 )
 

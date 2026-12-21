@@ -190,11 +190,14 @@ class BaseActorRef:
             return None, False
         return handle, True
 
-    def _replace(self, handle: Any) -> None:
-        """Kill a loop actor that answered its health check with False.
+    def _replace(
+        self, handle: Any, why: str = "answered its health check with False"
+    ) -> None:
+        """Kill an actor so the next ``get`` creates a new one: by default a
+        loop actor that answered its health check with False.
 
-        Its loop has stopped, or it runs and fails every tick, which the
-        chooser refill actor reports as unhealthy. ``run`` only helps in the
+        Such an actor's loop has stopped, or it runs and fails every tick,
+        which the chooser refill actor reports as unhealthy. ``run`` only helps in the
         first case: a running loop answers RUN_ALREADY_STARTED and keeps
         failing, so a reconcile could never repair it. A new actor gets a new
         process and a new loop either way. This waits briefly for the name to
@@ -202,10 +205,7 @@ class BaseActorRef:
         When the kill fails, the creation path finds the old actor and runs
         it, as before.
         """
-        logger.warning(
-            f"Actor {self.actor_name} answered its health check with False; "
-            "replacing it"
-        )
+        logger.warning(f"Actor {self.actor_name} {why}; replacing it")
         try:
             ray.kill(handle, no_restart=True)
         except Exception as e:
