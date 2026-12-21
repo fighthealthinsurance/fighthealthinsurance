@@ -1103,21 +1103,31 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         serializer = self.deserialize(data=request.data)
         serializer.is_valid(raise_exception=True)
         current_user: User = request.user  # type: ignore
-        appeal = get_object_or_404(
+        allowed = get_object_or_404(
             Appeal.filter_to_allowed_appeals(current_user),
             id=serializer.validated_data["appeal_id"],
         )
         outcome = serializer.validated_data["outcome"]
-        appeal.outcome = outcome
-        appeal.success = AppealOutcome.success_for(outcome)
-        appeal.response_date = (
-            serializer.validated_data.get("response_date")
-            or appeal.response_date
-            or timezone.localdate()
-        )
-        appeal.save(update_fields=["outcome", "success", "response_date", "mod_date"])
-        if appeal.for_denial is not None:
-            appeal.for_denial.record_outcome(outcome)
+        # The appeal and its denial are written together under the appeal's
+        # lock, so two corrections landing at once cannot leave the appeal
+        # with one's outcome and the denial with the other's. Locked by pk:
+        # the access query ORs several filters, which FOR UPDATE refuses.
+        # Lock order is appeal, then denial (Denial.record_outcome); the
+        # follow-up path locks only the denial, so the two cannot deadlock.
+        with transaction.atomic():
+            appeal = Appeal.objects.select_for_update().get(pk=allowed.pk)
+            appeal.outcome = outcome
+            appeal.success = AppealOutcome.success_for(outcome)
+            appeal.response_date = (
+                serializer.validated_data.get("response_date")
+                or appeal.response_date
+                or timezone.localdate()
+            )
+            appeal.save(
+                update_fields=["outcome", "success", "response_date", "mod_date"]
+            )
+            if appeal.for_denial is not None:
+                appeal.for_denial.record_outcome(outcome)
         return Response(
             serializers.SuccessSerializer(
                 {

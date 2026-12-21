@@ -201,11 +201,11 @@ class TestFollowUpRepliesKeepTheMostDefiniteOutcome(TestCase):
 
 
 class TestBackfillMigration(TestCase):
-    """0287's backfill, run against rows written the old way."""
+    """0288's backfill, run against rows written the old way."""
 
     def setUp(self):
         self.migration = importlib.import_module(
-            "fighthealthinsurance.migrations.0287_appeal_outcome"
+            "fighthealthinsurance.migrations.0288_backfill_appeal_outcome"
         )
 
     def _old_style_reply(self, denial: Denial, answer: str, day: datetime.date):
@@ -252,6 +252,15 @@ class TestBackfillMigration(TestCase):
         self._old_style_reply(denial, "", datetime.date(2026, 1, 1))
         self.migration.backfill(django_apps, None)
         self.assertIsNone(FollowUp.objects.get(denial_id=denial).appeal_outcome)
+
+    def test_keeps_an_outcome_the_new_code_already_stored(self):
+        denial = _make_denial()
+        Denial.objects.filter(pk=denial.pk).update(
+            appeal_result="Do not know yet", appeal_outcome=AppealOutcome.WON
+        )
+        self.migration.backfill(django_apps, None)
+        denial.refresh_from_db()
+        self.assertEqual(denial.appeal_outcome, AppealOutcome.WON)
 
     def test_maps_a_denial_result_with_no_followup_left(self):
         denial = _make_denial()
