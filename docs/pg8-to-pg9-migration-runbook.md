@@ -81,7 +81,7 @@ cutover maintenance window** (app is down). Phases 10–11 are post-cutover.
 
 Manifests:
 
-- `k8s/fhi-pg-main-9-objectstore.yaml` — `-9`'s isolated Barman ObjectStore (serverName `fhi-pg-main-9`, 30d retention).
+- `k8s/fhi-pg-main-9-objectstore.yaml` — `-9`'s isolated Barman ObjectStore (serverName `fhi-pg-main-9`, 14d retention, weekly base backups).
 - `k8s/fhi-pg-main-9-cluster.yaml` — the `-9` **fresh-primary** Cluster (initdb, no streaming).
 - `k8s/fhi-pg-main-9-alerts.yaml` — PrometheusRule: **WAL >20GB**, backup age, archiver failing.
 - `k8s/db-config.yaml` — `fhi-db-config` ConfigMap holding `PDBHOST` (the cutover switch).

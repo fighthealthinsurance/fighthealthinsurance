@@ -1,6 +1,16 @@
 # =============================================================================
-# ScheduledBackup for fhi-pg-main-9 -- the DAILY base backup the alerting
-# already assumes exists.
+# ScheduledBackup for fhi-pg-main-9 -- the WEEKLY base backup the alerting
+# assumes exists.
+#
+# WEEKLY, NOT DAILY (December 2026): WAL is archived continuously, so a base
+# backup only sets where a restore starts replaying WAL, not how much data a
+# restore can recover. Daily full base backups kept for 30 days meant about
+# 30 full copies of the database in the bucket. Weekly bases with the 14d
+# ObjectStore retention still give point-in-time recovery to any moment in
+# the last 14 days. The cost: a restore replays up to a week of WAL, so it
+# is slower.
+# The name keeps "nightly": renaming would create a second schedule, since
+# kubectl apply never deletes the old one.
 #
 # WHY THIS FILE EXISTS
 # --------------------
@@ -12,8 +22,8 @@
 #
 # FIELD SHAPES (postgresql.cnpg.io/v1 ScheduledBackup):
 #   spec.schedule  -- SIX-field cron WITH SECONDS (robfig/cron), NOT the
-#                     5-field Kubernetes CronJob format. "0 0 8 * * *" is
-#                     daily at 08:00:00 UTC (= midnight PST, low traffic for a
+#                     5-field Kubernetes CronJob format. "0 0 8 * * 0" is
+#                     Sundays at 08:00:00 UTC (= midnight PST, low traffic for a
 #                     US-focused app; deliberately NOT 00:00 UTC, where the old
 #                     backup-example ScheduledBackup fired and where pcfweb's
 #                     nightly runs -- spreads B2 load).
@@ -32,7 +42,7 @@
 # operator's catch-up re-create storm on those starved scheduling for every
 # OTHER ScheduledBackup in the cluster. Owner-refs keep that graveyard from
 # ever forming again. (Deleting Backup CRs never deletes object-store data;
-# on-disk retention is governed by the ObjectStore's retentionPolicy, 30d.)
+# on-disk retention is governed by the ObjectStore's retentionPolicy, 14d.)
 #
 # Verification after apply (see docs/pg-backup-reconciliation-runbook-2026-07.md
 # and scripts/check-pg9-backup-health.sh):
@@ -50,7 +60,7 @@ metadata:
     cnpg.io/cluster: fhi-pg-main-9
 spec:
   # Six fields: sec min hour day-of-month month day-of-week.
-  schedule: "0 0 8 * * *"
+  schedule: "0 0 8 * * 0"
   cluster:
     name: fhi-pg-main-9
   method: plugin
