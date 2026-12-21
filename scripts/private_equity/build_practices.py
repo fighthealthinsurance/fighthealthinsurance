@@ -1,0 +1,77 @@
+"""Build static/private_equity_practices.json from Brown University's Private
+Equity State Tracker data (the "Data (2015-2023)" sheet, saved as CSV).
+
+Each row of that sheet is one practice-location record: a state, a specialty,
+a ZIP code and the year of the private equity deal. We publish state counts by
+specialty only. Hospital rows are left out: they repeat the Kim and others
+list the lookup already uses. See README.md.
+
+    python -I scripts/private_equity/build_practices.py --data data.csv
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import csv
+import json
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parents[2] / "fighthealthinsurance" / "static" / "private_equity_practices.json"
+# The sheet's spelling, then ours.
+SPECIALTIES = {
+    "Physical Therapy": "Physical therapy",
+    "Opthalmology": "Eye care",
+    "Dermatology": "Skin care",
+    "Primary Care": "Primary care",
+    "Gastroenterology": "Digestive care",
+    "Cardiology": "Heart care",
+    "Orthopedics": "Bone and joint care",
+    "Obstetrics and Gynecology": "Pregnancy and women's health",
+    "Oncology": "Cancer care",
+}
+COLUMNS = ("State", "Segment of Practice", "Specialty", "Zip", "Financing Year")
+
+
+def build(path: Path) -> dict:
+    with path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    missing = [c for c in COLUMNS if c not in rows[0]]
+    if missing:
+        raise SystemExit(f"{path}: missing columns {missing}")
+    rows = [r for r in rows if r["Segment of Practice"] == "Physician Practice"]
+    unknown = sorted({r["Specialty"] for r in rows} - set(SPECIALTIES))
+    if unknown:
+        raise SystemExit(f"{path}: specialties we have no name for: {unknown}")
+    years = [int(float(r["Financing Year"])) for r in rows]
+    by_state: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for r in rows:
+        by_state[r["State"]][SPECIALTIES[r["Specialty"]]] += 1
+    total = collections.Counter()
+    for counts in by_state.values():
+        total.update(counts)
+    order = [name for name, _ in total.most_common()]
+    return {
+        "first_year": min(years),
+        "last_year": max(years),
+        "records": len(rows),
+        "specialties": [{"name": name, "records": total[name]} for name in order],
+        "states": [
+            {"name": state, "records": sum(counts.values()), "by_specialty": [counts[name] for name in order]}
+            for state, counts in sorted(by_state.items())
+        ],
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", type=Path, required=True)
+    ap.add_argument("--out", type=Path, default=OUT)
+    args = ap.parse_args(argv)
+    bundle = build(args.data)
+    args.out.write_text(json.dumps(bundle, separators=(",", ":")) + "\n")
+    print(f"{bundle['records']:,} records, {len(bundle['states'])} states, wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()

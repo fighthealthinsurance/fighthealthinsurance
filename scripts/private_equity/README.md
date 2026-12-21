@@ -73,3 +73,17 @@ python -I scripts/private_equity/build_lookup.py --raw-dir DIR \
 
 Before adding a row to `confirmed_firms.csv`, open the source yourself and look
 for a later sale. Recheck the file at each refresh: ownership changes.
+
+## Doctors' offices by state
+
+`build_practices.py` writes `static/private_equity_practices.json` from Brown
+University's Private Equity State Tracker data (doi:10.26300/xfj4-s836). The
+download sits behind a short form on the tracker's page; save its
+"Data (2015-2023)" sheet as CSV.
+
+```
+python -I scripts/private_equity/build_practices.py --data data.csv
+```
+
+It counts rows by state and kind of care, and leaves out the hospital rows.
+Their only stated condition is to cite the tracker, which the page does.

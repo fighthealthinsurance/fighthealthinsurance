@@ -535,3 +535,72 @@ class PrivateEquityLookupBuilderTest(TestCase):
         self.assertNotIn("Ada Lovelace Capital", json.dumps(got))
         self.assertNotIn("Grace Hopper Equity", json.dumps(got))
         self.assertEqual(got["counts"]["hospices"], {"label": "Hospices", "as_of": "2026-01-01", "listed": 4, "named": 1, "estimated": 2, "said_yes": 2, "on_list": 0})
+
+
+PRACTICES = json.loads((ROOT / "fighthealthinsurance" / "static" / "private_equity_practices.json").read_text())
+
+
+class PrivateEquityPracticesTest(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
+
+    def test_the_headline_gives_the_total_the_years_and_the_top_states(self):
+        answer = _text(self.soup.select_one("#practices .dw-answer"))
+        top = sorted(PRACTICES["states"], key=lambda s: -s["records"])[:3]
+        self.assertIn(f"{PRACTICES['records']:,} practice locations", answer)
+        self.assertIn(f"from {PRACTICES['first_year']} to {PRACTICES['last_year']}", answer)
+        self.assertIn(f"{top[0]['name']}, {top[1]['name']} and {top[2]['name']}", answer)
+
+    def test_the_chart_has_a_bar_for_each_kind_of_care_with_its_count(self):
+        bars = self.soup.select("#practices-chart .dw-bar")
+        self.assertEqual(
+            [(_text(b.select_one(".dw-bar-name")), _text(b.select_one(".dw-bar-value"))) for b in bars],
+            [(s["name"], f"{s['records']:,}") for s in PRACTICES["specialties"]],
+        )
+
+    def test_the_state_table_matches_the_bundle(self):
+        rows = self.soup.select("#practices-table tbody tr")
+        self.assertEqual(len(rows), len(PRACTICES["states"]))
+        for row, st in zip(rows, PRACTICES["states"]):
+            self.assertEqual(_text(row.find("th")), st["name"])
+            self.assertEqual([_text(c) for c in row.find_all("td")], [f"{st['records']:,}"] + [str(n) for n in st["by_specialty"]])
+
+    def test_the_bundle_adds_up(self):
+        self.assertEqual(sum(s["records"] for s in PRACTICES["specialties"]), PRACTICES["records"])
+        for st in PRACTICES["states"]:
+            self.assertEqual(sum(st["by_specialty"]), st["records"], st["name"])
+
+    def test_the_source_is_cited_with_its_limits_and_how_sure(self):
+        method = self.soup.find(id="method-practices")
+        self.assertIsNotNone(method.find("a", href="https://doi.org/10.26300/xfj4-s836"))
+        self.assertIn("No practice names", _text(method))
+        self.assertIn("How sure: medium", _text(self.soup.find(id="practices-sure")))
+
+
+class PrivateEquityPracticesBuilderTest(TestCase):
+    def test_counts_by_state_and_kind_of_care_and_leaves_out_hospitals(self):
+        spec = importlib.util.spec_from_file_location("pe_build_practices", ROOT / "scripts" / "private_equity" / "build_practices.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        cols = ["State", "Segment of Practice", "Specialty", "Zip", "Financing Year"]
+        rows = [
+            ["Ohio", "Physician Practice", "Dermatology", "44101.0", "2016.0"],
+            ["Ohio", "Physician Practice", "Dermatology", "44102.0", "2019.0"],
+            ["Ohio", "Physician Practice", "Oncology", "44101.0", "2021.0"],
+            ["Iowa", "Physician Practice", "Dermatology", "50301.0", "2023.0"],
+            ["Iowa", "Hospital", "Hospital", "50301.0", "2018.0"],
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.csv"
+            with path.open("w", newline="") as f:
+                csv.writer(f).writerows([cols] + rows)
+            got = build.build(path)
+            self.assertEqual((got["records"], got["first_year"], got["last_year"]), (4, 2016, 2023))
+            self.assertEqual(got["specialties"], [{"name": "Skin care", "records": 3}, {"name": "Cancer care", "records": 1}])
+            self.assertEqual(got["states"], [{"name": "Iowa", "records": 1, "by_specialty": [1, 0]}, {"name": "Ohio", "records": 3, "by_specialty": [2, 1]}])
+            with path.open("a", newline="") as f:
+                csv.writer(f).writerow(["Ohio", "Physician Practice", "Urology", "44101.0", "2020.0"])
+            with self.assertRaises(SystemExit):
+                build.build(path)

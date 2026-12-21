@@ -649,6 +649,25 @@ def private_equity_numbers() -> dict[str, typing.Any]:
 
 
 @functools.lru_cache(maxsize=1)
+def private_equity_practices() -> dict[str, typing.Any]:
+    """Private equity deals for doctors' practices by state and kind of care,
+    from static/private_equity_practices.json (Brown University's tracker)."""
+    text = read_static_text("private_equity_practices.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity_practices.json is missing")
+    bundle = json.loads(text)
+    top = bundle["specialties"][0]["records"]
+    for s in bundle["specialties"]:
+        s["width"] = round(100 * s["records"] / top, 1)
+        s["records"] = f"{s['records']:,}"
+    bundle["top_states"] = sorted(bundle["states"], key=lambda s: -s["records"])[:3]
+    for st in bundle["states"]:
+        st["records"] = f"{st['records']:,}"
+    bundle["records"] = f"{bundle['records']:,}"
+    return bundle
+
+
+@functools.lru_cache(maxsize=1)
 def private_equity_lookup_summary() -> dict[str, typing.Any]:
     """What the provider lookup holds, from static/private_equity_lookup.json:
     counts by kind of provider and the firms it names, with each one's source."""
@@ -677,6 +696,7 @@ class PrivateEquityView(StaticIshView):
         context = super().get_context_data(**kwargs)
         context["pe"] = private_equity_numbers()
         context["pe_lookup"] = private_equity_lookup_summary()
+        context["pe_practices"] = private_equity_practices()
         return context
 
 
