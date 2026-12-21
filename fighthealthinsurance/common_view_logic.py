@@ -1398,6 +1398,7 @@ class FollowUpHelper:
             raise Denial.DoesNotExist(
                 f"No denial for follow-up {uuid}/{follow_up_semi_sekret}"
             )
+        outcome = AppealOutcome.from_followup_answer(appeal_result)
         follow_up = FollowUp.objects.create(
             hashed_email=hashed_email,
             denial_id=denial,
@@ -1409,6 +1410,7 @@ class FollowUpHelper:
             quote=quote,
             user_comments=user_comments,
             appeal_result=appeal_result,
+            appeal_outcome=outcome,
         )
         # If they asked for additional follow up, schedule from today
         # so they get a fresh round of check-ins rather than re-using
@@ -1426,9 +1428,10 @@ class FollowUpHelper:
             FollowUpDocuments.objects.create(
                 follow_up_document_enc=document, denial=denial, follow_up_id=follow_up
             )
-        denial.appeal_result = appeal_result or None
-        # Scoped, so a copy read earlier cannot write a withdrawn email back.
-        denial.save(update_fields=["appeal_result", "last_interaction"])
+        # Every follow-up is kept above; the denial keeps the most definite
+        # answer, so "do not know yet" at 90 days cannot erase a win
+        # reported at 30, and an unanswered question erases nothing.
+        denial.record_outcome(outcome, appeal_result=appeal_result)
         cls._notify_support_of_feedback(follow_up, denial)
 
     @staticmethod
@@ -1441,7 +1444,9 @@ class FollowUpHelper:
         body = (
             f"New feedback received via the follow-up webform.\n\n"
             f"Denial ID: {denial.denial_id}\n"
-            f"Appeal result: {denial.appeal_result or 'N/A'}\n"
+            # This reply's answer: the denial keeps an earlier, more definite
+            # one when this reply says less (Denial.record_outcome).
+            f"Appeal result: {follow_up.appeal_result or 'N/A'}\n"
             f"Admin: {admin_url}\n"
         )
         try:

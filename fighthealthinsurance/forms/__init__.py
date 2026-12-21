@@ -974,6 +974,9 @@ class FollowUpTestForm(forms.Form):
 
 
 class FollowUpForm(forms.Form):
+    # Each answer is read as an AppealOutcome through
+    # models._FOLLOWUP_ANSWER_OUTCOMES: add a new answer there too, or it is
+    # stored as "other".
     Appeal_Result_Choices = [
         ("Do not wish to disclose", "Do not wish to disclose"),
         ("No Appeal Sent", "No Appeal Sent"),

@@ -65,6 +65,7 @@ from fighthealthinsurance.upload_limits import stored_size_limit
 from fighthealthinsurance.models import (
     Appeal,
     AppealAttachment,
+    AppealOutcome,
     ChooserCandidate,
     ChooserSkip,
     ChooserTask,
@@ -1054,6 +1055,8 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             return serializers.InviteProviderSerializer
         elif self.action == "select_articles":
             return serializers.SelectAppealArticlesSerializer
+        elif self.action == "record_outcome":
+            return serializers.RecordAppealOutcomeSerializer
         else:
             return None
 
@@ -1076,6 +1079,50 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         return Response(
             serializers.SuccessSerializer(
                 {"message": f"Selected {len(pmids)} articles for this appeal"}
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        request=serializers.RecordAppealOutcomeSerializer,
+        responses={
+            200: serializers.SuccessSerializer,
+            400: serializers.ErrorSerializer,
+            404: serializers.ErrorSerializer,
+        },
+    )
+    @action(detail=False, methods=["post"])
+    def record_outcome(self, request: Request) -> Response:
+        """Record the insurer's answer to an appeal: won, won in part, or lost.
+
+        Sets the appeal's outcome, success and response date (what the
+        statistics endpoints read), and offers the outcome to the appeal's
+        denial, which keeps the most definite one reported
+        (Denial.record_outcome). Recording again corrects the outcome.
+        """
+        serializer = self.deserialize(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        current_user: User = request.user  # type: ignore
+        appeal = get_object_or_404(
+            Appeal.filter_to_allowed_appeals(current_user),
+            id=serializer.validated_data["appeal_id"],
+        )
+        outcome = serializer.validated_data["outcome"]
+        appeal.outcome = outcome
+        appeal.success = AppealOutcome.success_for(outcome)
+        appeal.response_date = (
+            serializer.validated_data.get("response_date")
+            or appeal.response_date
+            or timezone.localdate()
+        )
+        appeal.save(update_fields=["outcome", "success", "response_date", "mod_date"])
+        if appeal.for_denial is not None:
+            appeal.for_denial.record_outcome(outcome)
+        return Response(
+            serializers.SuccessSerializer(
+                {
+                    "message": f"Recorded the appeal as {AppealOutcome(outcome).label.lower()}"
+                }
             ).data,
             status=status.HTTP_200_OK,
         )
