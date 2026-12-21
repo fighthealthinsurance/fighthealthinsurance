@@ -1019,12 +1019,23 @@ class InsuranceCompanyNameReview(models.Model):
     def __str__(self) -> str:
         return self.name
 
+    @staticmethod
+    def plain(text: typing.Optional[str]) -> str:
+        """``text`` without case, punctuation or extra spaces, and with "BCBS"
+        and "BlueCross" written out. Nothing else is dropped:
+        "Blue Cross of CO" must not become "Blue Cross of"."""
+        words = re.sub(r"[\W_]+", " ", (text or "").casefold().replace("&", " and "))
+        words = re.sub(r"\bblue(?=(?:cross|shield)\b)", "blue ", words)
+        return re.sub(r"\bbcbs\b", "blue cross blue shield", words)
+
     @classmethod
     def key_for(cls, name: typing.Optional[str]) -> str:
-        """``name`` without case, punctuation or extra spaces. Nothing else is
-        dropped: "Blue Cross of CO" must not become "Blue Cross of"."""
-        words = re.sub(r"[\W_]+", " ", (name or "").casefold().replace("&", " and "))
-        return words.strip()[: cls.KEY_LENGTH]
+        """What a name is matched on: its ``plain`` form, with "Blue Cross and
+        Blue Shield" the same as "Blue Cross Blue Shield"."""
+        key = cls.plain(name).replace(
+            "blue cross and blue shield", "blue cross blue shield"
+        )
+        return key.strip()[: cls.KEY_LENGTH]
 
     @classmethod
     def matched_company(

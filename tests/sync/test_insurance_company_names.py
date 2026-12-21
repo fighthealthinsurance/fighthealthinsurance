@@ -29,9 +29,9 @@ FIXTURE = (
 )
 
 
-def make_denial(name, **kwargs):
+def make_denial(name, denial_text="Denied.", **kwargs):
     return Denial.objects.create(
-        hashed_email="x", denial_text="Denied.", insurance_company=name, **kwargs
+        hashed_email="x", denial_text=denial_text, insurance_company=name, **kwargs
     )
 
 
@@ -153,6 +153,92 @@ class NormalizeTest(NamesTestCase):
         call_command("normalize_insurance_companies", "--apply", stdout=out)
         self.assertIn("1 name(s) on 1 row(s) need staff, 1 of them new", out.getvalue())
         self.assertNotIn("Borealis", out.getvalue())
+
+
+class SharedBrandLetterTest(NamesTestCase):
+    """Rows that say only BCBS or the like: the letter may say which one."""
+
+    def setUp(self):
+        super().setUp()
+        self.texas = InsuranceCompany.objects.create(
+            name="Blue Cross Blue Shield of Texas", alt_names="BCBSTX"
+        )
+        self.kansas = InsuranceCompany.objects.create(
+            name="Blue Cross and Blue Shield of Kansas"
+        )
+        self.anthem = InsuranceCompany.objects.create(
+            name="Anthem Blue Cross Blue Shield", alt_names="BCBS"
+        )
+
+    def assert_read(self, letter, company, waiting=None, name="BCBS"):
+        denial = make_denial(name, letter)
+        normalize(apply=True)
+        self.assertEqual(self.company_of(denial), company)
+        self.assertEqual(self.waiting(), waiting or {})
+
+    def test_full_name_in_the_letter_links(self):
+        self.assert_read(
+            "BlueCross\u00ae and BlueShield\u00ae of Texas, a Division of Health Care "
+            "Service Corporation. Blue Cross Blue Shield Association licensee.",
+            self.texas,
+        )
+
+    def test_abbreviation_in_the_letter_links(self):
+        self.assert_read("Visit bcbstx.com.", self.texas, name="Blue Cross")
+
+    def test_letters_exact_spelling_picks_between_like_named_companies(self):
+        regional = InsuranceCompany.objects.create(
+            name="Anthem Blue Cross and Blue Shield"
+        )
+        self.assert_read("Anthem Blue Cross and Blue Shield", regional)
+
+    def test_state_elsewhere_in_the_letter_is_not_a_name(self):
+        self.assert_read("Blue Cross Blue Shield. Your doctor is in Texas.", None)
+
+    def test_letter_naming_two_companies_is_left_alone(self):
+        self.assert_read(
+            "Blue Cross Blue Shield of Texas for Anthem Blue Cross Blue Shield.", None
+        )
+
+    def test_letter_naming_only_the_brand_is_left_alone(self):
+        self.assert_read("Blue Cross Blue Shield denied this.", None)
+
+    def test_kansas_city_is_not_kansas(self):
+        self.assert_read(
+            "Blue Cross and Blue Shield of Kansas City",
+            None,
+            {"Blue Cross Blue Shield of Kansas City": 1},
+        )
+
+    def test_company_not_on_the_list_waits_for_staff(self):
+        self.assert_read(
+            "Blue Cross of Idaho has denied", None, {"Blue Cross of Idaho": 1}
+        )
+
+    def test_letter_is_not_read_when_the_name_says_more(self):
+        self.assert_read(
+            "Blue Cross Blue Shield of Texas", None, {"Borealis": 1}, name="Borealis"
+        )
+
+    def test_dry_run_counts_the_row_and_links_nothing(self):
+        denial = make_denial("BCBS", "Blue Cross Blue Shield of Texas")
+        self.assertEqual(normalize().linked_from_letter, 1)
+        self.assertIsNone(self.company_of(denial))
+
+    def test_decision_links_rows_by_letter_and_undo_unlinks_them(self):
+        by_letter = make_denial("BCBS", "Blue Cross of Idaho has denied")
+        by_name = make_denial("Blue Cross of Idaho")
+        normalize(apply=True)
+        entry = InsuranceCompanyNameReview.objects.get()
+        self.assertEqual(entry.row_count, 2)
+        idaho, linked = insurance_company_names.add_company(
+            entry.pk, "staffer", name="Blue Cross of Idaho"
+        )
+        self.assertEqual(linked, 2)
+        self.assertEqual(self.company_of(by_letter), idaho)
+        self.assertEqual(insurance_company_names.undo_decision(entry.pk), 2)
+        self.assertIsNone(self.company_of(by_letter))
+        self.assertIsNone(self.company_of(by_name))
 
 
 class StaffPageTest(NamesTestCase):

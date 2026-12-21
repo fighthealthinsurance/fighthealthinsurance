@@ -8,15 +8,21 @@ where the name means exactly one company, and files the rest in
 InsuranceCompanyNameReview. Staff decide those on the page at
 /timbit/help/insurance_companies, and a decision holds for later rows too.
 
+A name that is only the Blue Cross Blue Shield brand could be any of dozens of
+companies, so for those rows the denial letter is read for the one it names
+(CompanyMatcher.read_letter).
+
 The text itself is never changed: it is what the person wrote. A key that is
 already set is never changed either. Names are typed by people and can hold
 anything, so they are shown to staff but never logged or printed.
 """
 
 import difflib
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Optional
+from functools import cached_property
+from typing import Any, Iterator, NamedTuple, Optional
 
 from django.db import transaction
 from django.db.models import Count, Max, Q, QuerySet
@@ -29,6 +35,7 @@ from fighthealthinsurance.models import (
     PolicyDocument,
 )
 from fighthealthinsurance.pa_requirements import regex_companies_for_name
+from fighthealthinsurance.state_help import get_states_sorted_by_name
 
 name_key = InsuranceCompanyNameReview.key_for
 
@@ -41,21 +48,10 @@ FIRST_STAFF_COMPANY_ID = 10_000
 NOT_NAMES = frozenset(
     {"", "unknown", "none", "n a", "na", "not sure", "not stated", "null", "test"}
 )
-#: The Blue Cross Blue Shield brand alone: dozens of separate companies use
-#: it, so it names none of them, and no decision would be right for each row.
-SHARED_BRAND = frozenset(
-    {
-        "bcbs",
-        "blue cross",
-        "blue shield",
-        "blue cross blue shield",
-        "blue cross and blue shield",
-        "bluecross",
-        "blueshield",
-        "bluecross blueshield",
-        "bluecross and blueshield",
-    }
-)
+#: The Blue Cross Blue Shield brand alone (as name_key spells it): dozens of
+#: separate companies use it, so it names none of them. The denial letter may
+#: say which one (CompanyMatcher.read_letter).
+SHARED_BRAND = frozenset({"blue cross", "blue shield", "blue cross blue shield"})
 
 
 class NameDecisionError(Exception):
@@ -69,6 +65,8 @@ class NameSource:
 
     rows: QuerySet[Any]
     text_field: str
+    #: The insurer's own letter on the row, where there is one.
+    letter_field: str = ""
 
     def unlinked(self) -> QuerySet[Any]:
         return self.rows.filter(insurance_company_obj__isnull=True)
@@ -83,19 +81,32 @@ class NameSource:
             if name
         ]
 
-    def link(self, name: str, company: InsuranceCompany) -> int:
-        """Link the unlinked rows spelled ``name``. One statement with every
+    def letters(self, rows: QuerySet[Any], name: str) -> Iterator[tuple[Any, str]]:
+        """The id and letter of each of ``rows`` spelled ``name``."""
+        if not self.letter_field:
+            return iter(())
+        return (
+            rows.order_by()
+            .filter(**{self.text_field: name})
+            .values_list("pk", self.letter_field)
+            .iterator(chunk_size=200)
+        )
+
+    def link(
+        self, name: str, company: InsuranceCompany, pks: Optional[list[Any]] = None
+    ) -> int:
+        """Link the unlinked rows spelled ``name``, or those of them in
+        ``pks``. One statement with every
         condition in it, so a correction the person makes meanwhile is kept.
         A row holding another company's plan is left alone."""
-        return (
-            self.unlinked()
-            .filter(
-                Q(insurance_plan_obj__isnull=True)
-                | Q(insurance_plan_obj__insurance_company=company),
-                **{self.text_field: name},
-            )
-            .update(insurance_company_obj=company)
-        )
+        rows = self.unlinked()
+        if pks is not None:
+            rows = rows.filter(pk__in=pks)
+        return rows.filter(
+            Q(insurance_plan_obj__isnull=True)
+            | Q(insurance_plan_obj__insurance_company=company),
+            **{self.text_field: name},
+        ).update(insurance_company_obj=company)
 
 
 def _sources() -> tuple[NameSource, ...]:
@@ -106,6 +117,7 @@ def _sources() -> tuple[NameSource, ...]:
                 Denial.not_cleared_on_review("insurance_company_obj")
             ),
             "insurance_company",
+            letter_field="denial_text",
         ),
         NameSource(
             # An insurer copied from the appeal waits for the file's own
@@ -116,6 +128,14 @@ def _sources() -> tuple[NameSource, ...]:
             "insurer_name",
         ),
     )
+
+
+class LetterReading(NamedTuple):
+    """The one Blue Cross or Blue Shield company a letter names, and its
+    catalog row when we have it."""
+
+    name: str
+    company: Optional[InsuranceCompany]
 
 
 class CompanyMatcher:
@@ -130,6 +150,9 @@ class CompanyMatcher:
     def __init__(self) -> None:
         self.companies = {
             company.pk: company for company in InsuranceCompany.objects.all()
+        }
+        self._by_exact_name = {
+            company.name.casefold(): company for company in self.companies.values()
         }
         self._by_name: dict[str, set[int]] = defaultdict(set)
         self._by_alt_name: dict[str, set[int]] = defaultdict(set)
@@ -148,6 +171,9 @@ class CompanyMatcher:
         key = name_key(name)
         if key in NOT_NAMES or key in SHARED_BRAND:
             return None
+        exact = self._by_exact_name.get(name.strip().casefold())
+        if exact is not None:
+            return exact
         if key in self._decided:
             return self.companies.get(self._decided[key])
         for index in (self._by_name, self._by_alt_name):
@@ -160,6 +186,60 @@ class CompanyMatcher:
             self.companies.get(next(iter(company_ids)))
             if len(company_ids) == 1
             else None
+        )
+
+    def read_letter(self, letter: str) -> Optional[LetterReading]:
+        """Which Blue Cross or Blue Shield company ``letter`` is from: the only
+        one it names, on our list or "Blue Cross of" some state, or None when
+        it names none or several. The brand alone says nothing, so it neither
+        counts nor stands in the way."""
+        found: dict[Any, LetterReading] = {}
+        # Matched as the letter spells it: "Anthem Blue Cross and Blue Shield"
+        # and "Anthem Blue Cross Blue Shield" are two companies on our list.
+        for mention in self._blue_names.finditer(
+            InsuranceCompanyNameReview.plain(letter)
+        ):
+            company = self.match(mention.group())
+            name = name_key(mention.group())
+            found.setdefault(
+                company.pk if company is not None else name,
+                LetterReading(name.title().replace(" Of ", " of "), company),
+            )
+        return next(iter(found.values())) if len(found) == 1 else None
+
+    @cached_property
+    def _blue_names(self) -> re.Pattern[str]:
+        """Finds the names in a letter's ``plain`` text."""
+        # A name ending in a state's two letters ("Blue Cross LA") is also
+        # ordinary words, in a Spanish notice for one.
+        listed = {
+            key
+            for key in (*self._by_name, *self._by_alt_name)
+            if re.search(r"\bblue\b|bcbs", key)
+            and key not in SHARED_BRAND
+            and len(key.split()[-1]) > 2
+        }
+        places = {name_key(state.name) for state in get_states_sorted_by_name()}
+        # Not the Kansas company, nor "Kansas" with a word after it.
+        places.add("kansas city")
+
+        def any_of(names: set[str]) -> str:
+            longest_first = sorted(names, key=lambda name: (-len(name), name))
+            return "|".join(map(re.escape, longest_first)).replace(
+                re.escape("blue cross blue shield"),
+                re.escape("blue cross ") + "(?:and )?" + re.escape("blue shield"),
+            )
+
+        of_place = (
+            r" of (?:(?:greater|central|northern|southern|eastern|western"
+            rf"|northeastern|northwestern|southeastern|southwestern) )?(?:{any_of(places)})"
+        )
+        listed_or = f"{any_of(listed)}|" if listed else ""
+        # A listed name takes a place after it too: "Anthem Blue Cross Blue
+        # Shield of Ohio" is more than the name before "of".
+        return re.compile(
+            rf"\b(?:(?:{any_of(set(SHARED_BRAND))}){of_place}"
+            rf"|(?:{listed_or}(?!))(?:{of_place})?)\b(?! city\b)"
         )
 
     def suggestions(self, name: str, limit: int = 5) -> list[InsuranceCompany]:
@@ -180,7 +260,10 @@ class NormalizeResult:
 
     linked_rows: int = 0
     linked_names: int = 0
-    #: Rows giving only the shared Blue Cross Blue Shield brand.
+    #: Of the linked rows, those that give only the shared Blue Cross Blue
+    #: Shield brand and whose letter names the company.
+    linked_from_letter: int = 0
+    #: Rows giving only the brand whose letter doesn't settle it.
     shared_brand_rows: int = 0
     waiting_rows: int = 0
     waiting_names: int = 0
@@ -201,7 +284,21 @@ def normalize(apply: bool = False) -> NormalizeResult:
             if key in NOT_NAMES:
                 continue
             if key in SHARED_BRAND:
-                result.shared_brand_rows += count
+                by_company: dict[InsuranceCompany, list[Any]] = defaultdict(list)
+                read = 0
+                for pk, reading in _readings(source, source.unlinked(), name, matcher):
+                    read += 1
+                    if reading.company is not None:
+                        by_company[reading.company].append(pk)
+                    else:
+                        waiting[name_key(reading.name)][reading.name] += 1
+                result.shared_brand_rows += count - read
+                for blue, pks in by_company.items():
+                    linked = _link_read(source, name, blue, pks) if apply else len(pks)
+                    result.linked_from_letter += linked
+                    result.linked_rows += linked
+                    if linked:
+                        result.companies[blue.name] += linked
                 continue
             company = matcher.match(name)
             if company is None:
@@ -227,6 +324,26 @@ def normalize(apply: bool = False) -> NormalizeResult:
     if apply:
         _file_waiting(waiting, known)
     return result
+
+
+def _readings(
+    source: NameSource, rows: QuerySet[Any], name: str, matcher: CompanyMatcher
+) -> Iterator[tuple[Any, LetterReading]]:
+    """The rows spelled ``name``, only the shared brand, whose letter says
+    which company it is."""
+    for pk, letter in source.letters(rows, name):
+        reading = matcher.read_letter(letter or "")
+        if reading is not None:
+            yield pk, reading
+
+
+def _link_read(
+    source: NameSource, name: str, company: InsuranceCompany, pks: list[Any]
+) -> int:
+    return sum(
+        source.link(name, company, pks[start : start + 500])
+        for start in range(0, len(pks), 500)
+    )
 
 
 def _file_waiting(waiting: dict[str, Counter[str]], known: set[str]) -> None:
@@ -261,6 +378,23 @@ def _spellings(rows: QuerySet[Any], source: NameSource, key: str) -> Iterator[st
     return (name for name, _ in source.names(rows) if name_key(name) == key)
 
 
+def _read_as(rows: QuerySet[Any], source: NameSource, key: str) -> dict[str, list[Any]]:
+    """The ids of ``rows`` that give only the shared brand and whose letter
+    names ``key``, by the row's spelling."""
+    if not re.search(r"\bblue\b|bcbs", key):
+        return {}
+    matcher = CompanyMatcher()
+    return {
+        name: [
+            pk
+            for pk, reading in _readings(source, rows, name, matcher)
+            if name_key(reading.name) == key
+        ]
+        for name, _ in source.names(rows)
+        if name_key(name) in SHARED_BRAND
+    }
+
+
 def _decide(entry_id: int, actor: str, **decision: Any) -> InsuranceCompanyNameReview:
     """Record a decision on a name that still waits. Call in a transaction."""
     entry = waiting_names().select_for_update().filter(pk=entry_id).first()
@@ -282,11 +416,13 @@ def match_to_company(entry_id: int, company: InsuranceCompany, actor: str) -> in
     """The name means ``company``: link its rows now, and later ones as they
     come. Returns how many rows were linked."""
     entry = _decide(entry_id, actor, company=company)
-    return sum(
-        source.link(name, company)
-        for source in _sources()
-        for name in _spellings(source.unlinked(), source, entry.name_key)
-    )
+    linked = 0
+    for source in _sources():
+        for name in _spellings(source.unlinked(), source, entry.name_key):
+            linked += source.link(name, company)
+        for name, pks in _read_as(source.unlinked(), source, entry.name_key).items():
+            linked += _link_read(source, name, company, pks)
+    return linked
 
 
 @transaction.atomic
@@ -342,6 +478,8 @@ def undo_decision(entry_id: int) -> int:
                 unlinked += linked.filter(**{source.text_field: name}).update(
                     insurance_company_obj=None
                 )
+            for pks in _read_as(linked, source, entry.name_key).values():
+                unlinked += linked.filter(pk__in=pks).update(insurance_company_obj=None)
         entry.row_count = unlinked
     entry.company = None
     entry.ignored = False

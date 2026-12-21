@@ -13,10 +13,12 @@ UTC. It prints counts and our own company names, never what a person typed.
 
 A name is linked when it means exactly one company, tried in this order:
 
-1. what staff decided for that name
-2. a company's name, ignoring case and punctuation
-3. a company's alt name, the same way
-4. a company's `regex`, when only one company's pattern fits
+1. a company's exact name, ignoring case
+2. what staff decided for that name
+3. a company's name, ignoring punctuation and how "Blue Cross Blue Shield" is
+   written
+4. a company's alt name, the same way
+5. a company's `regex`, when only one company's pattern fits
 
 Left alone:
 
@@ -25,8 +27,18 @@ Left alone:
 - plan documents whose insurer staff set, or that was copied from an appeal and
   not yet checked against the file
 - rows whose plan belongs to a different company
-- "BCBS", "Blue Cross" and the like on their own: many separate companies share
-  the brand. The job counts them but does not queue them.
+
+### "BCBS" or "Blue Cross" on its own
+
+Many separate companies share the brand, so the name alone says nothing. For
+those rows the job reads the denial letter:
+
+- the letter names one Blue Cross or Blue Shield company on our list: linked
+- it names one we don't have, such as "Blue Cross of Idaho": that name waits
+  for staff, and the decision links these rows too
+- it names none, or several: left alone, and counted in the job's output
+
+Plan documents have no denial letter, so theirs are left alone.
 
 ## Names we can't match
 
