@@ -199,7 +199,7 @@ class UCRRefreshController:
             int,
             await database_sync_to_async(
                 lambda: Denial.objects.filter(
-                    appeal_result__isnull=True,
+                    Denial.appeal_unfinalized_q(),
                     latest_ucr_lookup__rates_snapshot__contains=[{"source": source}],
                 ).update(ucr_refreshed_at=None)
             )(),
@@ -221,7 +221,7 @@ class UCRRefreshController:
         cutoff = timezone.now() - datetime.timedelta(days=ttl)
         stale = await database_sync_to_async(
             lambda: list(
-                Denial.objects.filter(appeal_result__isnull=True)
+                Denial.objects.filter(Denial.appeal_unfinalized_q())
                 .filter(
                     Q(ucr_refreshed_at__isnull=True) | Q(ucr_refreshed_at__lt=cutoff)
                 )

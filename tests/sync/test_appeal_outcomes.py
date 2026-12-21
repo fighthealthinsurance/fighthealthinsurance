@@ -22,6 +22,7 @@ from fighthealthinsurance.models import (
     Denial,
     ExtraUserProperties,
     FollowUp,
+    PatientUser,
     ProfessionalUser,
     UserDomain,
 )
@@ -479,6 +480,73 @@ class TestRecordAppealOutcome(APITestCase):
         self._post(outcome="partial")
         response = self.client.get(reverse("appeals-detail", args=[self.appeal.id]))
         self.assertEqual(response.json()["outcome"], AppealOutcome.PARTIAL)
+
+    def test_anonymous_request_is_refused(self):
+        self.client.logout()
+        response = self._post(outcome="won")
+        self.assertIn(
+            response.status_code,
+            (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+        )
+
+    def _login_as_the_appeals_patient(self) -> None:
+        user = User.objects.create_user(
+            username="outcomepatient", password="testpass", email="p@example.com"
+        )
+        ExtraUserProperties.objects.create(user=user, email_verified=True)
+        patient = PatientUser.objects.create(user=user, active=True)
+        Appeal.objects.filter(pk=self.appeal.pk).update(patient_user=patient)
+        self.client.logout()
+        self.client.login(username="outcomepatient", password="testpass")
+
+    def test_patient_cannot_record_an_outcome(self):
+        self._login_as_the_appeals_patient()
+        response = self._post(outcome="won")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_patients_refused_request_leaves_the_appeal_alone(self):
+        self._login_as_the_appeals_patient()
+        self._post(outcome="won")
+        self.appeal.refresh_from_db()
+        self.assertIsNone(self.appeal.outcome)
+
+    def _login_as_a_professional_who_is_the_patient(self) -> ProfessionalUser:
+        professional = self._make_professional("clinicianpatient")
+        patient = PatientUser.objects.create(user=professional.user, active=True)
+        Appeal.objects.filter(pk=self.appeal.pk).update(
+            patient_user=patient, patient_visible=True
+        )
+        self._login("clinicianpatient")
+        return professional
+
+    def test_professional_cannot_record_on_an_appeal_they_are_the_patient_of(self):
+        professional = self._login_as_a_professional_who_is_the_patient()
+        self.assertIn(self.appeal, Appeal.filter_to_allowed_appeals(professional.user))
+        response = self._post(outcome="won")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def _invite(self, **payload):
+        return self.client.post(
+            reverse("appeals-invite-provider"),
+            json.dumps({"appeal_id": self.appeal.id, **payload}),
+            content_type="application/json",
+        )
+
+    def test_the_patient_cannot_add_themselves_as_a_professional_by_id(self):
+        professional = self._login_as_a_professional_who_is_the_patient()
+        response = self._invite(professional_id=professional.id)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_the_patient_cannot_add_themselves_as_a_professional_by_email(self):
+        professional = self._login_as_a_professional_who_is_the_patient()
+        self._invite(email=professional.user.email)
+        self.assertEqual(self._post(outcome="won").status_code, 404)
+
+    def test_the_patient_can_still_invite_another_professional(self):
+        self._login_as_a_professional_who_is_the_patient()
+        other = self._make_professional("invitedpro")
+        response = self._invite(professional_id=other.id)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_another_professionals_appeal_is_not_found(self):
         self._make_professional("otherpro")

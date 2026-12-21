@@ -18,6 +18,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from fighthealthinsurance.models import (
+    AppealOutcome,
     Denial,
     UCRGeographicArea,
     UCRLookup,
@@ -244,6 +245,33 @@ class MaybeEnrichEndToEndTests(TestCase):
         result = UCREnrichmentHelper.maybe_enrich(self.denial)
         self.assertIsNone(result)
         self.assertEqual(UCRLookup.objects.filter(denial=self.denial).count(), 0)
+
+    def test_denial_with_a_decided_outcome_is_skipped(self):
+        # A professional's recorded outcome sets no appeal_result.
+        self.denial.appeal_outcome = AppealOutcome.WON
+        self.denial.save(update_fields=["appeal_outcome"])
+        self.assertIsNone(UCREnrichmentHelper.maybe_enrich(self.denial))
+
+    def test_an_outcome_recorded_during_a_refresh_keeps_the_pricing(self):
+        # self.denial is the refresh's copy, read before the outcome.
+        Denial.objects.filter(pk=self.denial.pk).update(
+            appeal_outcome=AppealOutcome.WON
+        )
+        self.assertIsNone(UCREnrichmentHelper.maybe_enrich(self.denial, force=True))
+        self.denial.refresh_from_db()
+        self.assertIsNone(self.denial.latest_ucr_lookup)
+
+    def test_a_blank_answer_is_unfinalized_in_the_filter_too(self):
+        Denial.objects.filter(pk=self.denial.pk).update(appeal_result="")
+        self.denial.refresh_from_db()
+        self.assertFalse(self.denial.appeal_finalized())
+        self.assertIn(
+            self.denial, Denial.objects.filter(Denial.appeal_unfinalized_q())
+        )
+
+    def test_denial_still_waiting_on_the_insurer_is_not_finalized(self):
+        self.denial.appeal_outcome = AppealOutcome.PENDING
+        self.assertFalse(self.denial.appeal_finalized())
 
 
 class PruneLookupsTests(TestCase):
