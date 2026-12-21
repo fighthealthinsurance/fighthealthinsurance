@@ -23,6 +23,7 @@ from .views import (
     pubmed_article_export,
     incomplete_signups_csv,
     procedures_denied_chart,
+    procedures_denied_normalized_chart,
     signup_abandonment_chart,
 )
 
@@ -84,6 +85,11 @@ urlpatterns = [
         "procedures_denied_chart",
         procedures_denied_chart,
         name="procedures_denied_chart",
+    ),
+    path(
+        "procedures_denied_normalized_chart",
+        procedures_denied_normalized_chart,
+        name="procedures_denied_normalized_chart",
     ),
     path(
         "pro_signups_cumulative",

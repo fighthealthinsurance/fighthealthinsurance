@@ -44,8 +44,9 @@ BOILERPLATE_SERVICE_PHRASES: tuple[str, ...] = (
 
 
 # Pre-compiled pattern that matches any boilerplate phrase (case-insensitive).
+# Only at the start of a word: "cauterisation" contains "erisa".
 _BOILERPLATE_RE = re.compile(
-    "|".join(re.escape(p) for p in BOILERPLATE_SERVICE_PHRASES),
+    r"\b(?:" + "|".join(re.escape(p) for p in BOILERPLATE_SERVICE_PHRASES) + ")",
     re.IGNORECASE,
 )
 
@@ -55,16 +56,16 @@ _LEADING_SEP_RE = re.compile(r"^[\s\-;:,]+")
 _TRAILING_SEP_RE = re.compile(r"[\s\-;:,]+$")
 
 
-def strip_boilerplate_service(val: str) -> Optional[str]:
+def strip_boilerplate_service(val: str, min_length: int = 3) -> Optional[str]:
     """Remove boilerplate denial phrases from *val* and return the useful remainder.
 
-    Returns ``None`` if nothing meaningful (len < 3) is left after stripping.
+    Returns ``None`` if nothing meaningful (len < ``min_length``) is left after stripping.
     """
     cleaned = _BOILERPLATE_RE.sub("", val)
     # Remove leading/trailing separators left behind (e.g. " - " after phrase removal).
     cleaned = _LEADING_SEP_RE.sub("", cleaned)
     cleaned = _TRAILING_SEP_RE.sub("", cleaned).strip()
-    if len(cleaned) < 3:
+    if len(cleaned) < min_length:
         return None
     return cleaned
 

@@ -35,6 +35,10 @@ elif [ -n "$POLLING_ACTORS" ]; then
   python manage.py launch_chooser_backfill || echo "Chooser backfill launch failed (non-blocking)"
   # Some for polling actors
   python manage.py launch_polling_actors || (echo "Error starting ray actor?" && sleep 480)
+  # Bring the normalized procedure / diagnosis / denied item columns up to date
+  # (docs/ray-actors.md). Non-blocking, and after the polling actors so the
+  # cluster is known to answer.
+  python manage.py normalize_denied_items || echo "Denied item normalization launch failed (non-blocking)"
   # Deployment-time model-backend health check (supersedes probe_models).
   # Runs once per deployment: the command claims a database leader slot keyed
   # on the deployment id, so even if this job retries (or another pod races
