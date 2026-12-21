@@ -346,6 +346,17 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         fax_views.FaxSentView.as_view(),
         name="fax-sent",
     ),
+    # Fax a PDF the person already has, with no appeal flow before it.
+    path(
+        "v0/fax",
+        fax_views.DirectFaxView.as_view(),
+        name="direct-fax",
+    ),
+    path(
+        "v0/fax/sent",
+        fax_views.DirectFaxSentView.as_view(),
+        name="direct-fax-sent",
+    ),
     path(
         "v0/stagefax",
         fax_views.StageFaxView.as_view(),

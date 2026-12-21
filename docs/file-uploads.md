@@ -61,7 +61,9 @@ rebuilt from the letter when it is next sent (`FaxesToSend.get_fax_document`),
 and the appeal download rebuilds from that fax (`AppealFileView`). A
 professional's appeal PDF is kept (`models.appeal_document_path`): it was
 built with the practice's cover and choices, which the rows do not record.
-Uploads are never stored under the prefix.
+Uploads are never stored under the prefix, including the PDF someone
+uploads to the direct fax page (`FaxesToSend.direct`), which is kept under
+`faxes/direct/`: it is the only copy, and its resend link works for 30 days.
 
 When an appeal is assembled again, the PDF it replaces is deleted once the
 save commits, unless a fax still uses it

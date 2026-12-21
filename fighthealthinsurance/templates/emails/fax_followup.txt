@@ -1,15 +1,15 @@
 {% autoescape off %}Hi,
 
-Thank you for using Fight Health Insurance to generate your appeal and for choosing our fax service.
+{% if direct %}Thank you for using the Fight Health Insurance fax service.{% else %}Thank you for using Fight Health Insurance to generate your appeal and for choosing our fax service.{% endif %}
 
-{% if success %}Our records show the fax was sent successfully. You should still call your insurance company to confirm they received it and ask for a reference number. Insurers sometimes say they never got an appeal.
+{% if success %}Our records show the fax was sent successfully. {% if direct %}It's still worth calling whoever you sent it to, to confirm they received it.{% else %}You should still call your insurance company to confirm they received it and ask for a reference number. Insurers sometimes say they never got an appeal.{% endif %}
 
 If they say it didn't arrive, or it needs to go to a different number, email us at support42@fighthealthinsurance.com and we'll help.{% elif missing_destination %}It looks like we don't have a fax number on file for your appeal. That's an error on our side. You can enter the fax number now and we'll send your appeal right away.
 
 Enter the fax number:
 {{ fax_redo_link }}{% else %}There may have been a problem sending the fax. This is fairly common, and you can re-send the fax for free.
 {% include "emails/partials/fax_failure_reason.txt" %}
-{% if failure_reason == "our_side" and not known_non_fax %}It's still worth double checking{% else %}Please double check{% endif %} that {% if fax_number %}{{ fax_number }}{% else %}the number{% endif %} is the fax number for appeals, not the phone number. Your denial letter or your insurance company's website usually lists both.
+{% if failure_reason == "our_side" and not known_non_fax %}It's still worth double checking{% else %}Please double check{% endif %} that {% if fax_number %}{{ fax_number }}{% else %}the number{% endif %} {% if direct %}is a fax number, not a phone number.{% else %}is the fax number for appeals, not the phone number. Your denial letter or your insurance company's website usually lists both.{% endif %}
 
 To re-send the fax, or send it to another number:
 {{ fax_redo_link }}{% endif %}

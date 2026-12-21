@@ -38,6 +38,21 @@ from fighthealthinsurance.temporal_client import (
 # Auto-initializing a local Ray cluster to send one fax is bad. Not sending it
 # is worse.
 
+# The direct fax page (fax_views.DirectFaxView) faxes a PDF anyone uploads to
+# any number, so it is held to limits the appeal fax needs no limit for: an
+# open "fax this anywhere" form is a way to spam fax lines, and every page
+# costs us. Each limit counts direct faxes staged in DIRECT_FAX_WINDOW.
+DIRECT_FAX_WINDOW = timedelta(days=1)
+# From one email address, and to one fax number (by its digits).
+DIRECT_FAX_PER_EMAIL = 3
+DIRECT_FAX_PER_NUMBER = 3
+# From everyone together, unless settings.DIRECT_FAX_DAILY_LIMIT says
+# otherwise: past it the page asks people to come back tomorrow.
+DIRECT_FAX_DAILY_LIMIT = 100
+# The longest PDF the page takes. A fax goes out in parts of
+# FlexibleFaxMagic.max_pages pages, each with its own cover page.
+DIRECT_FAX_MAX_PAGES = 30
+
 # How long after a fax is staged the links that carry its (uuid,
 # hashed_email) pair still act on it. The follow-up link reaches the person
 # only in the email finalize_fax sends after each attempt, normally within an
@@ -130,6 +145,10 @@ def _blocking_dispatch_or_ray_fax(hashed_email: str, fax_uuid: str) -> None:
             raise
 
 
+class DirectFaxRefused(Exception):
+    """A daily limit turned a direct fax down; the message is for the page."""
+
+
 @dataclass
 class FaxHelperResults:
     """Results from staging a fax for sending."""
@@ -217,6 +236,99 @@ class SendFaxHelper:
                 f"Could not link its appeal to fax uuid={fts.uuid}"
             )
         return FaxHelperResults(uuid=str(fts.uuid), hashed_email=hashed_email)
+
+    @classmethod
+    def direct_fax_refusal(
+        cls, email: str, fax_number: str, exclude_pk: Optional[int] = None
+    ) -> Optional[str]:
+        """Why the direct fax page can't take another fax from ``email`` to
+        ``fax_number`` right now, in words for the page, or None when it can.
+        See DIRECT_FAX_PER_EMAIL, DIRECT_FAX_PER_NUMBER and
+        DIRECT_FAX_DAILY_LIMIT. ``exclude_pk`` is the asking request's own
+        reservation (stage_direct_fax), which is not counted against it."""
+        recent = FaxesToSend.objects.filter(
+            direct=True, date__gte=timezone.now() - DIRECT_FAX_WINDOW
+        )
+        if exclude_pk is not None:
+            recent = recent.exclude(pk=exclude_pk)
+        daily_limit = getattr(
+            settings, "DIRECT_FAX_DAILY_LIMIT", DIRECT_FAX_DAILY_LIMIT
+        )
+        if recent.count() >= daily_limit:
+            return (
+                "We've sent as many faxes from this page today as we can. "
+                "Please try again tomorrow."
+            )
+        hashed_email = Denial.get_hashed_email(email)
+        if recent.filter(hashed_email=hashed_email).count() >= DIRECT_FAX_PER_EMAIL:
+            return (
+                f"You've sent {DIRECT_FAX_PER_EMAIL} faxes from this page "
+                "today, the most we can send for one person in a day. Please "
+                "try again tomorrow."
+            )
+        key = cls.resend_number_key(fax_number)
+        to_number = sum(
+            1
+            for destination in recent.values_list("destination", flat=True)
+            if cls.resend_number_key(destination) == key
+        )
+        if to_number >= DIRECT_FAX_PER_NUMBER:
+            return (
+                f"We've already sent {DIRECT_FAX_PER_NUMBER} faxes to that "
+                "number from this page today. Please try again tomorrow."
+            )
+        return None
+
+    @classmethod
+    def stage_direct_fax(
+        cls, document: bytes, email: str, fax_number: str, name: str
+    ) -> FaxHelperResults:
+        """Stage an uploaded PDF as a direct fax (FaxesToSend.direct) and
+        start sending it, or raise DirectFaxRefused when a daily limit is
+        reached (direct_fax_refusal).
+
+        The limits are checked after the fax's row is created, so the row is
+        the request's reservation. Run outside a transaction, as views are
+        (ATOMIC_REQUESTS is off), each row is committed before its own count
+        runs, so of several requests at once the one past a limit always
+        counts enough rows to be refused; checking before creating let them
+        all through together (review). The worst case is the other way:
+        requests racing for the last place may all be refused.
+
+        The fax is marked asked-to-send (paid) only once a sender has it, as
+        stage_appeal_as_fax links its appeal only then: stranded_faxes takes
+        only those, so a fax whose staging raised to the person is never
+        sent behind their back. On a failed dispatch the row and its
+        document are deleted, and the error raised.
+        """
+        from django.core.files.base import ContentFile
+
+        fts = FaxesToSend.objects.create(
+            paid=False,
+            direct=True,
+            hashed_email=Denial.get_hashed_email(email),
+            email=email,
+            name=name,
+            # Required on the model; a direct fax has no letter, only the PDF.
+            appeal_text="",
+            destination=fax_number,
+        )
+        refusal = cls.direct_fax_refusal(email, fax_number, exclude_pk=fts.pk)
+        if refusal is not None:
+            fts.delete()
+            raise DirectFaxRefused(refusal)
+        try:
+            # The field encrypts what it stores.
+            fts.combined_document_enc.save(
+                f"direct_fax_{fts.uuid}.pdf", ContentFile(document), save=False
+            )
+            fts.save(update_fields=["combined_document_enc"])
+            _dispatch_or_ray_fax(fts.hashed_email, str(fts.uuid))
+        except Exception:
+            fts.delete()
+            raise
+        FaxesToSend.objects.filter(pk=fts.pk).update(paid=True)
+        return FaxHelperResults(uuid=str(fts.uuid), hashed_email=fts.hashed_email)
 
     @classmethod
     def blocking_dosend_target(cls, email: str) -> int:
@@ -435,12 +547,20 @@ class SendFaxHelper:
         the person an error), staged inside REDISPATCH_WINDOW, and at most
         REDISPATCH_BATCH of them. A fax staged again for the same denial is
         left to the newer one, which is how a retry after an error looks,
-        whichever code staged it.
+        whichever code staged it. A direct fax (FaxesToSend.direct) has no
+        appeal or denial and is taken once staging marked it paid.
         """
         now = timezone.now()
         stranded = (
             FaxesToSend.objects.filter(Q(paid=True) | Q(should_send=True))
-            .filter(Exists(Appeal.objects.filter(fax=OuterRef("pk"))))
+            # A direct fax has no appeal; it is marked paid only once a
+            # sender has it (stage_direct_fax).
+            .filter(
+                Q(Exists(Appeal.objects.filter(fax=OuterRef("pk")))) | Q(direct=True)
+            )
+            # Precheck stops on a fax with no denial without marking it, so
+            # it would come back every pass; a direct fax needs none.
+            .filter(Q(denial_id__isnull=False) | Q(direct=True))
             .filter(
                 ~Exists(
                     FaxesToSend.objects.filter(
@@ -452,9 +572,6 @@ class SendFaxHelper:
                 sent=False,
                 attempting_to_send_as_of__isnull=True,
                 vendor_send_completed=False,
-                # Precheck stops on a fax with no denial without marking it,
-                # so it would come back every pass.
-                denial_id__isnull=False,
                 date__lt=now - REQUESTED_SEND_GRACE,
                 date__gte=now - REDISPATCH_WINDOW,
             )

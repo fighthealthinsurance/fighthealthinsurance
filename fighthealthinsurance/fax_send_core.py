@@ -46,14 +46,19 @@ if TYPE_CHECKING:
     from fighthealthinsurance.models import FaxesToSend
 
 
-def fax_followup_subject(fax_success: bool, missing_destination: bool) -> str:
+def fax_followup_subject(
+    fax_success: bool, missing_destination: bool, direct: bool = False
+) -> str:
     """The patient's follow-up subject says how the fax went, as its body
-    does (emails/fax_followup.txt)."""
+    does (emails/fax_followup.txt). A direct fax (FaxesToSend.direct) is a
+    document the person uploaded, not an appeal we wrote, so its subject
+    doesn't call it one."""
+    what = "fax" if direct else "appeal fax"
     if fax_success:
-        return "Your appeal fax was sent"
+        return f"Your {what} was sent"
     if missing_destination:
-        return "We need a fax number to send your appeal"
-    return "There may have been a problem sending your appeal fax"
+        return "We need a fax number to send your " + ("fax" if direct else "appeal")
+    return f"There may have been a problem sending your {what}"
 
 
 # What support reads about a failure reason (fax_status.FAILURE_*).
@@ -207,7 +212,8 @@ def precheck_fax(fax: "FaxesToSend") -> str:
         logger.info(f"Fax uuid={fax.uuid} already sent successfully; skipping")
         return STATUS_ALREADY_SENT
     denial = fax.denial_id
-    if denial is None:
+    # A direct fax is an uploaded document with no denial behind it.
+    if denial is None and not fax.direct:
         logger.warning(f"Fax uuid={fax.uuid} has no denial id")
         send_fax_status_notification(fax, False, False, missing_denial=True)
         return STATUS_MISSING_DENIAL
@@ -462,9 +468,10 @@ def finalize_fax(
             # person / phone menu answered, or that is out of service.
             "known_non_fax": non_fax,
             "failure_reason": getattr(fax, "failure_reason", None),
+            "direct": fax.direct,
         }
         build_fallback_email(
-            fax_followup_subject(fax_success, missing_destination),
+            fax_followup_subject(fax_success, missing_destination, fax.direct),
             "fax_followup",
             context,
             email,

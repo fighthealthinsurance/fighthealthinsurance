@@ -2340,7 +2340,14 @@ EXPIRING_PREFIX = "expiring/"
 
 
 def expiring_fax_document_path(instance: typing.Any, filename: str) -> str:
-    """A fax's PDF: FaxesToSend.get_fax_document rebuilds one that is gone."""
+    """A fax's PDF: FaxesToSend.get_fax_document rebuilds one that is gone.
+
+    Except a direct fax's (FaxesToSend.direct): that PDF is the person's
+    upload, the only copy, with no letter to rebuild it from, so it is kept
+    out of EXPIRING_PREFIX like any other upload. Its follow-up link can
+    re-send it for FAX_RESEND_WINDOW, well past the prefix's week."""
+    if getattr(instance, "direct", False):
+        return f"faxes/direct/{filename}"
     return f"{EXPIRING_PREFIX}faxes/{filename}"
 
 
@@ -2418,6 +2425,11 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
     resends_by_number = models.JSONField(null=True, blank=True)
     # Professional we may use different backends.
     professional = models.BooleanField(default=False)
+    # Sent from the direct fax page (fax_views.DirectFaxView): a PDF the
+    # person uploaded, with no denial or appeal behind it. The uploaded PDF
+    # in combined_document_enc is the whole document, so there is nothing to
+    # rebuild it from, and precheck sends it with no denial.
+    direct = models.BooleanField(default=False, db_default=False)
     for_appeal = models.ForeignKey(
         "Appeal", on_delete=models.SET_NULL, null=True, blank=True
     )
