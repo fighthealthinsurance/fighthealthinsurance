@@ -149,6 +149,7 @@ class SendFaxHelper:
         professional: bool = False,
         fax_number: Optional[str] = None,
         health_history: Optional[str] = None,
+        name: Optional[str] = None,
     ) -> FaxHelperResults:
         """
         Stage an appeal to be sent as a fax.
@@ -160,6 +161,8 @@ class SendFaxHelper:
             fax_number: Optional override fax number
             health_history: The health history the person chose to send,
                 kept so a rebuilt document still includes it
+            name: The name the document's cover was built with, kept so a
+                rebuilt document carries it too
 
         Returns:
             FaxHelperResults with uuid and hashed_email
@@ -175,26 +178,41 @@ class SendFaxHelper:
         appeal_text = appeal.appeal_text
         if not appeal_text:
             raise Exception("No appeal text")
-        fts = FaxesToSend.objects.create(
-            # Asked to send, paid or not: how the staff page finds a failed dispatch.
-            paid=True,
-            pmids=appeal.pubmed_ids_json,
-            hashed_email=hashed_email,
-            appeal_text=appeal_text,
-            health_history=health_history,
-            email=email,
-            denial_id=denial,
-            combined_document_enc=appeal.document_enc,
-            destination=appeal_fax_number or fax_number,
-            professional=professional,
-        )
+        # The appeal's row is locked while its document is read and the fax
+        # row that shares it is stored: assembling the appeal again takes the
+        # same lock before it replaces the document and deletes the old one
+        # (create_or_update_appeal), so the fax never names a deleted file.
+        with transaction.atomic():
+            current = (
+                Appeal.objects.select_for_update()
+                .filter(pk=appeal.pk)
+                .only("document_enc")
+                .first()
+            )
+            document = current.document_enc if current else appeal.document_enc
+            fts = FaxesToSend.objects.create(
+                # Asked to send, paid or not: how the staff page finds a failed dispatch.
+                paid=True,
+                pmids=appeal.pubmed_ids_json,
+                hashed_email=hashed_email,
+                appeal_text=appeal_text,
+                health_history=health_history,
+                email=email,
+                name=name,
+                denial_id=denial,
+                combined_document_enc=document,
+                destination=appeal_fax_number or fax_number,
+                professional=professional,
+            )
         # We call str on fts.uuid since it's a UUID object but when persisted it's a string
         _dispatch_or_ray_fax(fts.hashed_email, str(fts.uuid))
         # Linked only once a sender has the fax: stranded_faxes takes only
         # linked faxes, so one whose staging showed an error is never sent.
         try:
             appeal.fax = fts
-            appeal.save()
+            # Only this field: a full save would write back the document
+            # this copy of the row was read with, over a newer one.
+            appeal.save(update_fields=["fax"])
         except Exception:
             logger.opt(exception=True).error(
                 f"Could not link its appeal to fax uuid={fts.uuid}"

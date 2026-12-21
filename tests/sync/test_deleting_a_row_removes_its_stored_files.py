@@ -447,3 +447,37 @@ class ExpiringDocumentPathTest(_StoredFilesTestCase):
         fax = self.fax()
         fax.combined_document_enc.save("f.pdf", ContentFile(b"%PDF-1.4"))
         self.assertTrue(fax.combined_document_enc.name.startswith("expiring/faxes/"))
+
+
+class StagedFaxDocumentTest(_StoredFilesTestCase):
+    """Staging a fax from a copy of the appeal read before its PDF was replaced."""
+
+    def setUp(self):
+        super().setUp()
+        from fighthealthinsurance.helpers.fax_helpers import SendFaxHelper
+
+        patcher = patch("fighthealthinsurance.helpers.fax_helpers._dispatch_or_ray_fax")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.appeal_row = self.appeal()
+        self.appeal_row.document_enc.save("a.pdf", ContentFile(b"%PDF-1.4 one"))
+        stale = Appeal.objects.get(pk=self.appeal_row.pk)
+        self.appeal_row.document_enc.save("a.pdf", ContentFile(b"%PDF-1.4 two"))
+        self.new_name = self.appeal_row.document_enc.name
+        staged = SendFaxHelper.stage_appeal_as_fax(
+            appeal=stale, email=EMAIL, name="Rebecca Crumpler"
+        )
+        self.fax_row = FaxesToSend.objects.get(uuid=staged.uuid)
+
+    def test_the_fax_shares_the_appeals_current_document(self):
+        self.assertEqual(self.fax_row.combined_document_enc.name, self.new_name)
+
+    def test_linking_the_fax_keeps_the_appeals_current_document(self):
+        self.appeal_row.refresh_from_db()
+        self.assertEqual(
+            (self.appeal_row.fax, self.appeal_row.document_enc.name),
+            (self.fax_row, self.new_name),
+        )
+
+    def test_the_fax_keeps_the_name_its_cover_was_built_with(self):
+        self.assertEqual(self.fax_row.name, "Rebecca Crumpler")

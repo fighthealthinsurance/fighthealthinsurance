@@ -1198,8 +1198,9 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             Appeal.filter_to_allowed_appeals(current_user), pk=appeal_id
         )
         if serializer["fax_number"] is not None:
+            # Not a column: nothing to save, and a full save here could write
+            # back a document replaced since this row was read.
             appeal.fax_number = serializer["fax_number"]
-            appeal.save()
         patient_user = None
         try:
             patient_user = PatientUser.objects.get(user=current_user)
@@ -1212,7 +1213,10 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             appeal.pending_patient = False
             appeal.pending_professional = True
             appeal.pending = True
-            appeal.save()
+            # Only these fields, so a document replaced meanwhile stays.
+            appeal.save(
+                update_fields=["pending_patient", "pending_professional", "pending"]
+            )
             return Response(
                 data=serializers.StatusResponseSerializer(
                     {
@@ -1226,7 +1230,9 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             appeal.pending_patient = False
             appeal.pending_professional = False
             appeal.pending = False
-            appeal.save()
+            appeal.save(
+                update_fields=["pending_patient", "pending_professional", "pending"]
+            )
             staged = SendFaxHelper.stage_appeal_as_fax(
                 appeal, email=current_user.email, professional=True
             )

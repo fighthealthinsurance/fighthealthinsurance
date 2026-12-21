@@ -501,10 +501,19 @@ class AppealAssemblyHelper:
                     appeal.pubmed_ids_json = pubmed_ids_parsed
             if pending is not None:
                 appeal.pending = pending
-            appeal.save()
-            if replaced_document is not None:
-                # Each assembly stores a new PDF; the one it replaces would
-                # otherwise stay in storage with no row naming it.
+            if replaced_document is None:
+                appeal.save()
+                return appeal
+            # Each assembly stores a new PDF; the one it replaces would
+            # otherwise stay in storage with no row naming it. The row is
+            # locked first, as staging a fax locks it to read the document
+            # (SendFaxHelper.stage_appeal_as_fax): a fax staged before this
+            # keeps the old PDF, and one staged after shares the new one.
+            with transaction.atomic():
+                Appeal.objects.select_for_update().filter(pk=appeal.pk).values_list(
+                    "pk", flat=True
+                ).first()
+                appeal.save()
                 delete_replaced_file_on_commit(
                     appeal, "document_enc", replaced_document
                 )

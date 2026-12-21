@@ -460,6 +460,7 @@ class StageFaxView(generic.FormView):
             appeal=appeal,
             email=form_data["email"],
             fax_number=form_data["fax_phone"],
+            name=form_data["name"],
             health_history=common_view_logic.AppealAssemblyHelper.health_history_to_send(
                 denial, form_data["include_provided_health_history"]
             ),
