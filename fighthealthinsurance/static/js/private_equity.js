@@ -16,7 +16,7 @@ function load(){
 }
 function line(li,bold,rest,href,linkText){
   const p=el('p');p.append(el('b','',bold));if(rest)p.append(' '+rest);
-  if(href){const a=el('a','',linkText);a.href=href;p.append(' ',a,'.');}
+  if(href&&href.startsWith('https://')){const a=el('a','',linkText);a.href=href;p.append(' ',a,'.');}
   li.append(p);
 }
 function show(){

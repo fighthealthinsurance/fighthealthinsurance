@@ -15,6 +15,7 @@ import argparse
 import collections
 import csv
 import json
+import re
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[2] / "fighthealthinsurance" / "static" / "private_equity_practices.json"
@@ -30,6 +31,14 @@ SPECIALTIES = {
     "Obstetrics and Gynecology": "Pregnancy and women's health",
     "Oncology": "Cancer care",
 }
+YEAR = re.compile(r"(19|20)\d\d(\.0)?")
+STATES = frozenset(
+    "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|District of Columbia|Florida|Georgia|"
+    "Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|"
+    "Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|"
+    "North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|"
+    "Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming".split("|")
+)
 COLUMNS = ("State", "Segment of Practice", "Specialty", "Zip", "Financing Year")
 
 
@@ -39,7 +48,16 @@ def build(path: Path) -> dict:
     missing = [c for c in COLUMNS if c not in rows[0]]
     if missing:
         raise SystemExit(f"{path}: missing columns {missing}")
+    segments = sorted({r["Segment of Practice"] for r in rows} - {"Physician Practice", "Hospital"})
+    if segments:
+        raise SystemExit(f"{path}: unknown segments {segments}")
     rows = [r for r in rows if r["Segment of Practice"] == "Physician Practice"]
+    bad_states = sorted({r["State"] for r in rows} - STATES)
+    if bad_states:
+        raise SystemExit(f"{path}: not a state: {bad_states}")
+    bad_years = sorted({r["Financing Year"] for r in rows if not YEAR.fullmatch(r["Financing Year"])})
+    if bad_years:
+        raise SystemExit(f"{path}: not a year: {bad_years}")
     unknown = sorted({r["Specialty"] for r in rows} - set(SPECIALTIES))
     if unknown:
         raise SystemExit(f"{path}: specialties we have no name for: {unknown}")

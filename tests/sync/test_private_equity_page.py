@@ -604,3 +604,63 @@ class PrivateEquityPracticesBuilderTest(TestCase):
                 csv.writer(f).writerow(["Ohio", "Physician Practice", "Urology", "44101.0", "2020.0"])
             with self.assertRaises(SystemExit):
                 build.build(path)
+
+
+class PrivateEquityBuildersRefuseBadInputTest(TestCase):
+    """The builders stop on input that would change counts or who is named."""
+
+    def _write(self, path: Path, rows: list[list[str]]) -> Path:
+        with path.open("w", newline="") as f:
+            csv.writer(f).writerows(rows)
+        return path
+
+    def test_the_documented_commands_start_under_isolated_python(self):
+        import subprocess
+        import sys
+
+        for script in ("build_bundle.py", "build_lookup.py", "build_practices.py"):
+            done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "private_equity" / script), "--help"], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, script + done.stderr[-300:])
+
+    def test_a_confirmed_firm_needs_an_https_source(self):
+        build = _lookup_builder()
+        cols = ["firm", "portfolio_company", "status", "source_url", "read_directly"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for url in ("javascript:alert(1)", "http://example.com/a", "", "https://example.com/a b"):
+                path = self._write(Path(tmp) / "c.csv", [cols, ["Marie Curie Partners", "Alpha Care", "CONFIRMED_CURRENT", url, "yes"]])
+                with self.assertRaises(SystemExit, msg=url):
+                    build.load_confirmed(path)
+
+    def test_a_pair_confirmed_twice_with_different_sources_is_refused(self):
+        build = _lookup_builder()
+        cols = ["firm", "portfolio_company", "status", "source_url", "read_directly"]
+        row = ["Marie Curie Partners", "Alpha Care", "CONFIRMED_CURRENT", "https://example.com/a", "yes"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(Path(tmp) / "c.csv", [cols, row, row[:3] + ["https://example.com/b", "yes"]])
+            with self.assertRaises(SystemExit):
+                build.load_confirmed(path)
+
+    def test_an_owner_reviewed_twice_with_different_firms_is_refused(self):
+        build = _lookup_builder()
+        cols = ["associate_id_owner", "verdict", "firm", "kind", "portfolio_company"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(Path(tmp) / "r.csv", [cols, ["A1", "PE_FIRM_FUND", "Marie Curie Partners", "buyout", "Alpha Care"], ["A1", "PE_FIRM_FUND", "Ada Lovelace Capital", "buyout", "Alpha Care"]])
+            with self.assertRaises(SystemExit):
+                build.load_reviewed(path)
+
+    def test_practice_rows_with_a_bad_segment_state_or_year_are_refused(self):
+        spec = importlib.util.spec_from_file_location("pe_build_practices", ROOT / "scripts" / "private_equity" / "build_practices.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        cols = ["State", "Segment of Practice", "Specialty", "Zip", "Financing Year"]
+        good = ["Ohio", "Physician Practice", "Dermatology", "44101.0", "2016.0"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad in (["Ohio", "Physician Practise", "Dermatology", "44101.0", "2016.0"], ["Ohoi", *good[1:]], ["", *good[1:]], [*good[:4], "2016.5"], [*good[:4], ""]):
+                path = self._write(Path(tmp) / "d.csv", [cols, good, bad])
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    build.build(path)
+
+    def test_the_page_script_links_only_https_sources(self):
+        js = (ROOT / "fighthealthinsurance" / "static" / "js" / "private_equity.js").read_text()
+        self.assertIn("href.startsWith('https://')", js)
+        self.assertNotIn("innerHTML", js)

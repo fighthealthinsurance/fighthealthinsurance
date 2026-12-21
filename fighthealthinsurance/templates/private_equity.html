@@ -239,7 +239,7 @@
                     {% for s in pe_practices.specialties %}<div class="dw-bar"><div class="dw-bar-name">{{ s.name }}</div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:{{ s.width }}%"></div></div><div class="dw-bar-value dw-num">{{ s.records }}</div></div>
                     {% endfor %}
                 </div>
-                <p class="dw-note">Each count is a practice location for one kind of care. Bigger states have more offices, so a higher count doesn't mean a higher share. <span id="practices-sure">(Study, Brown University, 2026. How sure: medium. Deal databases miss small sales)</span></p>
+                <p class="dw-note">Each count is a practice location for one kind of care. Bigger states have more offices, so a higher count doesn't mean a higher share. <span id="practices-sure">(Tracker, Brown University, 2026. How sure: medium. Deal databases miss small sales)</span></p>
             </div>
             <div class="fhi-accordion">
                 <details class="fhi-accordion-item" id="practices-details">
@@ -328,13 +328,13 @@
             <p>Most of these studies compare providers before and after a sale with similar providers that weren't sold. They show what happened on average, not what any one provider does.</p>
             <p class="dw-how"><a href="#method-research">How we got these findings<span class="fhi-visually-hidden">: What research found</span></a></p>
             <div class="fhi-card" id="research-chart">
-                <h3 class="fhi-card-title">Changes that studies measured after a sale</h3>
-                <p class="dw-note" id="research-scale">Each bar is one study's average change, against similar providers that weren't sold. One scale for every bar, from 0% to 30%. These are the findings given in percent; the lists below have the rest.</p>
+                <h3 class="fhi-card-title">Changes that studies measured under private equity</h3>
+                <p class="dw-note" id="research-scale">Each bar is one study's average change, against similar providers without private equity. We don't rate how sure each one is: it is a single study's result, and the notes and limits below say what to watch for. One scale for every bar, from 0% to 30%. These are the findings given in percent; the lists below have the rest.</p>
                 <div class="pe-panel" id="chart-up">
                     <h4>Went up</h4>
                     <div class="dw-bars pe-wide">
                         <div class="dw-bar" data-row="find-prices"><div class="dw-bar-name">Anesthesia prices, under private equity-backed management companies<span class="dw-bar-tag">Study, 2022</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:86.7%"></div></div><div class="dw-bar-value dw-num">+26%</div></div>
-                        <div class="dw-bar" data-row="find-hospital-safety"><div class="dw-bar-name">Falls and infections caught in the hospital<span class="dw-bar-tag">Study, 2023</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:83.3%"></div></div><div class="dw-bar-value dw-num">+25%</div></div>
+                        <div class="dw-bar" data-row="find-hospital-safety"><div class="dw-bar-name">Harms caught in the hospital, including falls and infections<span class="dw-bar-tag">Study, 2023</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:83.3%"></div></div><div class="dw-bar-value dw-num">+25%</div></div>
                         <div class="dw-bar" data-row="find-prices"><div class="dw-bar-name">Amount paid per claim at skin, digestive and eye care practices<span class="dw-bar-tag">Study, 2022</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:36.7%"></div></div><div class="dw-bar-value dw-num">+11%</div></div>
                     </div>
                 </div>
@@ -360,7 +360,7 @@
                 <div class="fhi-card" id="research-mixed">
                     <h3 class="fhi-card-title">Differs by study and by what was measured</h3>
                     <ul class="dw-list">
-                        <li id="find-hospital-safety"><b>Hospital safety and deaths.</b> These studies measure different things, so one doesn't cancel another. One found falls and infections caught in the hospital rose 25%. One found deaths after emergency surgery rose 2.7 percentage points, with no change for planned surgery. One, of 21 million stays, found heart attack deaths fell and other conditions didn't change. <span class="dw-note">(Study, 2023; Study, 2025; Study, 2022)</span></li>
+                        <li id="find-hospital-safety"><b>Hospital safety and deaths.</b> These studies measure different things, so one doesn't cancel another. One found harms caught in the hospital, including falls and infections, rose 25%. One found deaths after emergency surgery rose 2.7 percentage points, with no change for planned surgery. One, of 21 million stays, found heart attack deaths fell and other conditions didn't change. <span class="dw-note">(Study, 2023; Study, 2025; Study, 2022)</span></li>
                         <li id="find-nursing-homes"><b>Nursing homes.</b> One study found deaths of short-stay Medicare patients rose 11%. Another found more avoidable hospital trips. Others found no difference for long-stay residents. <span class="dw-note">(Study, 2024; Study, 2021; Study, 2019)</span></li>
                         <li id="find-primary-care"><b>Primary care.</b> Practices saw 11% more patients and added clinicians, with no change in hospital stays. <span class="dw-note">(Study, 2026)</span></li>
                         <li id="find-home-health"><b>Home health.</b> Visits per round of care fell 8%, with no measured change in return hospital trips. One large sale drove the result. <span class="dw-note">(Study, 2026)</span></li>
@@ -488,7 +488,7 @@
             <ul class="fhi-list">
                 <li><h3 class="fhi-card-title"><a href="https://pestakeholder.org/pesp-private-equity-hospital-tracker/">Private Equity Hospital Tracker</a></h3><p>A named list and map of hospitals the Private Equity Stakeholder Project counts as private equity-owned. An advocacy group's count, updated twice in 2026.</p></li>
                 <li><h3 class="fhi-card-title"><a href="https://cahpr.sph.brown.edu/private-equity-state-tracker">Brown University's Private Equity State Tracker</a></h3><p>Private equity deals for doctors' practices and hospitals by state, 2015 to 2023. It doesn't track later sales, and says its counts are underestimates. <a href="#practices">Our state counts from it</a>.</p></li>
-                <li><h3 class="fhi-card-title"><a href="https://github.com/sungilkim94/Kim-PE-Data">Hospital deal list from Kim and others</a></h3><p>Each short-term acute care hospital bought by private equity from 2000 to 2024, with sale dates. The data behind the 3.5% figure.</p></li>
+                <li><h3 class="fhi-card-title"><a href="https://github.com/sungilkim94/Kim-PE-Data">Hospital deal list from Kim and others</a></h3><p>Each short-term acute care hospital bought by private equity from 2000 to 2023, with sale dates. The data behind the 3.5% figure.</p></li>
                 <li><h3 class="fhi-card-title"><a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/skilled-nursing-facility-all-owners">CMS ownership files</a></h3><p>Every owner each Medicare nursing home, hospital, hospice and home health agency reported. Free to download. No ads.</p></li>
             </ul>
             <p class="fhi-notice fhi-notice-info" id="join-forces-pe">Know a public data source we should include? Send it our way. <a href="{% url 'contact' %}">Get in touch</a>.</p>

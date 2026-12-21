@@ -11,12 +11,15 @@ has a source for that firm and the company it owns. See README.md.
 import argparse
 import csv
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 
-from build_bundle import PE, SETTINGS, file_date, newest, read
-
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # so `python -I` finds build_bundle beside this file
+
+from build_bundle import PE, SETTINGS, file_date, newest, read  # noqa: E402
+
 OUT = HERE.parents[1] / "fighthealthinsurance" / "static" / "private_equity_lookup.json"
 CONFIRMED = HERE / "confirmed_firms.csv"
 
@@ -31,10 +34,14 @@ LETTER = {"hospitals": "H", "hospices": "C", "home_health": "A"}
 
 def load_confirmed(path: Path) -> dict[tuple[str, str], str]:
     """(firm, company it owns) to the source we read, for current owners only."""
-    out = {}
+    out: dict[tuple[str, str], str] = {}
     for r in csv.DictReader(path.open(newline="")):
         if r["status"] == "CONFIRMED_CURRENT" and r["read_directly"] == "yes":
-            out[(r["firm"], r["portfolio_company"])] = r["source_url"]
+            pair, url = (r["firm"].strip(), r["portfolio_company"].strip()), r["source_url"].strip()
+            if not all(pair) or not url.startswith("https://") or any(ch.isspace() for ch in url):
+                raise SystemExit(f"{path.name}: {pair} needs a firm, a company and an https source")
+            if out.setdefault(pair, url) != url:
+                raise SystemExit(f"{path.name}: {pair} is listed twice with different sources")
     return out
 
 
@@ -54,11 +61,14 @@ def load_exited(path: Path | None) -> set[tuple[str, str]]:
 
 
 def load_reviewed(path: Path) -> dict[str, dict]:
-    return {
-        r["associate_id_owner"]: r
-        for r in csv.DictReader(path.open(newline=""))
-        if r["verdict"] == "PE_FIRM_FUND" and r["kind"] in PE_KINDS
-    }
+    out: dict[str, dict] = {}
+    for r in csv.DictReader(path.open(newline="")):
+        if r["verdict"] != "PE_FIRM_FUND" or r["kind"] not in PE_KINDS:
+            continue
+        same = lambda a: (a["firm"], a.get("portfolio_company", ""))  # noqa: E731
+        if same(out.setdefault(r["associate_id_owner"], r)) != same(r):
+            raise SystemExit(f"{path.name}: owner {r['associate_id_owner']} is reviewed twice with different answers")
+    return out
 
 
 def held_hospitals(path: Path) -> dict[str, str]:
@@ -66,7 +76,9 @@ def held_hospitals(path: Path) -> dict[str, str]:
     out = {}
     for r in csv.DictReader(path.open(newline="")):
         if r["deal_type"] == "LBO" and r["deal_exit_type"] == "Ongoing":
-            out[r["hospital_cms_id"]] = r["deal_year"]
+            if out.setdefault(r["hospital_cms_id"], r["deal_year"]) != r["deal_year"]:
+                # Bought twice and still held: show the latest sale.
+                out[r["hospital_cms_id"]] = max(out[r["hospital_cms_id"]], r["deal_year"])
     return out
 
 
@@ -81,7 +93,9 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict) -
         for r in read(enrollments):
             if key == "hospitals" and not r["CCN"].isdigit():
                 continue
-            info[r["ENROLLMENT ID"]] = r
+            shown = lambda a: (a["ORGANIZATION NAME"], a["DOING BUSINESS AS NAME"], a["CITY"], a["STATE"], a["CCN"])  # noqa: E731
+            if shown(info.setdefault(r["ENROLLMENT ID"], r)) != shown(r):
+                raise SystemExit(f"{enrollments.name}: enrollment {r['ENROLLMENT ID']} is listed twice with different details")
         firms, unnamed, said_yes = defaultdict(set), set(), set()
         for r in read(owners):
             e = r["ENROLLMENT ID"]
@@ -99,7 +113,7 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict) -
                 unnamed.add(e)
         on_list = {e for e, r in info.items() if key == "hospitals" and r["CCN"] in held}
         tally = {"named": 0, "estimated": 0, "said_yes": len(said_yes), "on_list": len(on_list)}
-        for e in sorted(set(firms) | unnamed | said_yes | on_list, key=lambda e: (info[e]["STATE"], info[e]["DOING BUSINESS AS NAME"] or info[e]["ORGANIZATION NAME"])):
+        for e in sorted(set(firms) | unnamed | said_yes | on_list, key=lambda e: (info[e]["STATE"], info[e]["DOING BUSINESS AS NAME"] or info[e]["ORGANIZATION NAME"], info[e]["CITY"], e)):
             r = info[e]
             p = {
                 "t": LETTER[key],
