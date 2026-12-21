@@ -4,6 +4,7 @@ import {
   TextContent,
 } from "pdfjs-dist/types/src/display/api";
 import { textFromPDFItems } from "./pdf_text";
+import { cleanOCRText } from "./ocr_cleanup";
 
 // Tesseract
 import Tesseract from "tesseract.js";
@@ -492,7 +493,9 @@ function mergeOCRTexts({ results }: OCRResults): string {
       best = candidate;
     }
   }
-  return best.text;
+  // Every engine's text passes here and a PDF's own exact text layer does
+  // not, so this is where misreads are repaired (ocr_cleanup.ts).
+  return cleanOCRText(best.text);
 }
 
 // The on-device model's read of one page, handed to the caller together
