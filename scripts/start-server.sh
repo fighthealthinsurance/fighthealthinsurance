@@ -87,6 +87,11 @@ elif [ -n "$SWEEP_ASSISTANT_DRAFTS" ]; then
   # Assistant drafts sweep (k8s/assistant-drafts-sweep-cronjob.yaml, hourly):
   # delete drafts past their expiry. Runs whatever the MCP flags say.
   exec python manage.py sweep_assistant_drafts
+elif [ -n "$NORMALIZE_INSURANCE_COMPANIES" ]; then
+  # Insurer name backfill (k8s/normalize-insurance-companies-cronjob.yaml,
+  # daily): link rows to the company their insurer name means, and queue the
+  # names it can't match for staff (docs/insurance-company-names.md).
+  exec python manage.py normalize_insurance_companies --apply
 elif [ -n "$TEMPORAL_WORKER" ]; then
   # Long-running Temporal worker hosting SendFaxWorkflow + fax activities.
   # Unlike the Ray launchers above this stays in the foreground; exec so signals

@@ -1084,6 +1084,17 @@ class ProPostInferedForm(BasePostInferedForm):
     include_provided_health_history_in_appeal = forms.BooleanField(required=False)
 
 
+class NewInsuranceCompanyForm(forms.Form):
+    """Staff add a company from an insurer name we could not match
+    (insurance_company_names.add_company)."""
+
+    name = forms.CharField(max_length=300, label="Official name")
+    website = forms.URLField(
+        max_length=200, required=False, assume_scheme="https", label="Website"
+    )
+    is_tpa = forms.BooleanField(required=False)
+
+
 class FollowUpTestForm(forms.Form):
     email = forms.CharField(required=True)
 

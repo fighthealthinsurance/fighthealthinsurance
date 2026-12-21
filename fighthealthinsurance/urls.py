@@ -180,6 +180,11 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         name="subscriber_cleanup",
     ),
     path(
+        "timbit/help/insurance_companies",
+        staff_member_required(staff_views.InsuranceCompanyNamesView.as_view()),
+        name="insurance_company_names",
+    ),
+    path(
         "timbit/help/delete_user_data",
         staff_member_required(staff_views.AdminDeleteDataView.as_view()),
         name="admin_delete_user_data",

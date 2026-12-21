@@ -25,7 +25,7 @@ import re
 import time
 from datetime import date
 from functools import lru_cache
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from django.db.models import Q
 from loguru import logger
@@ -34,6 +34,7 @@ from fighthealthinsurance.medical_code_extractor import collect_denial_text
 from fighthealthinsurance.models import (
     Denial,
     InsuranceCompany,
+    InsuranceCompanyNameReview,
     InsurancePlan,
     LineOfBusiness,
     PayerPriorAuthRequirement,
@@ -137,8 +138,9 @@ def resolve_insurance_company_by_name(
     """
     Resolve a free-form payer name to an ``InsuranceCompany`` row by
     iexact match on ``name``, then by *exact* (case-insensitive) match
-    against an alt-name, then by the company's stored ``regex`` pattern.
-    Returns None when the name is empty or no row matches.
+    against an alt-name, then by what staff matched the name to
+    (``InsuranceCompanyNameReview``), then by the company's stored ``regex``
+    pattern. Returns None when the name is empty or no row matches.
 
     Matching is intentionally strict on both the canonical name and the
     alt-name list — substring matches across either dimension would
@@ -157,10 +159,17 @@ def resolve_insurance_company_by_name(
     ``logger.debug`` timing so we can observe how often each path is
     taken in production.
     """
-    if not payer:
-        return None
+    return (
+        exact_company_for_name(payer)
+        or InsuranceCompanyNameReview.matched_company(payer)
+        or next(regex_companies_for_name(payer), None)
+    )
 
-    payer_clean = payer.strip()
+
+def exact_company_for_name(payer: Optional[str]) -> Optional[InsuranceCompany]:
+    """The company whose name, or one of whose alt-name lines, is ``payer``
+    (the first two stages of ``resolve_insurance_company_by_name``)."""
+    payer_clean = (payer or "").strip()
     if not payer_clean:
         return None
 
@@ -199,6 +208,15 @@ def resolve_insurance_company_by_name(
         lambda p=payer_clean: len(p),
         lambda s=alt_start: (time.perf_counter() - s) * 1000,
     )
+    return None
+
+
+def regex_companies_for_name(payer: Optional[str]) -> Iterator[InsuranceCompany]:
+    """Each company whose stored pattern finds itself in ``payer``: the last
+    stage of ``resolve_insurance_company_by_name``, which takes the first."""
+    payer_clean = (payer or "").strip()
+    if not payer_clean:
+        return
 
     # Last resort: try the compiled ``regex`` field on each company,
     # excluding any candidate whose ``negative_regex`` matches. Mirrors
@@ -240,20 +258,19 @@ def resolve_insurance_company_by_name(
                 lambda n=regex_scanned: n,
                 lambda s=regex_start: (time.perf_counter() - s) * 1000,
             )
-            return resolved
         except Exception as e:
             logger.opt(exception=True).debug(
                 f"Error applying regex for company {candidate_id}: {e}"
             )
             continue
+        yield resolved
     logger.opt(lazy=True).debug(
-        "resolve_insurance_company_by_name: regex fallback miss for "
+        "resolve_insurance_company_by_name: regex fallback finished for "
         "a {}-character name after {} pattern(s) in {:.1f} ms",
         lambda p=payer_clean: len(p),
         lambda n=regex_scanned: n,
         lambda s=regex_start: (time.perf_counter() - s) * 1000,
     )
-    return None
 
 
 _RESOLVER_CACHE_TTL_SECONDS = 300

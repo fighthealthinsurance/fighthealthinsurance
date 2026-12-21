@@ -428,6 +428,10 @@ envsubst < k8s/temporal/intake-outbox-cronjob.yaml | kubectl apply -f -
 envsubst < k8s/assistant-handoff-sweep-cronjob.yaml | kubectl apply -f -
 # ...and the drafts the chat path keeps for a day, swept hourly.
 envsubst < k8s/assistant-drafts-sweep-cronjob.yaml | kubectl apply -f -
+# Insurer name backfill: a daily CronJob that links rows to the company their
+# insurer name means and queues the rest for staff
+# (docs/insurance-company-names.md).
+envsubst < k8s/normalize-insurance-companies-cronjob.yaml | kubectl apply -f -
 # ...and its alerts: prepare_appeal refusing at a cap, or live links near the
 # cap (docs/mcp-server.md). Applied whatever the flags say; with the tool off
 # the counts stay at zero and nothing fires.

@@ -979,6 +979,69 @@ class InsuranceCompany(models.Model):
         return destinations
 
 
+class InsuranceCompanyNameReview(models.Model):
+    """An insurer name people gave that the catalog (InsuranceCompany) does
+    not resolve to one company, and what staff decided about it.
+
+    ``normalize_insurance_companies`` files the names and staff decide them at
+    /timbit/help/insurance_companies: match the name to a company, add a new
+    company, or mark it as not an insurer. A match is kept here, and not as an
+    alt name on the company, because each deploy loads the
+    insurance_companies fixture over its rows, alt names included.
+
+    A name with no company that is not ignored is waiting for staff, so one
+    whose company is deleted waits again.
+    """
+
+    KEY_LENGTH = 300
+
+    # What names are matched on (key_for), so one entry covers each spelling.
+    name_key = models.CharField(max_length=KEY_LENGTH, unique=True)
+    # The spelling most rows use.
+    name = models.CharField(max_length=300)
+    # Unlinked rows giving this name when the job last saw it waiting.
+    row_count = models.PositiveIntegerField(default=0)
+    company = models.ForeignKey(
+        InsuranceCompany,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="matched_names",
+    )
+    ignored = models.BooleanField(default=False)
+    decided_by = models.CharField(max_length=150, blank=True, default="")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-row_count", "name_key"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @classmethod
+    def key_for(cls, name: typing.Optional[str]) -> str:
+        """``name`` without case, punctuation or extra spaces. Nothing else is
+        dropped: "Blue Cross of CO" must not become "Blue Cross of"."""
+        words = re.sub(r"[\W_]+", " ", (name or "").casefold().replace("&", " and "))
+        return words.strip()[: cls.KEY_LENGTH]
+
+    @classmethod
+    def matched_company(
+        cls, name: typing.Optional[str]
+    ) -> typing.Optional[InsuranceCompany]:
+        """The company staff matched ``name`` to, or None."""
+        key = cls.key_for(name)
+        if not key:
+            return None
+        entry = (
+            cls.objects.filter(name_key=key, company__isnull=False)
+            .select_related("company")
+            .first()
+        )
+        return entry.company if entry is not None else None
+
+
 class PayerPolicyEntry(models.Model):
     """
     A single medical-policy document parsed out of a payer's public
