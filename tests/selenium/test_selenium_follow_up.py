@@ -103,8 +103,8 @@ class SeleniumFollowUp(BaseCase, StaticLiveServerTestCase):
         )
 
     def test_follow_up_forms_stack_on_a_phone(self):
-        """Both follow-up forms are Django as_table forms, a label cell
-        beside a field cell. On a phone each label sits above its field, and
+        """Both follow-up forms are tables, a label cell beside a field
+        cell. On a phone each label sits above its field, and
         neither the page nor the form's own box scrolls sideways."""
         email = "timbit@test.com"
         hashed_email = Denial.get_hashed_email(email)

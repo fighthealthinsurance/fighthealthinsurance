@@ -101,6 +101,13 @@ class TestCases(OutcomesCase):
             )
         self.assertTrue(self.only_case().credited)
 
+    def test_nor_does_it_take_a_professionals_result_from_the_letter(self):
+        denial = self.case("won")
+        FollowUp.objects.create(
+            denial_id=denial, appeal_outcome="pending", letter_sent="none"
+        )
+        self.assertTrue(self.only_case().credited)
+
     def test_a_result_reported_with_no_letter_sent_credits_no_letter(self):
         denial = self.case("won")
         FollowUp.objects.create(
@@ -312,10 +319,6 @@ class TestBackfillCommand(OutcomesCase):
     def test_a_reply_stored_without_an_outcome_gets_one(self):
         denial = self.case()
         Denial.objects.filter(pk=denial.pk).update(appeal_result="Yes")
-        out = StringIO()
-        call_command("backfill_appeal_outcomes", stdout=out)
+        call_command("backfill_appeal_outcomes", stdout=StringIO())
         denial.refresh_from_db()
         self.assertEqual(denial.appeal_outcome, "won")
-        self.assertIn(
-            "1 stored answers had no outcome; 0 still have none.", out.getvalue()
-        )

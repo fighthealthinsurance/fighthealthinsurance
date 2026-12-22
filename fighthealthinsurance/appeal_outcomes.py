@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 from django.views import generic
 
@@ -138,6 +138,13 @@ def _letter_sent(replies: List[Reply], outcome: Optional[str]) -> Optional[str]:
     return None
 
 
+def _counted_denials() -> "QuerySet[Denial]":
+    """Every case but test accounts' and excluded ones."""
+    return Denial.objects.filter(
+        Q(flag_for_exclude=False) | Q(flag_for_exclude__isnull=True)
+    ).exclude(hashed_email__in=_excluded_hashed_emails())
+
+
 def cases() -> List[Case]:
     """Every case with a picked letter, test accounts and excluded cases
     aside."""
@@ -160,12 +167,7 @@ def cases() -> List[Case]:
     levels = dict(CONTEXT_LEVEL_CHOICES)
     out: Dict[int, Case] = {}
     for row in (
-        ProposedAppeal.objects.filter(chosen=True, for_denial__isnull=False)
-        .filter(
-            Q(for_denial__flag_for_exclude=False)
-            | Q(for_denial__flag_for_exclude__isnull=True)
-        )
-        .exclude(for_denial__hashed_email__in=_excluded_hashed_emails())
+        ProposedAppeal.objects.filter(chosen=True, for_denial__in=_counted_denials())
         .order_by("id")
         .values(
             "id",
@@ -250,9 +252,8 @@ def decided_without_a_letter() -> int:
     """Decided cases with no letter picked here, which ``cases`` leaves out:
     there is no letter to credit."""
     return (
-        Denial.objects.filter(appeal_outcome__in=AppealOutcome.decided())
-        .filter(Q(flag_for_exclude=False) | Q(flag_for_exclude__isnull=True))
-        .exclude(hashed_email__in=_excluded_hashed_emails())
+        _counted_denials()
+        .filter(appeal_outcome__in=AppealOutcome.decided())
         .exclude(proposedappeal__chosen=True)
         .count()
     )

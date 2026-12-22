@@ -250,8 +250,14 @@ class FollowUpView(generic.FormView):
     template_name = "followup.html"
     form_class = core_forms.FollowUpForm
     # The address opens the case, so the page and its thank-you, shown at the
-    # same address, load no outside tags to report it.
+    # same address, load no outside tags and pass it on to no other page.
     extra_context = {"no_third_party_scripts": True}
+
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        # Not no-referrer: the form's POST would fail Django's CSRF check.
+        response["Referrer-Policy"] = "strict-origin"
+        return response
 
     def post(self, request, *args, **kwargs):
         # Counted before any file is checked.

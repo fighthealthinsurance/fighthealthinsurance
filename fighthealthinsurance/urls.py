@@ -353,7 +353,7 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         name="fax-sent",
     ),
     path(
-        "v0/sendfax/sent/report-result",
+        "v0/sendfax/report-result/<str:ref>",
         fax_views.FaxReportResultView.as_view(),
         name="fax-report-result",
     ),

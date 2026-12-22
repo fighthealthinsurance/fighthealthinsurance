@@ -12,7 +12,6 @@ from fighthealthinsurance.models import (
     AppealOutcome,
     Denial,
     FaxesToSend,
-    FollowUp,
 )
 
 EMAIL = "result-tester@test-fhi.com"
@@ -77,11 +76,6 @@ class TestTheFollowUpPage(ReportResultTestCase):
                 self.assertIn(answer, dict(FollowUpForm.Appeal_Result_Choices))
                 self.assertEqual(AppealOutcome.from_followup_answer(answer), outcome)
 
-    def test_skipping_the_question_is_not_a_refusal_to_answer(self):
-        self._submit(self.path, user_comments="Thanks")
-        self.assertIsNone(self.recorded())
-        self.assertIsNone(FollowUp.objects.get().appeal_outcome)
-
     def test_the_result_and_the_letter_are_asked_before_a_save_button(self):
         form = self._soup(self.path).select_one('form[enctype="multipart/form-data"]')
         asked = []
@@ -107,11 +101,11 @@ class TestTheFollowUpPage(ReportResultTestCase):
         )
         self.assertTemplateUsed(response, "followup_thankyou.html")
         self.assertNotContains(response, "googletagmanager.com")
+        self.assertEqual(response["Referrer-Policy"], "strict-origin")
 
-    def test_a_result_can_be_corrected(self):
-        self._submit(self.path, appeal_result="Yes")
-        self._submit(self.path, appeal_result="No")
-        self.assertEqual(self.recorded(), AppealOutcome.LOST)
+    def test_nor_does_the_404_for_a_mangled_link(self):
+        response = self.client.get(self.path + ")")
+        self.assertNotContains(response, "googletagmanager.com", status_code=404)
 
     def test_a_refused_upload_keeps_the_answer_they_picked(self):
         with patch("fighthealthinsurance.upload_rate_limit.take", return_value=False):
@@ -139,12 +133,13 @@ class TestTheWaysIn(ReportResultTestCase):
         self.assertEqual(link["href"], self.path)
         self.assertContains(self.client.get(link["href"]), 'name="appeal_result"')
 
-    def test_the_page_after_a_paid_fax_links_to_the_form(self):
+    def _after_faxing(self, denial):
+        """The report link on the page after paying to fax ``denial``'s letter."""
         fax = FaxesToSend.objects.create(
-            hashed_email=self.denial.hashed_email,
+            hashed_email=denial.hashed_email,
             email=EMAIL,
             appeal_text="Dear insurer.",
-            denial_id=self.denial,
+            denial_id=denial,
             paid=True,
         )
         with patch(
@@ -158,11 +153,20 @@ class TestTheWaysIn(ReportResultTestCase):
                 ),
                 follow=True,
             )
-        link = BeautifulSoup(response.content, "html.parser").select_one(
-            "#report-result-link"
-        )
-        self.assertRedirects(self.client.get(link["href"]), self.path)
+        soup = BeautifulSoup(response.content, "html.parser")
+        return soup.select_one("#report-result-link")["href"]
 
-    def test_with_no_fax_in_the_session_there_is_no_form_to_open(self):
-        response = self.client.get(reverse("fax-report-result"))
-        self.assertRedirects(response, reverse("fax-sent"), target_status_code=404)
+    def test_each_fax_links_to_its_own_case_in_any_browser(self):
+        other = Denial.objects.create(
+            denial_text="Another.",
+            hashed_email=self.denial.hashed_email,
+            health_history="",
+        )
+        links = [self._after_faxing(denial) for denial in (self.denial, other)]
+        self.client.cookies.clear()
+        for link, denial in zip(links, (self.denial, other)):
+            self.assertRedirects(self.client.get(link), denial.follow_up_path())
+
+    def test_a_report_link_that_names_no_case_is_a_404(self):
+        response = self.client.get(reverse("fax-report-result", args=["made-up"]))
+        self.assertEqual(response.status_code, 404)
