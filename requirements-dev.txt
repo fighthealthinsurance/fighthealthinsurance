@@ -1,9 +1,10 @@
-# Exact pin: seleniumbase exact-pins beautifulsoup4 per release, and 4.35.0+
-# wants bs4==4.13.3 while requirements.txt pins bs4==4.12.3, so with only a
-# floor here pip probes ~130 releases (4.51 -> 4.34) on every tox env install
-# before landing on 4.34.6. To upgrade: bump beautifulsoup4 first, then this.
-seleniumbase==4.34.6
-urllib3>=2.0
+# Exact pin: each seleniumbase release tightly pins beautifulsoup4, urllib3,
+# requests, pytest and more. With only a floor here pip probes release after
+# release. An old one here holds everything else back: 4.34.6 kept urllib3 at
+# 2.3.0, too old for newer habanero (from metapub) and instructor, and pip 25.0
+# and older then walked habanero back to a 0.1.1 sdist that does not build.
+# To upgrade: bump beautifulsoup4 in requirements.txt to match.
+seleniumbase==4.60.4
 pytest
 pytest-django
 djangorestframework-types
@@ -18,7 +19,6 @@ mypy==1.19.1
 daphne
 pytest-asyncio
 types-python-dateutil
-setuptools<80
 # from here down, added as part of the state_resources feature
 pydantic
 openai
