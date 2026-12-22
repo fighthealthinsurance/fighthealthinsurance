@@ -418,7 +418,7 @@ def _forget_unused_decisions(matcher: CompanyMatcher) -> None:
     person typed, so it must not outlast their rows. One a letter can give is
     kept: it holds only names on our list and states, and the rows it came from
     say just the brand."""
-    decided = set(decided_names().values_list("name_key", flat=True))
+    decided = list(decided_names().values_list("pk", "name_key", "decided_at"))
     given = {
         name_key(name)
         for rows, text_field in (
@@ -427,8 +427,10 @@ def _forget_unused_decisions(matcher: CompanyMatcher) -> None:
         )
         for name, _ in NameSource(rows, text_field).names(rows)
     }
-    unused = {key for key in decided - given if not matcher.is_blue_name(key)}
-    decided_names().filter(name_key__in=unused).delete()
+    for pk, key, decided_at in decided:
+        if key not in given and not matcher.is_blue_name(key):
+            # Only that decision, not one made since.
+            decided_names().filter(pk=pk, decided_at=decided_at).delete()
 
 
 def _readings(
@@ -555,7 +557,16 @@ def add_company(
 @transaction.atomic
 def ignore_name(entry_id: int, actor: str) -> None:
     """Not an insurer: leave its rows unlinked and stop asking."""
-    _decide(entry_id, actor, ignored=True)
+    entry = _decide(entry_id, actor, ignored=True)
+    for source in _sources():
+        if any(_spellings(source.unlinked(), source, entry.name_key)) or any(
+            _read_as(source.unlinked(), source, entry.name_key).values()
+        ):
+            return
+    # The daily job linked them while this name was still on the page.
+    raise NameDecisionError(
+        "Every row with that name has a company now, so there is nothing to ignore."
+    )
 
 
 @transaction.atomic

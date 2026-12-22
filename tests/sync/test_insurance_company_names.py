@@ -31,6 +31,9 @@ FIXTURE = (
     / "insurance_companies.yaml"
 )
 
+#: Companies staff added that have since moved into the fixture, keeping their id.
+PROMOTED_IDS: set[int] = set()
+
 
 def make_denial(name, denial_text="Denied.", **kwargs):
     return Denial.objects.create(
@@ -331,6 +334,13 @@ class StaffPageTest(NamesTestCase):
         self.assertGreaterEqual(company.pk, FIRST_STAFF_COMPANY_ID)
         self.assertEqual(self.company_of(self.denial), company)
 
+    def test_add_skips_ids_already_on_the_list(self):
+        taken = FIRST_STAFF_COMPANY_ID + 5
+        InsuranceCompany.objects.create(pk=taken, name="Promoted Health")
+        self.post("add", name="Borealis Health Plan")
+        added = InsuranceCompany.objects.get(name="Borealis Health Plan")
+        self.assertEqual(added.pk, taken + 1)
+
     def test_add_refuses_a_company_already_on_the_list(self):
         self.assertContains(self.post("add", name="ACME health"), "already on the list")
         self.assertEqual(InsuranceCompany.objects.count(), 2)
@@ -351,6 +361,27 @@ class StaffPageTest(NamesTestCase):
         InsuranceCompany.objects.create(name="Borealis Plan")
         normalize(apply=True)
         self.assertIsNone(self.company_of(self.denial))
+
+    def test_ignore_is_refused_once_every_row_has_a_company(self):
+        Denial.objects.update(insurance_company_obj=self.zenith)
+        self.assertContains(self.post("ignore"), "nothing to ignore")
+        self.assertEqual(self.waiting(), {"Borealis Plan": 1})
+
+    def test_cleanup_keeps_a_decision_made_since_it_looked(self):
+        self.post("ignore")
+        Denial.objects.all().delete()
+        names = insurance_company_names.NameSource.names
+
+        def decided_again_meanwhile(source, rows):
+            InsuranceCompanyNameReview.objects.update(decided_at=timezone.now())
+            return names(source, rows)
+
+        matcher = insurance_company_names.CompanyMatcher()
+        with patch.object(
+            insurance_company_names.NameSource, "names", decided_again_meanwhile
+        ):
+            insurance_company_names._forget_unused_decisions(matcher)
+        self.assertTrue(InsuranceCompanyNameReview.objects.exists())
 
     def test_decided_names_go_once_no_row_gives_them(self):
         for action in ("ignore", "match"):
@@ -449,9 +480,9 @@ class StaffPageTest(NamesTestCase):
 
 class FixtureIdsTest(TestCase):
     def test_fixture_companies_stay_below_the_staff_ids(self):
-        ids = [
+        ids = {
             row["pk"]
             for row in yaml.safe_load(FIXTURE.read_text())
             if row["model"].lower() == "fighthealthinsurance.insurancecompany"
-        ]
-        self.assertLess(max(ids), FIRST_STAFF_COMPANY_ID)
+        }
+        self.assertLess(max(ids - PROMOTED_IDS), FIRST_STAFF_COMPANY_ID)

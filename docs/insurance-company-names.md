@@ -63,5 +63,6 @@ They get ids from 10000 up. Each deploy reloads
 overwritten by a later fixture entry. For the same reason a match is stored in
 `InsuranceCompanyNameReview`, not as an alt name on the company.
 
-To move a staff-added company into the fixture, keep its id. The same name
+To move a staff-added company into the fixture, keep its id and add the id to
+`PROMOTED_IDS` in `tests/sync/test_insurance_company_names.py`. The same name
 under a new id breaks the unique name and fails the deploy's `loaddata`.
