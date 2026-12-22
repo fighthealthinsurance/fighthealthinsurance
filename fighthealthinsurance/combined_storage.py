@@ -367,7 +367,6 @@ class CombinedStorage(Storage):
         self, name: Optional[str], content: IO[Any], max_length: Optional[int] = None
     ) -> str:
         l: Optional[str] = None
-        last_error: Optional[BaseException] = None
         error_list: List[BaseException] = []
         correct_size(content)
         try:
@@ -407,7 +406,6 @@ class CombinedStorage(Storage):
             except Exception as e:
                 logger.warning(f"Error saving {error_text(e)} to {backend}")
                 error_list.append(e)
-                last_error = e
             # A write that failed part way (the store timed out, the disk
             # filled) can leave a partial file under the name the others will
             # use, and open() returns the first copy it finds, so that partial
@@ -451,7 +449,6 @@ class CombinedStorage(Storage):
                 )
                 logger.error(error_text(short))
                 error_list.append(short)
-                last_error = short
                 wrong_size = short
         # A wrong size is a storage bug, not a slow disk, and the disks are
         # wiped on restart, so the save fails and removes every copy it made.

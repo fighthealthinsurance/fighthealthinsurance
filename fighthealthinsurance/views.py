@@ -37,7 +37,6 @@ from django.template.response import SimpleTemplateResponse
 from django.template import loader
 from django.urls import reverse
 from django.utils.decorators import classonlymethod, method_decorator
-from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.views import View, generic
 from django.utils.cache import get_max_age, patch_cache_control
@@ -113,7 +112,6 @@ from fighthealthinsurance.models import (
     UsedDeleteToken,
     StripeRecoveryInfo,
 )
-from fighthealthinsurance.type_utils import User
 from fighthealthinsurance.email_utils import is_blocked_email
 from fighthealthinsurance.static_data import read_static_text
 from fighthealthinsurance.utils import (

@@ -148,9 +148,6 @@ class AppealContext:
     research: Optional[str] = None
     qa_context: Optional[str] = None
 
-    def with_patient_history(self, text: Optional[str]) -> "AppealContext":
-        return replace(self, patient_history=text)
-
     def with_research(self, text: Optional[str]) -> "AppealContext":
         return replace(self, research=text)
 
@@ -257,9 +254,6 @@ class AppealPrompt(str):
         return AppealPrompt(
             self.context_sections, stage_task(prefix, self.task), self.task_suffix
         )
-
-    def has_section(self, tag: str) -> bool:
-        return any(s.tag == tag for s in self.context_sections)
 
     def with_call_context(
         self,

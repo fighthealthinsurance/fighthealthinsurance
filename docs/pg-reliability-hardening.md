@@ -127,7 +127,7 @@ Add infra alerts (wired via the PodMonitor — `-9` sets
 | **Cluster degraded** | `readyInstances < instances` (or phase ≠ healthy) for > N min | Fault A (the outage) |
 | **Plugin endpoints zero** | `barman-cloud` Service EndpointSlice has **0** ready endpoints | the selector/leader-lease break |
 | **Archiver failing** | `pg_stat_archiver.failed_count` rising, **or** `last_archived_time` stale > 1h | Fault B (dead archiving) |
-| **Backup age** | age(last successful backup) > 26h (daily schedule) | silent backup failure |
+| **Backup age** | age(last successful backup) > 170h (weekly schedule) | silent backup failure |
 | **Cert expiry** | plugin serving-cert / CA expiring < 14d | pre-empts the mTLS break |
 | **Slot retention** | any slot's retained WAL approaching `max_slot_wal_keep_size` / disk | pgdata bloat / `-8-1` mode |
 
@@ -178,4 +178,4 @@ never a replica of `-8`, so:
 The one remaining live check is the **alert metric names** in
 `k8s/fhi-pg-main-9-alerts.yaml` (e.g. `cnpg_pg_wal_files`) — confirm they exist on
 your operator/plugin build and adjust the `expr` if not, keeping the 20GB WAL and
-26h backup-age thresholds. Runbook Phase 11d.
+170h backup-age thresholds. Runbook Phase 11d.

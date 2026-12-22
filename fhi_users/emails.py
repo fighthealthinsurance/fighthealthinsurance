@@ -33,7 +33,9 @@ def send_verification_email(request, user: "User", first_only: bool = False) -> 
     # Check if there is an existing token
     if VerificationToken.objects.filter(user=user).exists():
         if first_only:
-            logger.debug(f"Skipping verification e-mail to {user} as already sent")
+            logger.debug(
+                f"Skipping verification e-mail to user {user.pk} as already sent"
+            )
             return
         else:
             current_token = VerificationToken.objects.filter(user=user).first()
@@ -41,7 +43,7 @@ def send_verification_email(request, user: "User", first_only: bool = False) -> 
                 minutes=10
             ):
                 logger.debug(
-                    f"Skipping verification e-mail to {user} as already sent within 10 minutes"
+                    f"Skipping verification e-mail to user {user.pk} as already sent within 10 minutes"
                 )
                 return
             VerificationToken.objects.filter(user=user).delete()

@@ -3,13 +3,11 @@ import contextlib
 import contextvars
 import itertools
 import json
-import random
 import re
 import socket
 import sys
 import threading
 import time
-import traceback
 from abc import abstractmethod
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -4424,7 +4422,8 @@ class RemoteOpenLike(RemoteModel):
                 return (procedure, diagnosis)
             else:
                 logger.debug(
-                    f"Non-understood response {model_response} for procedure/diagnosis."
+                    "Non-understood response for procedure/diagnosis "
+                    f"({len(model_response)} chars)"
                 )
         else:
             logger.debug(f"No model response for {self.model}")
@@ -5327,7 +5326,6 @@ class RemoteOpenLike(RemoteModel):
             logger.debug("No prompt supplied; skipping inference")
             return None
         url = f"{api_base}/chat/completions"
-        combined_content = None
         json_result = {}
         # sock_connect bounds the TCP/TLS handshake so an unreachable host
         # fails in seconds instead of consuming the whole task budget; total

@@ -837,6 +837,15 @@ class Base(Configuration):
         # exempt) backed by a shared cache, not a blanket default.
     }
 
+    # Two fields share this choice set under different names (Denial's
+    # appeal_outcome, Appeal's outcome). Unnamed, the second is published as
+    # "Outcome<hash>Enum", which generated API clients then depend on.
+    SPECTACULAR_SETTINGS = {
+        "ENUM_NAME_OVERRIDES": {
+            "AppealOutcomeEnum": "fighthealthinsurance.models.AppealOutcome",
+        },
+    }
+
     FIGHT_PAPERWORK_DOMAIN = "localhost:3000"
     FIGHT_HEALTH_INSURANCE_DOMAIN = "localhost:8000"
 

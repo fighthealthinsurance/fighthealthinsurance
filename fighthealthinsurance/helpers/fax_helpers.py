@@ -8,11 +8,11 @@ import asyncio
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterable, List, NamedTuple, Optional, Tuple
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 import ray
@@ -135,14 +135,28 @@ def _dispatch_or_ray_fax(
             raise
 
 
-def _blocking_dispatch_or_ray_fax(hashed_email: str, fax_uuid: str) -> None:
-    """Send a fax and block until it finishes, via Temporal when enabled else Ray."""
-    if dispatch_fax_send_blocking(hashed_email, str(fax_uuid)) is None:
+def _blocking_dispatch_or_ray_fax(hashed_email: str, fax_uuid: str) -> bool:
+    """Send a fax and block until it finishes, via Temporal when enabled else Ray.
+
+    Returns whether it was confirmed sent. False can also mean a Temporal send
+    that is still running after the longest wait."""
+    sent = dispatch_fax_send_blocking(hashed_email, str(fax_uuid))
+    if sent is None:
         try:
-            ray.get(fax_actor_ref.get.do_send_fax.remote(hashed_email, str(fax_uuid)))
+            sent = ray.get(
+                fax_actor_ref.get.do_send_fax.remote(hashed_email, str(fax_uuid))
+            )
         except Exception:
             fax_actor_ref.invalidate()
             raise
+    return bool(sent)
+
+
+class FaxBatchResult(NamedTuple):
+    """How a blocking batch went: the sends tried, and those confirmed sent."""
+
+    tried: int
+    sent: int
 
 
 class DirectFaxRefused(Exception):
@@ -331,40 +345,94 @@ class SendFaxHelper:
         return FaxHelperResults(uuid=str(fts.uuid), hashed_email=fts.hashed_email)
 
     @classmethod
-    def blocking_dosend_target(cls, email: str) -> int:
+    def _requested_unsent_faxes(cls, now: datetime) -> QuerySet[FaxesToSend]:
+        """The unsent faxes someone asked to send (paid, or should_send),
+        staged more than REQUESTED_SEND_GRACE ago, oldest first.
+
+        Only faxes an appeal links (staging links it once a sender has the
+        fax, so not one whose staging showed the person an error). A fax
+        staged again for the same denial is left to the newer one, which is
+        how a retry after an error looks, whichever code staged it. A direct
+        fax (FaxesToSend.direct) has no appeal or denial and is taken once
+        staging marked it paid.
         """
-        Send all pending faxes for a specific email, blocking until complete.
+        return (
+            FaxesToSend.objects.filter(Q(paid=True) | Q(should_send=True))
+            # A direct fax has no appeal; it is marked paid only once a
+            # sender has it (stage_direct_fax).
+            .filter(
+                Q(Exists(Appeal.objects.filter(fax=OuterRef("pk")))) | Q(direct=True)
+            )
+            # Precheck stops on a fax with no denial without marking it, so
+            # it would come back every pass; a direct fax needs none.
+            .filter(Q(denial_id__isnull=False) | Q(direct=True))
+            .filter(
+                ~Exists(
+                    FaxesToSend.objects.filter(
+                        denial_id=OuterRef("denial_id"), fax_id__gt=OuterRef("fax_id")
+                    )
+                )
+            )
+            .filter(sent=False, date__lt=now - REQUESTED_SEND_GRACE)
+            .order_by("date")
+        )
+
+    @classmethod
+    def staff_sendable_faxes(cls) -> QuerySet[FaxesToSend]:
+        """The faxes the staff fax page sends, by address or by number.
+
+        Those someone asked to send that no send may still be running for,
+        staged inside FAX_RESEND_WINDOW. An older request may no longer be
+        wanted, so staff resend those one at a time from the fax queue.
+        """
+        now = timezone.now()
+        return cls._requested_unsent_faxes(now).filter(
+            _no_send_running(now), date__gte=now - FAX_RESEND_WINDOW
+        )
+
+    @classmethod
+    def _blocking_send_each(cls, faxes: QuerySet[FaxesToSend]) -> FaxBatchResult:
+        """Send these staff_sendable_faxes one after another."""
+        tried = sent = 0
+        for pk, hashed_email, uuid in list(
+            faxes.values_list("pk", "hashed_email", "uuid")
+        ):
+            # Each send takes minutes. By its turn a fax may have been
+            # replaced by a newer one, or picked up by another sender.
+            if not cls.staff_sendable_faxes().filter(pk=pk).exists():
+                continue
+            tried += 1
+            if _blocking_dispatch_or_ray_fax(hashed_email, str(uuid)):
+                sent += 1
+        return FaxBatchResult(tried=tried, sent=sent)
+
+    @classmethod
+    def blocking_dosend_target(cls, email: str) -> FaxBatchResult:
+        """
+        Send a specific email's staff_sendable_faxes, blocking until complete.
 
         Args:
             email: Email address to send faxes for
 
         Returns:
-            Number of faxes sent
+            How many were tried, and how many were confirmed sent
         """
-        faxes = FaxesToSend.objects.filter(email=email, sent=False)
-        c = 0
-        for f in faxes:
-            _blocking_dispatch_or_ray_fax(f.hashed_email, str(f.uuid))
-            c = c + 1
-        return c
+        return cls._blocking_send_each(
+            cls.staff_sendable_faxes().filter(email__iexact=email)
+        )
 
     @classmethod
-    def blocking_dosend_all(cls, count: int) -> int:
+    def blocking_dosend_all(cls, count: int) -> FaxBatchResult:
         """
-        Send a batch of pending faxes, blocking until complete.
+        Send the oldest staff_sendable_faxes, blocking until complete.
 
         Args:
             count: Maximum number of faxes to send
 
         Returns:
-            Number of faxes sent
+            How many were tried, and how many were confirmed sent
         """
-        faxes = FaxesToSend.objects.filter(sent=False)[0:count]
-        c = 0
-        for fax in faxes:
-            _blocking_dispatch_or_ray_fax(fax.hashed_email, str(fax.uuid))
-            c = c + 1
-        return c
+        return cls._blocking_send_each(cls.staff_sendable_faxes()[:count])
 
     @classmethod
     def resend_refusal(cls, fax: FaxesToSend) -> Optional[str]:
@@ -539,43 +607,20 @@ class SendFaxHelper:
         """The (hashed_email, uuid) of each fax whose dispatch was lost,
         oldest first.
 
-        A fax someone asked to send (paid, or should_send) that is unsent,
-        with no attempt started and no claim held, REQUESTED_SEND_GRACE after
-        staging never reached a sender: its Temporal start failed and the Ray
-        fallback failed or was lost. Only faxes an appeal links (staging
-        links it once a sender has the fax, so not one whose staging showed
-        the person an error), staged inside REDISPATCH_WINDOW, and at most
-        REDISPATCH_BATCH of them. A fax staged again for the same denial is
-        left to the newer one, which is how a retry after an error looks,
-        whichever code staged it. A direct fax (FaxesToSend.direct) has no
-        appeal or denial and is taken once staging marked it paid.
+        A requested fax still unsent (_requested_unsent_faxes), with no
+        attempt started and no claim held, never reached a sender: its
+        Temporal start failed and the Ray fallback failed or was lost. Only
+        those staged inside REDISPATCH_WINDOW, and at most REDISPATCH_BATCH
+        of them.
         """
         now = timezone.now()
         stranded = (
-            FaxesToSend.objects.filter(Q(paid=True) | Q(should_send=True))
-            # A direct fax has no appeal; it is marked paid only once a
-            # sender has it (stage_direct_fax).
+            cls._requested_unsent_faxes(now)
             .filter(
-                Q(Exists(Appeal.objects.filter(fax=OuterRef("pk")))) | Q(direct=True)
-            )
-            # Precheck stops on a fax with no denial without marking it, so
-            # it would come back every pass; a direct fax needs none.
-            .filter(Q(denial_id__isnull=False) | Q(direct=True))
-            .filter(
-                ~Exists(
-                    FaxesToSend.objects.filter(
-                        denial_id=OuterRef("denial_id"), fax_id__gt=OuterRef("fax_id")
-                    )
-                )
-            )
-            .filter(
-                sent=False,
                 attempting_to_send_as_of__isnull=True,
                 vendor_send_completed=False,
-                date__lt=now - REQUESTED_SEND_GRACE,
                 date__gte=now - REDISPATCH_WINDOW,
             )
-            .order_by("date")
             .values_list("hashed_email", "uuid")[:REDISPATCH_BATCH]
         )
         return [(hashed_email, str(fax_uuid)) for hashed_email, fax_uuid in stranded]
