@@ -4,7 +4,7 @@ import os
 import re
 import time
 import uuid
-from typing import AsyncIterator, Callable, Optional, Tuple, cast
+from typing import AsyncIterator, Callable, Optional, Tuple
 
 from asgiref.sync import ThreadSensitiveContext, sync_to_async
 
@@ -29,6 +29,7 @@ from loguru import logger
 from fhi_users.audit import (
     TrackingInfo,
     extract_tracking_info_from_scope,
+    get_client_ip_from_scope,
     guess_us_state,
 )
 from fhi_users.fight_paperwork import fight_paperwork_enabled
@@ -240,30 +241,6 @@ async def enqueue_denied_items_analysis(*, chat_id: str) -> None:
         # builds a new one rather than calling this same dead handle.
         denied_items_analysis_actor_ref.invalidate()
         raise
-
-
-def _get_client_ip_from_scope(scope: Optional[dict] = None) -> Optional[str]:
-    """Extract client IP from websocket scope, handling common proxy headers."""
-    if scope is None:
-        return None
-
-    headers = cast(dict[bytes, bytes], dict(scope.get("headers", [])))
-    if b"x-forwarded-for" in headers:
-        forwarded = headers[b"x-forwarded-for"].decode("utf-8", errors="ignore")
-        return str(forwarded.split(",")[0].strip())
-    if b"x-real-ip" in headers:
-        return str(headers[b"x-real-ip"].decode("utf-8", errors="ignore").strip())
-
-    client = scope.get("client")
-    if isinstance(client, (list, tuple)) and client:
-        first_value = client[0]
-        if isinstance(first_value, str):
-            return first_value
-        if first_value is not None:
-            return str(first_value)
-
-    logger.warning("Unable to determine client IP from websocket scope")
-    return None
 
 
 class LLMUsageOriginMixin:
@@ -1834,7 +1811,7 @@ class OngoingChatConsumer(
                 extract_tracking_info_from_scope, thread_sensitive=False
             )(scope=self.scope, is_professional=(chat_type == ChatType.PROFESSIONAL))
             if str(email or "").strip().lower() == "testing@example.com":
-                tracking_info.ip_address = _get_client_ip_from_scope(self.scope)
+                tracking_info.ip_address = get_client_ip_from_scope(self.scope)
 
             chat = await self._get_or_create_chat(
                 user,
@@ -1889,7 +1866,7 @@ class OngoingChatConsumer(
                 # the thread-sensitive lane the ORM work runs on.
                 state_hint = await sync_to_async(
                     guess_us_state, thread_sensitive=False
-                )(_get_client_ip_from_scope(self.scope))
+                )(get_client_ip_from_scope(self.scope))
                 self.chat_interface = ChatInterface(
                     send_json_message_func=self.send_json_message,
                     chat=chat,

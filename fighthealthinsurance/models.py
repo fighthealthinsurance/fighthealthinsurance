@@ -419,7 +419,7 @@ class DemoRequests(models.Model):
     phone = models.CharField(max_length=300, default="", blank=True)
     # Request provenance for these (business/sales) leads. The full IP is
     # stored here -- not ASN-only -- so sales can vet inbound demo requests.
-    # Free-form text rather than GenericIPAddressField: the value comes from the
+    # Free-form text rather than GenericIPAddressField: the value can be the
     # client-controlled X-Forwarded-For header (see audit.get_client_ip) and is
     # never validated, so a malformed/spoofed value must persist instead of
     # raising on write. Bounded to max_length at the write boundary.
@@ -3440,7 +3440,7 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
     asn = models.CharField(max_length=50, blank=True, default="")
     asn_name = models.CharField(max_length=200, blank=True, default="")
     # IP address only stored for professional users (privacy-sensitive).
-    # Free-form text rather than GenericIPAddressField: the value comes from the
+    # Free-form text rather than GenericIPAddressField: the value can be the
     # client-controlled X-Forwarded-For header (see audit.get_client_ip) and is
     # never validated, so a malformed/spoofed value must persist instead of
     # raising on write. Bounded to max_length when applied (TrackingInfo).
@@ -4510,7 +4510,7 @@ class LostStripeSession(models.Model):
     # from Stripe, not the user). Full IP is retained here to investigate
     # abandoned-checkout abuse patterns.
     #
-    # Free-form text rather than GenericIPAddressField: the value originates
+    # Free-form text rather than GenericIPAddressField: the value can come
     # from the client-controlled X-Forwarded-For header and is never validated
     # (see audit.get_client_ip), so a malformed/spoofed value must persist
     # verbatim instead of raising on write -- a raise here fails the webhook and
@@ -4759,7 +4759,7 @@ class OngoingChat(models.Model):
     asn = models.CharField(max_length=50, blank=True, default="")
     asn_name = models.CharField(max_length=200, blank=True, default="")
     # IP address only stored for professional users (privacy-sensitive).
-    # Free-form text rather than GenericIPAddressField: the value comes from the
+    # Free-form text rather than GenericIPAddressField: the value can be the
     # client-controlled X-Forwarded-For header (see audit.get_client_ip) and is
     # never validated, so a malformed/spoofed value must persist instead of
     # raising on write. Bounded to max_length when applied (TrackingInfo).

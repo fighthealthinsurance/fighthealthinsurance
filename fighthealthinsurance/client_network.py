@@ -4,10 +4,10 @@ Shared by the per-address agreement cap (assistant_ip_limit.py) and the LLM
 usage metrics (ml/llm_usage.py), so both read the address one way and key it
 one way.
 
-The address comes from ``CF-Connecting-IP`` only. The generic client-IP
-helper (fhi_users.audit.get_client_ip) trusts the first X-Forwarded-For
-entry, which the caller writes; Cloudflare overwrites this header on every
-request. A request without it (local dev, an in-cluster call) has no address.
+The address comes from ``CF-Connecting-IP`` only, which Cloudflare overwrites
+on every request. The generic client-IP helper (fhi_users.audit.get_client_ip)
+falls back, without it, to the first X-Forwarded-For entry, which the caller
+writes. A request without it (local dev, an in-cluster call) has no address.
 
 Nothing here stores anything. A key is a keyed digest of an address prefix
 and a period, so a period's keys can't be matched with another period's, and
