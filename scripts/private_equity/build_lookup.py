@@ -12,6 +12,7 @@ import argparse
 import csv
 import datetime
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -86,26 +87,37 @@ def load_checks(path: Path | None) -> dict[tuple[str, str], dict]:
         return out
     for r in csv.DictReader(path.open(newline="")):
         key = (r["deal_id"], r["ccn"])
-        if key in out or r["deal"] not in ("checked", "left_out") or r["next"] not in ("", "checked"):
-            raise SystemExit(f"{path.name}: bad or repeated row for {key}")
-        if r["deal"] == "left_out" and not r["reason"]:
-            raise SystemExit(f"{path.name}: {key} is left out with no reason")
+        bad = lambda why: SystemExit(f"{path.name}: {key} {why}")  # noqa: E731
+        if any(v != v.strip() for v in r.values()):
+            raise bad("has a value with spaces around it")
+        if key in out or not re.fullmatch(r"D-\d+", r["deal_id"]) or not re.fullmatch(r"[0-9A-Z]*", r["ccn"]):
+            raise bad("is repeated or is not a deal id and a Medicare number")
+        if r["deal"] not in ("", "checked", "left_out") or r["next"] not in ("", "checked", "differs") or not (r["deal"] or r["next"]):
+            raise bad("has an unknown or empty answer")
+        if r["deal"] == "left_out" and (not r["reason"] or r["next"]):
+            raise bad("is left out with no reason, or also says what came next")
         if r["deal"] == "checked" and not _link(r["source_url"]):
-            raise SystemExit(f"{path.name}: {key} is checked with no source")
+            raise bad("is checked with no source")
+        if r["next"] and not _link(r["next_source_url"]):
+            raise bad("says what came next with no source for it")
         out[key] = r
     return out
 
 
 def _check(checks: dict, row: dict) -> dict:
-    """The review that covers one hospital's row: its own, else the deal's."""
-    return checks.get((row["deal_id"], row["hospital_cms_id"])) or checks.get((row["deal_id"], "")) or {}
+    """The review that covers one hospital's row: its own, else the deal's.
+    "own" says which, since a deal-wide check never looked at this hospital."""
+    own = checks.get((row["deal_id"], row["hospital_cms_id"]))
+    return {**(own or checks.get((row["deal_id"], "")) or {}), "own": own is not None}
 
 
 def held_hospitals(path: Path, checks: dict | None = None) -> dict[str, str]:
     """CCN to deal year, for hospitals the research list marks as still held."""
     out = {}
     for r in csv.DictReader(path.open(newline="")):
-        if _check(checks or {}, r).get("deal") == "left_out":
+        # Left out, or a source differs on "still held": no sign of today's owner.
+        review = _check(checks or {}, r)
+        if review.get("deal") == "left_out" or review.get("next") == "differs":
             continue
         if r["deal_type"] == "LBO" and r["deal_exit_type"] == "Ongoing":
             if out.setdefault(r["hospital_cms_id"], r["deal_year"]) != r["deal_year"]:
@@ -134,7 +146,7 @@ def _serial_year(text: str, row: dict) -> int | None:
 def _link(text: str) -> str:
     """A source link, or "" for anything that is not a plain https address."""
     url = text.strip()
-    return url if url.startswith("https://") and not any(ch.isspace() for ch in url) else ""
+    return url if re.fullmatch(r"https://[^\s/]+\.[^\s/]+(/\S*)?", url) else ""
 
 
 def hospital_history(path: Path, checks: dict | None = None) -> tuple[dict[str, list[dict]], dict]:
@@ -145,28 +157,36 @@ def hospital_history(path: Path, checks: dict | None = None) -> tuple[dict[str, 
     by_ccn: dict[str, list[dict]] = defaultdict(list)
     rows = list(csv.DictReader(path.open(newline="")))
     buyouts, others, no_link = Counter(), Counter(), 0
-    left_out = checked = no_next = still_held = 0
-    shown_hospitals = set()
+    left_out = checked = checked_own = no_next = still_held = differs = 0
+    shown_hospitals, checked_deals = set(), set()
     for r in rows:
         if r["deal_type"] not in DEAL_TYPES or r["deal_exit_type"] not in EXIT_TYPES:
             raise SystemExit(f"hospital deals: unknown type {r['deal_type']!r} / {r['deal_exit_type']!r} ({r['hospital_name']})")
         year = _year(r["deal_year"], "deal year", r)
         deal = {"y": year, "t": DEAL_TYPES[r["deal_type"]]}
-        if deal["t"] != "L":
-            others[year] += 1
-            continue
         review = _check(checks, r)
         if review.get("deal") == "left_out":
             left_out += 1
             continue
+        if deal["t"] != "L":
+            others[year] += 1
+            continue
         buyouts[year] += 1
         shown_hospitals.add(r["hospital_id"])
         if review.get("deal") == "checked":
+            # 2: the source names this hospital. 1: it covers the deal as a whole.
             checked += 1
-            deal["k"] = 1
+            checked_own += review["own"]
+            checked_deals.add(r["deal_id"])
+            deal["k"] = 2 if review["own"] else 1
             if review["next"] == "checked":
                 deal["kx"] = 1
-        if deal["t"] == "L":
+        if review.get("next") == "differs":
+            # A source we read differs on what came next: show none of it.
+            _serial_year(r["deal_exit_date"], r)
+            differs += 1
+            deal["xd"] = 1
+        else:
             deal["xt"] = EXIT_TYPES[r["deal_exit_type"]]
             exit_year = _serial_year(r["deal_exit_date"], r)
             if exit_year is not None and exit_year < year:
@@ -201,6 +221,9 @@ def hospital_history(path: Path, checks: dict | None = None) -> tuple[dict[str, 
         "no_next_rows": no_next,
         "left_out_rows": left_out,
         "checked_rows": checked,
+        "checked_hospital_rows": checked_own,
+        "checked_deals": len(checked_deals),
+        "next_differs_rows": differs,
         "no_purchase_link": no_link,
         "first_year": years[0],
         "last_year": years[-1],

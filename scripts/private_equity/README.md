@@ -98,12 +98,17 @@ not shown.
 
 `deal_checks.csv` (here) is our own review of the list, one row per deal or
 per hospital in a deal (`ccn` blank means every hospital in the deal).
-`checked` means we opened a source that says the buyout happened; `next` is
-`checked` only when a source also supports what the list says came after.
-`left_out` drops a row a source did not support, with the reason. A deal
+`checked` means we opened a source that says the buyout was completed and
+that the buyer was private equity or owned by it. A row with a `ccn` means
+the source names that hospital; a deal-wide row does not vouch for which
+hospitals were in the deal. `next` is `checked` when a source
+(`next_source_url`) supports what the list says came after, and `differs`
+when a source contradicts it: then what came next is not shown and a "still
+held" row gives no sign of today's owner. `left_out` drops a row a source
+did not support, with the reason, from every count. A deal
 with no row here is shown as the list has it and labelled unchecked. Source links are kept only when they are
-plain https addresses. The bundle's `hospital_deals` block counts the whole
-list by year, for the chart of buyouts by year. A past deal is never counted
+plain https addresses. The bundle's `hospital_deals` block counts the list
+by year, less the rows we leave out, for the chart of buyouts by year. A past deal is never counted
 as a sign of today's owner: `signs` in `counts` leaves those hospitals out.
 
 `build_practices.py` also writes `static/private_equity_practice_zips.json`:

@@ -28,11 +28,13 @@ function deal(ul,d){
   li.append(`${d.y}: bought in a private equity buyout.`);
   if(d.u)li.append(' The researchers mark this deal as unclear.');
   if(d.t==='L'){
-    if(d.xt==='O')li.append(' The list shows no later sale.');
+    if(d.xd)li.append(" What the list says came next didn't match a source we read, so we leave it out.");
+    else if(d.xt==='O')li.append(' The list marks this buyout as ongoing, with no later sale.');
     else if(EXITS[d.xt])li.append(` ${d.x?d.x+': ':'Later: '}${EXITS[d.xt]}.`);
     else li.append(" The list doesn't say what happened next.");
   }
-  li.append(d.k?(d.kx?' We read a source for the buyout and for what came next.':' We read a source for the buyout, not for what came next.'):" From the research list; we haven't checked it.");
+  // k: 2 = our source names this hospital, 1 = it covers the buyout as a whole.
+  li.append(d.k===2?(d.kx?" We read a source for this hospital's buyout and for what came next.":" We read a source for this hospital's buyout, not for what came next."):d.k===1?" We read a source for the buyout as a whole. This hospital's place in it, and what came next, are from the research list.":" From the research list; we haven't checked it.");
   for(const [href,text] of [[d.a,'Source for the deal'],[d.xl,'Source for what came next']])if(href&&href.startsWith('https://')){const a=el('a','',text);a.href=href;li.append(' ',a,'.');}
   ul.append(li);
 }
@@ -50,7 +52,7 @@ function show(){
     if(p.f)for(const i of p.f){const s=DATA.firms[i];line(li,`Owned through ${s.firm}, a private equity firm.`,`It owns ${s.company}. Confirmed:`,s.url,'our source');}
     if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record looks like a private equity fund. We haven't confirmed the firm, so we don't name it.");
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
-    if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list shows no later sale.`);
+    if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list marks it as ongoing.`);
     if(p.h){
       if(!p.k)line(li,'Bought in a private equity buyout in the past, on a research list.',"A past buyout doesn't show who owns it today.");
       const ul=el('ul','dw-list');for(const i of p.h)deal(ul,DATA.deals[i]);
