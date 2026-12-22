@@ -134,17 +134,17 @@ narrow a run with `-k`, which matches test, class and module names.
 pip install tox                          # CI uses: uv tool install tox --with tox-uv
 tox -e py313-django52-async-unit         # one suite
 tox -e py313-django52-selenium -- -k appeal_generation   # part of a suite
-tox -e py313-django52-sync -- -k test_no_multiline_hash_comments_in_any_template   # one test by name
+tox -e py313-django52-sync -- -n 0 -k test_no_multiline_hash_comments_in_any_template   # one test by name
 ./scripts/good_to_go.sh --py 313         # pre-push: 8 envs in parallel, with a summary
 ```
 
 | tox env | Tests | Settings class | Notes | CI job |
 | --- | --- | --- | --- | --- |
-| `py313-django52-sync` | `tests/sync/` | `TestSync` | Serial. Does not build the JS; see below. | `tests-sync` |
+| `py313-django52-sync` | `tests/sync/` | `TestSync` | `-n auto`. Does not build the JS; see below. | `tests-sync` |
 | `py313-django52-async` | `tests/async/` | `Test` | `-n auto` | `tests-async` |
 | `py313-django52-async-unit` | `tests/async-unit/` | `Test` | `-n auto` | `tests-async-unit` |
 | `py313-django52-sync-actor` | `tests/sync-actor/` | `TestActor` | Ray actor tests | `tests-sync-actor` |
-| `py313-django52-selenium` | `tests/selenium/` | `TestSync` | Real browser; failed tests rerun twice | `tests-selenium` |
+| `py313-django52-selenium` | `tests/selenium/` | `TestSync` | Real browser, `-n 2`; failed tests rerun once | `tests-selenium` |
 | `py313-django52-temporal` | `tests/temporal/` | `Test` | Downloads the Temporal test server on first run | `tests-temporal` |
 
 - `py312-` and `py311-` variants exist too. CI runs only 3.13. Bare names
@@ -154,8 +154,10 @@ tox -e py313-django52-sync -- -k test_no_multiline_hash_comments_in_any_template
   runs the built `dist/formPersistence.bundle.js` under node and fails when it
   is missing, so build before your first `sync` run and again after a
   TypeScript change: `./scripts/build_static.sh`, or `npm install` and
-  `npm run build` in `fighthealthinsurance/static/js/`. CI builds it first with
-  `./scripts/ci_npm_build.sh`.
+  `npm run build` in `fighthealthinsurance/static/js/`. CI restores the bundles
+  from its cache, or builds them first with `./scripts/ci_npm_build.sh`.
+- `-n auto` starts a worker per core, and each one migrates a database of its
+  own. For a test or two, `-- -n 0` skips that.
 - tox hands your whole shell environment to the tests (`passenv = *` in
   `tox.ini`), so a key you exported for the dev server reaches the test run
   too (one kept only in `.env` does not). Tests must not read it. A test that
@@ -186,7 +188,9 @@ checked.
 ## What CI runs
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `main`
-and on every pull request.
+and on every pull request. Each test job first runs
+`scripts/check_migration_leaves.py`, which fails in a second when two merged
+pull requests both added the next migration.
 
 | Job | Runs |
 | --- | --- |
