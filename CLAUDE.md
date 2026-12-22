@@ -24,12 +24,13 @@ pip install -r requirements.txt -r requirements-dev.txt
 tox
 
 # Run specific test suites
-tox -e py313-django52-sync       # Synchronous tests
+tox -e py313-django52-sync       # Synchronous tests (parallelized)
 tox -e py313-django52-async      # Async tests (parallelized)
 tox -e py313-django52-sync-actor # Ray actor tests
 
-# Run one test by name (each env collects its whole directory, so narrow with -k)
-tox -e py313-django52-sync -- -k test_no_multiline_hash_comments_in_any_template
+# Run one test by name (each env collects its whole directory, so narrow with -k;
+# -n 0 skips starting a worker, with its own database, per core)
+tox -e py313-django52-sync -- -n 0 -k test_no_multiline_hash_comments_in_any_template
 
 # Code formatting
 tox -e py313-black                                     # Check (what CI runs)

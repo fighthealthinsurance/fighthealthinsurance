@@ -1,4 +1,7 @@
 [coverage:run]
+# Python 3.12's sys.monitoring: the same lines as the default tracer, without
+# the quarter it adds to a test run. Python 3.11 warns and uses the default.
+core = sysmon
 omit =
     tests/*
     */tests/*
