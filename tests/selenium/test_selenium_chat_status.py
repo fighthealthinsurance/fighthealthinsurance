@@ -46,8 +46,8 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_city", "TestCity")
         self.type("input#store_state", "CA")
         self.type("input#store_zip", "12345")
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
 
     def test_chat_consent_and_interface_loads(self):
         """Test that chat consent page loads and redirects to chat interface."""
@@ -59,7 +59,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
 
         # Fill and submit consent form
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # The chat interface should load after redirect
         self.wait_for_chat_interface()
@@ -69,7 +69,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -138,7 +138,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -193,7 +193,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -219,7 +219,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -247,7 +247,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -275,7 +275,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -328,7 +328,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -387,7 +387,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -503,7 +503,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
 
         # Submit the consent form so the preference is saved to localStorage
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
         self.wait_for_chat_interface()
         self.wait_for_page_ready(localstorage_key="fhi_user_info")
         time.sleep(1)
@@ -538,7 +538,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -580,7 +580,7 @@ class SeleniumChatStatusMessagesTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Set up chat session
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()

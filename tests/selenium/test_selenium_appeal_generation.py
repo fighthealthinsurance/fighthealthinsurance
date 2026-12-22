@@ -43,7 +43,7 @@ class SeleniumTestAppealGeneration(FHISeleniumBase, StaticLiveServerTestCase):
         self.assert_title_eventually(
             "Fight Your Health Insurance Denial -- Use AI to Generate Your Health Insurance Appeal"
         )
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
         self.type("input#store_fname", "First NameTest")
         # pii error should not be present (we have not clicked submit)
@@ -55,10 +55,10 @@ class SeleniumTestAppealGeneration(FHISeleniumBase, StaticLiveServerTestCase):
         self.assert_title_eventually(
             "Fight Your Health Insurance Denial -- Use AI to Generate Your Health Insurance Appeal"
         )
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
         self.type("input#store_fname", "First NameTest")
-        self.click("button#submit")
+        self.click_when_still("button#submit")
         # Now we should not have changed pages and pii error should show up
         self.assert_element("div#pii_error")
         self.assert_title_eventually("Upload your Health Insurance Denial")
@@ -82,7 +82,7 @@ class SeleniumTestAppealGeneration(FHISeleniumBase, StaticLiveServerTestCase):
 
             file_input.send_keys(path_to_image)
             for box in ("privacy", "tos", "personalonly"):
-                self.click(f"input#{box}")
+                self.tick(f"input#{box}")
             self.click("button#submit")
             # The OCR should process the image (even if it doesn't find text)
             # Wait for page to process and redirect
@@ -96,7 +96,7 @@ class SeleniumTestAppealGeneration(FHISeleniumBase, StaticLiveServerTestCase):
         self.assert_title_eventually(
             "Fight Your Health Insurance Denial -- Use AI to Generate Your Health Insurance Appeal"
         )
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
         self.type("input#store_fname", "First NameTest")
         self.type("input#store_lname", "LastName")
@@ -109,12 +109,12 @@ Your claim for Truvada has been denied as not medically necessary.
 Sincerely,
 Cheap-O-Insurance-Corp""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
         self.assert_title_eventually("Upload your Health Insurance Denial")
-        self.click("button#submit")
+        self.click_when_still("button#submit")
         self.assert_title_eventually("Optional: Health History")
         self.click("button#next")
         self.assert_title_eventually("Optional: Add Plan Documents")
@@ -158,7 +158,7 @@ Cheap-O-Insurance-Corp""",
         self.assert_title_eventually(
             "Fight Your Health Insurance Denial -- Use AI to Generate Your Health Insurance Appeal"
         )
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
         self.type("input#store_fname", "First NameTest")
         self.type("input#store_lname", "LastName")
@@ -171,11 +171,11 @@ Your claim for Truvada has been denied as not medically necessary.
 Sincerely,
 Cheap-O-Insurance-Corp""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
         self.assert_title_eventually("Optional: Health History")
         self.click("button#next")
         self.assert_title_eventually("Optional: Add Plan Documents")
@@ -191,7 +191,7 @@ Cheap-O-Insurance-Corp""",
         self.assert_title_eventually(
             "Fight Your Health Insurance Denial -- Use AI to Generate Your Health Insurance Appeal"
         )
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
         self.type("input#store_fname", "First NameTest")
         self.type("input#store_lname", "LastName")
@@ -204,11 +204,11 @@ Your claim for Truvada has been denied as not medically necessary.
 Sincerely,
 Cheap-O-Insurance-Corp""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
         self.assert_title_eventually("Optional: Health History")
         self.click("button#next")
         self.assert_title_eventually("Optional: Add Plan Documents")
@@ -260,17 +260,17 @@ Cheap-O-Insurance-Corp"""
         self.assert_title_eventually(
             "Fight Your Health Insurance Denial -- Use AI to Generate Your Health Insurance Appeal"
         )
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
         self.type("input#store_fname", test_fname)
         self.type("input#store_lname", test_lname)
         self.type("input#email", test_email)
         self.type("textarea#denial_text", test_denial)
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         # Move to next page
         self.assert_title_eventually("Optional: Health History")
@@ -316,18 +316,18 @@ Cheap-O-Insurance-Corp"""
 
         # Fill out scan form and submit
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.type("input#store_fname", test_fname)
         self.type("input#store_lname", test_lname)
         self.type("input#email", test_email)
         self.type("textarea#denial_text", test_denial)
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         # Health History page - should have back button to scan
         self.assert_title_eventually("Optional: Health History")
@@ -360,18 +360,18 @@ Cheap-O-Insurance-Corp"""
 
         # Fill out scan form and submit
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.type("input#store_fname", test_fname)
         self.type("input#store_lname", test_lname)
         self.type("input#email", test_email)
         self.type("textarea#denial_text", test_denial)
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         # Health History page
         self.assert_title_eventually("Optional: Health History")
@@ -431,7 +431,7 @@ Cheap-O-Insurance-Corp"""
         first_health = "First appeal health history"
 
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.type("input#store_fname", "FirstAppeal")
@@ -443,18 +443,18 @@ Cheap-O-Insurance-Corp"""
 Your claim for Truvada has been denied.
 Sincerely, InsuranceCo""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         self.assert_title_eventually("Optional: Health History")
         self.type("textarea#health_history", first_health)
 
         # Now start a SECOND appeal (new session)
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         second_email = "second_appeal@test.com"
@@ -467,11 +467,11 @@ Sincerely, InsuranceCo""",
 Your claim for different treatment has been denied.
 Sincerely, OtherInsuranceCo""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         # On health history page for second appeal
         self.assert_title_eventually("Optional: Health History")
@@ -503,7 +503,7 @@ Sincerely, OtherInsuranceCo""",
         Test that the meta tags for form persistence are rendered in the page.
         """
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         # Fill in and submit to get a session
@@ -516,11 +516,11 @@ Sincerely, OtherInsuranceCo""",
 Your claim has been denied.
 Sincerely, InsuranceCo""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         # On health history page - should have meta tags
         self.assert_title_eventually("Optional: Health History")
@@ -550,7 +550,7 @@ Sincerely, InsuranceCo""",
         test_health = "Health history to restore"
 
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.type("input#store_fname", "BackGetTest")
         self.type("input#store_lname", "User")
         self.type("input#email", "backget@test.com")
@@ -560,11 +560,11 @@ Sincerely, InsuranceCo""",
 Your claim has been denied.
 Sincerely, InsuranceCo""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         # On health history page
         self.assert_title_eventually("Optional: Health History")
@@ -614,18 +614,18 @@ Cheap-O-Insurance-Corp"""
 
         # Go through the flow to reach Categorize
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.type("input#store_fname", test_fname)
         self.type("input#store_lname", test_lname)
         self.type("input#email", test_email)
         self.type("textarea#denial_text", test_denial)
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         self.assert_title_eventually("Optional: Health History")
         self.click("button#next")
@@ -665,18 +665,18 @@ Cheap-O-Insurance-Corp"""
 
         # Go through the flow to reach Questions
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.type("input#store_fname", test_fname)
         self.type("input#store_lname", test_lname)
         self.type("input#email", test_email)
         self.type("textarea#denial_text", test_denial)
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         self.assert_title_eventually("Optional: Health History")
         self.click("button#next")
@@ -721,18 +721,18 @@ Cheap-O-Insurance-Corp"""
 
         # Go through the flow to reach Generate Appeal
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.type("input#store_fname", test_fname)
         self.type("input#store_lname", test_lname)
         self.type("input#email", test_email)
         self.type("textarea#denial_text", test_denial)
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         self.assert_title_eventually("Optional: Health History")
         self.click("button#next")

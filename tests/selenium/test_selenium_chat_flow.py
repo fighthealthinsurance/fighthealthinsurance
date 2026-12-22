@@ -42,8 +42,8 @@ class SeleniumChatFlowTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_city", "TestCity")
         self.type("input#store_state", "CA")
         self.type("input#store_zip", "12345")
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
 
     def test_chat_consent_stores_user_info_in_localstorage(self):
         """Test that user info from consent form is stored in localStorage."""
@@ -53,7 +53,7 @@ class SeleniumChatFlowTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Fill and submit consent form
         test_email = "localstorage_test@example.com"
         self.fill_consent_form(email=test_email)
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -84,7 +84,7 @@ class SeleniumChatFlowTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Fill and submit consent form with a unique email
         test_email = f"chat_email_test_{int(time.time())}@example.com"
         self.fill_consent_form(email=test_email)
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -129,7 +129,7 @@ class SeleniumChatFlowTest(FHISeleniumBase, StaticLiveServerTestCase):
         # Fill and submit consent form
         test_email = "userinfo_test@example.com"
         self.fill_consent_form(email=test_email)
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -177,8 +177,8 @@ class SeleniumExplainDenialChatFlowTest(FHISeleniumBase, StaticLiveServerTestCas
         self.type("input#store_city", "DenialCity")
         self.type("input#store_state", "NY")
         self.type("input#store_zip", "67890")
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
 
     def test_explain_denial_page_loads(self):
         """Test that the explain denial page loads correctly."""
@@ -207,7 +207,7 @@ class SeleniumExplainDenialChatFlowTest(FHISeleniumBase, StaticLiveServerTestCas
         self.fill_consent_fields(email=test_email)
 
         # Submit form
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for redirect to chat
         self.wait_for_chat_interface()
@@ -241,7 +241,7 @@ class SeleniumExplainDenialChatFlowTest(FHISeleniumBase, StaticLiveServerTestCas
         self.fill_consent_fields(email=test_email)
 
         # Submit form
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()
@@ -286,7 +286,7 @@ class SeleniumExplainDenialChatFlowTest(FHISeleniumBase, StaticLiveServerTestCas
         self.fill_consent_fields(email=test_email)
 
         # Submit form
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface
         self.wait_for_chat_interface()
@@ -338,7 +338,7 @@ Insurance Company"""
         self.fill_consent_fields(email=test_email)
 
         # Submit form
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Should redirect to chat interface
         self.wait_for_chat_interface()
@@ -396,9 +396,9 @@ class SeleniumExistingChatTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_fname", "Existing")
         self.type("input#store_lname", "User")
         self.type("input#email", email)
-        self.click("input#tos")
-        self.click("input#privacy")
-        self.click("button[type='submit']")
+        self.tick("input#tos")
+        self.tick("input#privacy")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface
         self.wait_for_chat_interface()
@@ -433,11 +433,11 @@ class SeleniumExistingChatTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("textarea#denial_text", denial_text)
 
         # TOS/privacy checkboxes are required (not stored in localStorage)
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
 
         # Submit (other fields should be pre-filled)
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface
         self.wait_for_chat_interface()
@@ -497,10 +497,10 @@ class SeleniumExistingChatTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_fname", "External")
         self.type("input#store_lname", "Tester")
         self.type("input#email", email)
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
         # External models defaults to on; no need to click
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat
         self.wait_for_chat_interface()
@@ -539,9 +539,9 @@ class SeleniumExistingChatTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_city", "PrefillCity")
         self.type("input#store_state", "TX")
         self.type("input#store_zip", "54321")
-        self.click("input#tos")
-        self.click("input#privacy")
-        self.click("button[type='submit']")
+        self.tick("input#tos")
+        self.tick("input#privacy")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat
         self.wait_for_chat_interface()
@@ -589,8 +589,8 @@ class SeleniumExistingChatTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_fname", "External")
         self.type("input#store_lname", "Tester")
         self.type("input#email", email)
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
         # External models defaults to on; no need to click
 
         # Add denial text
@@ -598,7 +598,7 @@ class SeleniumExistingChatTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("textarea#denial_text", denial_text)
 
         # Submit
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load
         self.wait_for_chat_interface()

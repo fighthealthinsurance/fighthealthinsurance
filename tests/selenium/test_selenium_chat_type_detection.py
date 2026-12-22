@@ -55,8 +55,8 @@ class SeleniumPatientChatTypeTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_city", "TestCity")
         self.type("input#store_state", "CA")
         self.type("input#store_zip", "12345")
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
 
     def test_patient_consent_creates_patient_session(self):
         """Test that patient consent flow stores user info in localStorage."""
@@ -64,9 +64,10 @@ class SeleniumPatientChatTypeTest(FHISeleniumBase, StaticLiveServerTestCase):
 
         test_email = f"patient_chat_type_{int(time.time())}@example.com"
         self.fill_consent_form(email=test_email)
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
         # Wait for chat interface to load and localStorage to be populated
+        self.wait_for_chat_interface()
         self.wait_for_page_ready(localstorage_key="fhi_user_info")
 
         # Verify user info is stored in localStorage (patient flow)
@@ -88,8 +89,9 @@ class SeleniumPatientChatTypeTest(FHISeleniumBase, StaticLiveServerTestCase):
 
         test_email = f"patient_no_lead_{int(time.time())}@example.com"
         self.fill_consent_form(email=test_email)
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
+        self.wait_for_chat_interface()
         self.wait_for_page_ready(localstorage_key="fhi_user_info")
 
         # Patient consent should NOT create a ChatLeads entry
@@ -110,11 +112,12 @@ class SeleniumPatientChatTypeTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_fname", "ExplainType")
         self.type("input#store_lname", "Tester")
         self.type("input#email", test_email)
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
 
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
 
+        self.wait_for_chat_interface()
         self.wait_for_page_ready(localstorage_key="fhi_user_info")
 
         # Verify user info stored
