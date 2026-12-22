@@ -2559,7 +2559,31 @@ class ChooseEscalationLetter(View):
         if escalation is None:
             return HttpResponseRedirect(reverse("scan"))
 
-        from fighthealthinsurance.escalation_addresses import sanitize_http_url
+        from fighthealthinsurance.escalation_addresses import (
+            get_recipients_for_denial,
+            sanitize_http_url,
+        )
+
+        # Who we'd send this kind of letter to today. The draft can be older
+        # than that: saved from a page left open, or its details not refreshed.
+        current = next(
+            (
+                r
+                for r in get_recipients_for_denial(escalation.for_denial)
+                if r.recipient_type == escalation.recipient_type
+                and r.name == escalation.recipient_name
+            ),
+            None,
+        )
+        address, phone, url = (
+            (current.address, current.phone, current.url)
+            if current
+            else (
+                escalation.recipient_address,
+                escalation.recipient_phone,
+                escalation.recipient_url,
+            )
+        )
 
         return render(
             request,
@@ -2567,11 +2591,12 @@ class ChooseEscalationLetter(View):
             context={
                 "letter_text": escalation.letter_text,
                 "recipient_name": escalation.recipient_name,
-                "recipient_address": escalation.recipient_address,
-                "recipient_phone": escalation.recipient_phone,
+                "recipient_is_current": current is not None,
+                "recipient_address": address,
+                "recipient_phone": phone,
                 # The stored URL is linkified in the template; never render
                 # a non-http(s) scheme as a clickable link.
-                "recipient_url": sanitize_http_url(escalation.recipient_url),
+                "recipient_url": sanitize_http_url(url),
                 "recipient_type": escalation.recipient_type,
                 "user_email": cleaned["email"],
                 "denial_id": cleaned["denial_id"],

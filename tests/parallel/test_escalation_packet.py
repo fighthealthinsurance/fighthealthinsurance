@@ -933,7 +933,6 @@ class RegulatorLetterPromptTest(TestCase):
         prompt = make_regulator_letter_prompt(denial, recipient)
         self.assertIn("peer-to-peer", prompt.lower())
 
-
     def _prompt_for_letter(self, denial_text):
         recipient = EscalationRecipient(recipient_type="doi", name="Regulator")
         return make_regulator_letter_prompt(
@@ -1320,6 +1319,45 @@ class EscalationPacketViewTest(TestCase):
         self.assertTrue(escalation.chosen)
         self.assertTrue(escalation.edited)
         self.assertEqual(escalation.letter_text, "User-edited text.")
+
+    def _review_state_letter(self, recipient_name):
+        """The review page for a saved California letter with an old link."""
+        self.denial.your_state = "CA"
+        self.denial.save()
+        escalation = RegulatorEscalation.objects.create(
+            for_denial=self.denial,
+            hashed_email=self.denial.hashed_email,
+            recipient_type=RegulatorEscalation.RECIPIENT_DOI,
+            recipient_name=recipient_name,
+            recipient_url="https://example.com/old",
+            letter_text="Original draft.",
+        )
+        return self.client.post(
+            reverse("choose_escalation_letter"),
+            {
+                "denial_id": str(self.denial.denial_id),
+                "email": self.email,
+                "semi_sekret": self.denial.semi_sekret,
+                "escalation_uuid": escalation.uuid,
+                "letter_text": "Final text.",
+            },
+        )
+
+    def test_review_page_shows_current_contact_details(self):
+        current = next(
+            r
+            for r in get_recipients_for_denial(self.denial)
+            if r.recipient_type == RegulatorEscalation.RECIPIENT_DOI
+        )
+        response = self._review_state_letter(current.name)
+        self.assertNotContains(response, "https://example.com/old")
+        self.assertContains(response, current.url)
+        self.assertContains(response, "ready to send")
+
+    def test_review_page_flags_a_letter_to_a_former_recipient(self):
+        response = self._review_state_letter("California Department of Insurance")
+        self.assertContains(response, 'id="escalation-recipient-changed"')
+        self.assertNotContains(response, "ready to send")
 
     def test_review_page_does_not_linkify_non_http_stored_url(self):
         """Stored recipient URLs are linkified on the review page; a

@@ -13,6 +13,16 @@ Fight Your Health Insurance Denial: Send your regulator letter
 {% block content %}
 <div class="container-narrow">
 
+{% if not recipient_is_current %}
+<div class="alert-box alert-box-warning" id="escalation-recipient-changed">
+  <h3>Check who this letter goes to</h3>
+  <p>
+    We saved your letter to <strong>{{ recipient_name }}</strong>, but that is
+    no longer who we'd suggest for your plan. Go back to all regulator letters
+    to see who we suggest now.
+  </p>
+</div>
+{% else %}
 <div class="alert-box alert-box-success">
   <h3>📨 Your regulator letter is ready to send</h3>
   <p>
@@ -20,6 +30,7 @@ Fight Your Health Insurance Denial: Send your regulator letter
     Review it, fill in any remaining personal details, then send it.
   </p>
 </div>
+{% endif %}
 
 <div class="alert-box" style="background:#f8f9fa; border:1px solid #dee2e6; padding:1rem;">
   <h4 style="margin-top:0;">Recipient</h4>
