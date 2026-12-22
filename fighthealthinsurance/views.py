@@ -117,6 +117,7 @@ from fighthealthinsurance.type_utils import User
 from fighthealthinsurance.email_utils import is_blocked_email
 from fighthealthinsurance.static_data import read_static_text
 from fighthealthinsurance.utils import (
+    avoiding_the_bills_page_enabled,
     denial_watch_page_enabled,
     is_valid_denial_id,
     ai_assistants_page_enabled,
@@ -609,15 +610,51 @@ class CoverageCostsView(StaticIshView):
     template_name = "coverage_costs.html"
 
 
-class AvoidingTheBillsView(StaticIshView):
-    """Avoiding the Bills: staying in network before care, and the rules and
-    letters for when a network fails you. An early work in progress (phase
-    0 of the care navigator); its rules and letters live in avoiding_bills."""
+class StagedPageView(StaticIshView):
+    """A page that serves 404 until ``page_enabled`` says it is live.
+
+    The check wraps the cached view, not ``get``, for the reasons
+    MedicaidEligibilityView gives: switching the page off takes effect at
+    once even with a cached 200, and OPTIONS can't find the route either.
+    """
+
+    @staticmethod
+    def page_enabled() -> bool:
+        raise NotImplementedError
+
+    @classonlymethod
+    def as_view(  # type: ignore[override]
+        cls, **initkwargs: typing.Any
+    ) -> typing.Callable[..., HttpResponseBase]:
+        cached_view = super().as_view(**initkwargs)
+
+        @functools.wraps(cached_view)
+        def view(
+            request: HttpRequest, *args: typing.Any, **kwargs: typing.Any
+        ) -> HttpResponseBase:
+            if not cls.page_enabled():
+                raise Http404("This page is not available yet.")
+            return cached_view(request, *args, **kwargs)
+
+        return view
+
+
+class AvoidingTheBillsView(StagedPageView):
+    """Avoiding the Bills, the insurance navigation page: staying in network
+    before care, the rules and letters for when a network fails you, care
+    that charges by income, and which hospitals report a private equity
+    owner. Very early, so staged behind AVOIDING_THE_BILLS_PAGE_ENABLED; its
+    rules and letters live in avoiding_bills."""
 
     template_name = "avoiding_the_bills.html"
 
+    @staticmethod
+    def page_enabled() -> bool:
+        return avoiding_the_bills_page_enabled()
+
     def get_context_data(self, **kwargs):
         from fighthealthinsurance import avoiding_bills
+        from fighthealthinsurance.hospital_ownership import load_ownership
 
         context = super().get_context_data(**kwargs)
         context["page_title"] = avoiding_bills.PAGE_TITLE
@@ -631,6 +668,10 @@ class AvoidingTheBillsView(StaticIshView):
             for slug, letter in avoiding_bills.letters_by_slug().items()
         }
         context["chat_slug"] = avoiding_bills.CHAT_SLUG
+        context["emergency_rules"] = avoiding_bills.EMERGENCY_RULES
+        context["lower_cost_care"] = avoiding_bills.LOWER_COST_CARE
+        context["health_center_finder_url"] = avoiding_bills.HEALTH_CENTER_FINDER_URL
+        context["ownership"] = load_ownership()
         return context
 
 

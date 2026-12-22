@@ -1,15 +1,23 @@
 """
-Avoiding the Bills: Navigating Your Health Insurance (phase 0).
+Avoiding the Bills: Navigating Your Health Insurance (very early).
 
-The care-navigator side of the site: what a patient can do BEFORE a bill to
-stay in network, and the federal rules that protect them when a network
-fails them. Phase 0 is free and data-free: the rules, a script for calling
-the plan, and fill-in letters. Later phases add provider-directory checks
-(the CMS-mandated FHIR directories some payers publish) and cost estimates.
+Insurance navigation, not care navigation: what a patient can do BEFORE a
+bill to stay in network, and the federal rules that protect them when a
+network fails them. It never says what care someone needs, how soon, or
+where to get it; the page opens by sending emergencies to 911. This first
+version has the rules, a script for calling the plan, fill-in letters, care
+that charges by income, and the hospitals that report a private equity owner
+(hospital_ownership.py). Later ones add provider-directory checks (the
+CMS-mandated FHIR directories some payers publish) and cost estimates.
+
+The page (``avoiding_the_bills.html``) is staged behind
+AVOIDING_THE_BILLS_PAGE_ENABLED: on in Dev/Test, 404 in production. The
+chat's block is not behind the flag, but it names the page only while the
+page is live.
 
 This module is the one place that states the rules and holds the letters,
-so the page (``avoiding_the_bills.html``) and the chat's prompt block
-(``chat_prompt_block``) cannot drift apart.
+so the page and the chat's prompt block (``chat_prompt_block``) cannot
+drift apart.
 
 Every rule here was checked against the statute or regulation text it cites
 (December 2026): the U.S. Code for the No Surprises Act sections and the
@@ -22,6 +30,8 @@ chat model (it would repeat URLs it cannot check).
 import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional
+
+from fighthealthinsurance.utils import avoiding_the_bills_page_enabled
 
 PAGE_TITLE = "Avoiding the Bills: Navigating Your Health Insurance"
 PAGE_PATH = "/avoiding-the-bills"
@@ -159,6 +169,109 @@ PROTECTIONS: tuple[Protection, ...] = (
         reaches=UNINSURED_OR_SELF_PAY,
         citation="45 C.F.R. §§ 149.610 and 149.620",
         source_url="https://www.ecfr.gov/current/title-45/section-149.620",
+    ),
+)
+
+
+# Why nobody should stop to check a network in an emergency. Page only: these
+# sit under the 911 notice, before anything about networks.
+EMERGENCY_RULES: tuple[Protection, ...] = (
+    Protection(
+        slug="er-must-see-you",
+        name="The emergency room has to see you",
+        what_you_get=(
+            "The hospital must examine you and, if it's an emergency, treat "
+            "you until you're stable or transfer you properly, whether or not "
+            "you have insurance. It can't hold that up to ask how you'll pay."
+        ),
+        reaches=(
+            "Everyone, at any hospital that takes Medicare and has an "
+            "emergency department."
+        ),
+        citation="42 U.S.C. § 1395dd",
+        source_url="https://www.law.cornell.edu/uscode/text/42/1395dd",
+    ),
+    Protection(
+        slug="emergency-any-network",
+        name="Employer and individual plans: any emergency room, in-network prices",
+        what_you_get=(
+            "A plan that covers emergency care must cover it without prior "
+            "authorization, in or out of network, and can't charge you more "
+            "than its in-network cost sharing. This covers hospital emergency "
+            "rooms and freestanding emergency rooms, but usually not urgent "
+            "care centers."
+        ),
+        reaches=NSA_PLANS,
+        citation="Public Health Service Act § 2799A-1(a) (42 U.S.C. § 300gg-111(a))",
+        source_url="https://www.law.cornell.edu/uscode/text/42/300gg-111",
+    ),
+    Protection(
+        slug="emergency-medicare-advantage",
+        name="Medicare Advantage: emergency care anywhere, no approval needed",
+        what_you_get=(
+            "The plan must pay for emergency care in or out of its network, "
+            "with no prior authorization, going by your symptoms and not the "
+            "final diagnosis."
+        ),
+        reaches=MEDICARE_ADVANTAGE_PLANS,
+        citation="42 C.F.R. § 422.113(b)(2)",
+        source_url="https://www.ecfr.gov/current/title-42/section-422.113",
+    ),
+    Protection(
+        slug="emergency-medicaid",
+        name="Medicaid: emergency care in or out of network",
+        what_you_get=(
+            "The plan must cover emergency services whether or not the "
+            "provider has a contract with it."
+        ),
+        reaches=MEDICAID_MANAGED_CARE_PLANS,
+        citation="42 C.F.R. § 438.114(c)",
+        source_url="https://www.ecfr.gov/current/title-42/section-438.114",
+    ),
+)
+
+# Where the page's ZIP box goes: HRSA's own finder reads ``?zip=``, so the
+# ZIP goes from the browser to HRSA and never reaches us.
+HEALTH_CENTER_FINDER_URL = "https://findahealthcenter.hrsa.gov/"
+
+# Places that must charge less to people who can't afford the full price.
+# Page only, like EMERGENCY_RULES.
+LOWER_COST_CARE: tuple[Protection, ...] = (
+    Protection(
+        slug="health-centers",
+        name="Community health centers: a sliding fee scale",
+        what_you_get=(
+            "Federally funded health centers set what you pay by your income: "
+            "a full discount at or below the federal poverty guidelines "
+            "(there may be a small fee), part of the price up to twice that, "
+            "and the full price above it. They can't turn you away because "
+            "you can't pay."
+        ),
+        reaches=(
+            "Everyone, with or without insurance. If you have insurance, ask "
+            "whether the center is in network too."
+        ),
+        citation="42 U.S.C. § 254b(k)(3)(G) and 42 C.F.R. § 51c.303(f)",
+        source_url="https://www.law.cornell.edu/uscode/text/42/254b",
+    ),
+    Protection(
+        slug="hospital-financial-assistance",
+        name="Nonprofit hospitals: financial assistance (charity care)",
+        what_you_get=(
+            "A tax-exempt hospital must have a written financial assistance "
+            "policy that says who gets free or discounted care and how to "
+            "apply. If you qualify, it can't charge you more for emergency or "
+            "medically necessary care than it generally bills insured "
+            "patients. You can still apply after the bill comes: the hospital "
+            "must take applications for at least 240 days from its first bill "
+            "after you leave."
+        ),
+        reaches=(
+            "Patients of tax-exempt nonprofit hospitals who meet the "
+            "hospital's own income rules. Ask even if you have insurance."
+        ),
+        citation="26 U.S.C. § 501(r)(4)-(6) and 26 C.F.R. § 1.501(r)-1(b)(3)",
+        source_url="https://www.law.cornell.edu/uscode/text/26/501",
     ),
 )
 
@@ -532,6 +645,14 @@ def chat_prompt_block() -> str:
     )
     letters = "\n".join(f"- {letter.title}" for letter in LETTERS)
     reminders = "\n".join(f"- {r.chat_note}" for r in REMINDERS)
+    # Name the page only while it is live, so nobody is sent to a 404.
+    if avoiding_the_bills_page_enabled():
+        letters_intro = (
+            f"Our page {PAGE_PATH} has fill-in letters for these; you can draft "
+            "a tailored version of any of them:"
+        )
+    else:
+        letters_intro = "You can draft a tailored letter for any of these:"
     return f"""***AVOIDING THE BILLS: NETWORKS AND SURPRISE BILLS***
 When someone asks whether a provider is in network, is about to get care, has a doctor leaving their network, can't find an in-network provider, or got an out-of-network or surprise bill, help them using these rules. Each says which plans it applies to; ask what kind of plan they have (employer, Marketplace, Medicare Advantage, Medicaid, Original Medicare, none) before relying on one, and never apply a rule to a plan it doesn't reach. Cite only these sections, as written.
 {rules}
@@ -540,6 +661,6 @@ Before care, suggest they call the plan (not just the provider's office) and ask
 {reminders}
 To point them at their plan's provider directory or member page, check the link with check_links first; if you don't know the exact page, send them to the plan's home page or the member services number on their card.
 
-Our page {PAGE_PATH} has fill-in letters for these; you can draft a tailored version of any of them:
+{letters_intro}
 {letters}
 Original Medicare has no network: what matters there is whether the provider accepts Medicare (and accepts assignment)."""

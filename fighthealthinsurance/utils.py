@@ -2512,6 +2512,15 @@ def medicaid_eligibility_page_enabled() -> bool:
     return bool(getattr(settings, "MEDICAID_ELIGIBILITY_PAGE_ENABLED", False))
 
 
+def avoiding_the_bills_page_enabled() -> bool:
+    """Whether the Avoiding the Bills insurance navigation page is live.
+
+    The view and the chat's prompt block both ask here, so the chat never
+    sends someone to a page that serves 404.
+    """
+    return bool(getattr(settings, "AVOIDING_THE_BILLS_PAGE_ENABLED", False))
+
+
 def arena_rankings_page_enabled() -> bool:
     """Whether the public Appeal Arena rankings page is live.
 

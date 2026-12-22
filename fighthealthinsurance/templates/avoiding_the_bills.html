@@ -3,7 +3,7 @@
 
 {% block title %}{{ page_title }}{% endblock title %}
 {% block metatitle %}{{ page_title }} - Fight Health Insurance{% endblock metatitle %}
-{% block metadescription %}How to stay in network before you get care, the federal rules that protect you when a network fails you, and free fill-in letters. An early work in progress.{% endblock metadescription %}
+{% block metadescription %}Insurance navigation, not medical care: how to stay in network before you get care, the federal rules that protect you when a network fails you, and free fill-in letters. A very early work in progress. In an emergency, call 911.{% endblock metadescription %}
 
 {% block scriptmagic %}
 <script>
@@ -38,12 +38,16 @@
 
 {% block content %}
 {% comment %}
-Avoiding the Bills (AvoidingTheBillsView), phase 0 of the care navigator.
-The rules, the call script, the evidence checklist and the letters all come
-from avoiding_bills.py, which the chat's prompt block also reads; change
-them there, not here. The page says plainly, in the hero and in the banner
-under it, that it is an early work in progress: keep both until the
-navigator's later phases land and the page has been reviewed.
+Avoiding the Bills (AvoidingTheBillsView): insurance navigation, not care
+navigation. Off in production (AVOIDING_THE_BILLS_PAGE_ENABLED). The rules,
+the call script, the evidence checklist and the letters all come from
+avoiding_bills.py, which the chat's prompt block also reads; change them
+there, not here. The hospital owners come from hospital_ownership.py.
+
+Keep the emergency section first, before anything about networks: nobody
+should read about directories in an emergency. The page says plainly, in the
+hero and in the banner, that it is very early: keep both until the later
+phases land and the page has been reviewed.
 {% endcomment %}
 <!-- Hero Section -->
 <section id="avoiding-bills-hero" class="slider">
@@ -51,9 +55,9 @@ navigator's later phases land and the page has been reviewed.
         <div class="caption">
             <div class="hero-inner" style="max-width: 900px;">
                 <div class="hero-badge">
-                    <span class="fhi-badge fhi-badge-warning wip-badge">Early work in progress</span>
+                    <span class="fhi-badge fhi-badge-warning wip-badge">Very early work in progress</span>
                 </div>
-                <p class="hero-tagline">The cheapest bill to fight is the one you never get</p>
+                <p class="hero-tagline">Help with your insurance, not medical advice. In an emergency, <a href="tel:911">call 911</a>.</p>
                 <h1 class="hero-headline">Avoiding the Bills</h1>
                 <p class="hero-subcopy">Navigating your health insurance: how to check that your care is in network before you get it, the rules that protect you when a network fails you, and free letters to send your plan.</p>
                 <div class="hero-cta-group">
@@ -68,12 +72,52 @@ navigator's later phases land and the page has been reviewed.
     </div>
 </section>
 
+<!-- Emergencies first -->
+<section id="need-care-now" class="fhi-section fhi-section-tight">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <div class="fhi-notice fhi-notice-danger bills-notice" role="note" id="emergency">
+            <h2>Emergency? Call <a href="tel:911">911</a> now</h2>
+            <p>If someone could die or be permanently harmed, call 911 or go to the closest emergency room. <strong>Don't stop to check your network, call your plan or read this page.</strong> Not sure? Treat it as an emergency.</p>
+            <ul>
+                <li><strong>Suicide or mental health crisis:</strong> call or text <a href="tel:988">988</a>, any time.</li>
+                <li><strong>Poisoning or overdose:</strong> call Poison Help at <a href="tel:18002221222">1-800-222-1222</a>. If the person has collapsed, is having a seizure, has trouble breathing or can't be woken, call 911.</li>
+            </ul>
+        </div>
+        <div class="fhi-notice fhi-notice-info bills-notice" role="note" id="urgent-care">
+            <h2>Can't wait, but not an emergency?</h2>
+            <p>If it isn't life-threatening but you can't get in to see your own doctor soon enough:</p>
+            <ul>
+                <li><strong>Urgent care</strong> is an option, and usually costs much less than an emergency room. If you have time, check that it's in network: the emergency billing rules usually don't cover urgent care centers.</li>
+                <li><strong>Check that it really is urgent care.</strong> Some walk-in places are freestanding emergency rooms, which bill like a hospital's. Ask &ldquo;Are you an urgent care center or an emergency room?&rdquo;</li>
+                <li><strong>A nurse advice line</strong> can help you decide where to go. Many plans have one; look on the back of your card.</li>
+                <li><strong>Your doctor's office</strong> may have a same-day, phone or video visit.</li>
+            </ul>
+            <p>MedlinePlus explains <a href="https://medlineplus.gov/ency/patientinstructions/000593.htm" target="_blank" rel="noopener noreferrer">when to use the emergency room and when to use urgent care</a>.</p>
+        </div>
+        <div class="fhi-accordion">
+            <details class="fhi-accordion-item">
+                <summary>
+                    <h3 class="fhi-accordion-question">Why you don't need to check your network in an emergency</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    <ul class="bills-plain-list">
+                        {% for rule in emergency_rules %}
+                        <li id="rule-{{ rule.slug }}"><strong>{{ rule.name }}.</strong> {{ rule.what_you_get }} <span class="fhi-note"><strong>Applies to:</strong> {{ rule.reaches }} <a href="{{ rule.source_url }}" target="_blank" rel="noopener noreferrer">{{ rule.citation }}</a></span></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </details>
+        </div>
+    </div>
+</section>
+
 <!-- Work-in-progress notice -->
 <section id="wip-notice" class="fhi-section fhi-section-tight">
     <div class="fhi-column fhi-stack fhi-stack-loose">
-        <div class="fhi-notice fhi-notice-warning wip-banner" role="note">
-            <h2>This page is an early work in progress</h2>
-            <p>We're building a care navigator to help you avoid surprise and out-of-network bills. This first version has the rules, a script for calling your plan, and fill-in letters. It <strong>can't look up your plan or check your doctor yet</strong>, and it may have gaps or mistakes. It is general information, not legal advice: check with your plan before you rely on it, and please <a href="{% url 'contact' %}">tell us</a> what's wrong or missing.</p>
+        <div class="fhi-notice fhi-notice-warning bills-notice wip-banner" role="note">
+            <h2>This page is a very early work in progress</h2>
+            <p>This is <strong>insurance navigation, not care navigation</strong>. It helps you deal with your insurance company. It can't tell you what care you need, how soon you need it, or which doctor to see: ask a doctor or nurse that.</p>
+            <p>This first version has the rules, a script for calling your plan, and fill-in letters. It <strong>can't look up your plan or check your doctor yet</strong>, and it may have gaps or mistakes. It is general information, not medical or legal advice: check with your plan before you rely on it, and please <a href="{% url 'contact' %}">tell us</a> what's wrong or missing.</p>
         </div>
     </div>
 </section>
@@ -232,6 +276,68 @@ navigator's later phases land and the page has been reviewed.
     </div>
 </section>
 
+<!-- Care priced by income -->
+<section id="lower-cost-care" class="fhi-section fhi-section-alt">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>Places that charge by what you can afford</h2>
+        <p class="fhi-lead">Some places must lower the price for people who can't afford it, with or without insurance.</p>
+        <div class="fhi-cards fhi-cards-roomy">
+            {% for option in lower_cost_care %}
+            <div class="fhi-card" id="lower-cost-{{ option.slug }}">
+                <h3>{{ option.name }}</h3>
+                <p>{{ option.what_you_get }}</p>
+                <p class="fhi-note"><strong>Who it's for:</strong> {{ option.reaches }}</p>
+                <p class="fhi-note"><a href="{{ option.source_url }}" target="_blank" rel="noopener noreferrer">{{ option.citation }}</a></p>
+            </div>
+            {% endfor %}
+        </div>
+        <form id="health-center-search" class="fhi-panel fhi-stack" action="{{ health_center_finder_url }}" method="get" target="_blank" rel="noopener noreferrer">
+            <div class="fhi-field-group">
+                <label for="health-center-zip" class="fhi-label">Find a health center near your ZIP code</label>
+                <input type="text" id="health-center-zip" name="zip" class="fhi-field bills-zip" inputmode="numeric" autocomplete="postal-code" pattern="[0-9]{5}" maxlength="5" title="A 5-digit ZIP code" aria-describedby="health-center-hint" required>
+                <p class="fhi-hint" id="health-center-hint">Opens the federal government's health center finder in a new tab. Your ZIP code goes to it, not to us.</p>
+            </div>
+            <div><button type="submit" class="fhi-button fhi-button-secondary">Find health centers</button></div>
+        </form>
+        <h3>What to ask any clinic or hospital</h3>
+        <ul class="bills-plain-list">
+            <li>&ldquo;Do you have a sliding fee scale or financial assistance, and how do I apply?&rdquo;</li>
+            <li>&ldquo;What would this cost if I pay cash?&rdquo; Compare it with your cost through insurance. Cash you pay outside your plan usually doesn't count toward your deductible.</li>
+            <li>&ldquo;Will anyone else bill me, and does your assistance cover their bills?&rdquo; A doctor who isn't employed by the hospital may not be covered by its policy.</li>
+        </ul>
+        <p>Calling <a href="tel:211">211</a> (<a href="https://www.211.org/" target="_blank" rel="noopener noreferrer">211.org</a>) can point you to free clinics and other local help.</p>
+    </div>
+</section>
+
+<!-- Hospital owners -->
+<section id="who-owns-it" class="fhi-section">
+    <div class="fhi-column fhi-stack fhi-stack-loose">
+        <h2>Is it owned by private equity?</h2>
+        <p>Private equity firms are investors that buy hospitals and medical practices. A <a href="https://doi.org/10.1001/jama.2023.23147" target="_blank" rel="noopener noreferrer">2023 study in JAMA</a> of 51 hospitals found that after a private equity firm bought one, its Medicare patients had more falls and bloodstream infections there than patients at similar hospitals. But the owner doesn't tell you whether a place is in your network, what you'll owe, or how good your own doctor is.</p>
+        <div class="fhi-notice fhi-notice-warning bills-notice" role="note" id="ownership-limits">
+            <h3>This list misses a lot</h3>
+            <p>These {{ ownership.count }} hospitals told Medicare that a private equity company owns part of them, in <a href="{{ ownership.source_url }}" target="_blank" rel="noopener noreferrer">Medicare's file</a> of {{ ownership.as_of|date:"F j, Y" }}. Hospitals answer that question themselves, and some name an investment fund as an owner without marking it as private equity. Most of those listed are rehabilitation hospitals. Doctors' offices, urgent care centers and emergency room staffing companies aren't in it at all. <strong>If a place isn't here, that doesn't mean private equity doesn't own it.</strong></p>
+        </div>
+        <div class="fhi-accordion">
+            {% for state, hospitals in ownership.by_state.items %}
+            <details class="fhi-accordion-item">
+                <summary>
+                    <h3 class="fhi-accordion-question">{{ state }} ({{ hospitals|length }})</h3>
+                </summary>
+                <div class="fhi-accordion-body">
+                    <ul class="bills-plain-list">
+                        {% for hospital in hospitals %}
+                        <li><strong>{{ hospital.name }}</strong>, {{ hospital.city }}. {{ hospital.kind }}. <span class="fhi-note">Marked as private equity: {{ hospital.owners|join:"; " }}</span></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </details>
+            {% endfor %}
+        </div>
+        <p>To find out about any other place, ask its billing office: &ldquo;Who owns this practice, and which company will bill me?&rdquo; In an emergency, go to the closest emergency room, whoever owns it.</p>
+    </div>
+</section>
+
 <!-- Coming next -->
 <section id="coming-next" class="fhi-section fhi-section-alt">
     <div class="fhi-column fhi-stack fhi-stack-loose">
@@ -239,8 +345,9 @@ navigator's later phases land and the page has been reviewed.
         <ul class="bills-next">
             <li><strong>Checking a provider for you.</strong> Some insurers publish their directories in a form we can read. We plan to look providers up there, show you what the directory says and when we checked, and save it as your evidence.</li>
             <li><strong>Estimating what you'll pay,</strong> from your plan's documents and public price data.</li>
+            <li><strong>Better answers about who owns a place,</strong> beyond what hospitals report to Medicare.</li>
         </ul>
-        <p class="fhi-hint">Neither is ready yet. Until then, the steps above are the way to check.</p>
+        <p class="fhi-hint">None of these is ready yet. Until then, the steps above are the way to check.</p>
     </div>
 </section>
 
@@ -253,7 +360,7 @@ navigator's later phases land and the page has been reviewed.
                 <a href="https://www.cms.gov/medical-bill-rights" target="_blank" rel="noopener noreferrer">CMS medical bill rights</a>.
             </p>
             <p class="fhi-note">
-                <strong>Please note:</strong> This page is an early work in progress and general information, not legal, medical or financial advice. Plans and state laws vary, so check your own plan's documents. Last updated: December 2026.
+                <strong>Please note:</strong> This page is a very early work in progress and general information, not legal, medical or financial advice. In an emergency, call 911. Plans and state laws vary, so check your own plan's documents. Last updated: December 2026.
             </p>
         </div>
     </div>
@@ -272,12 +379,30 @@ navigator's later phases land and the page has been reviewed.
         letter-spacing: 0.08em;
         text-transform: uppercase;
     }
-    /* Beat main.css h2 sizing: this heading is a notice's, not a section's. */
-    .wip-banner h2 {
+    /* Beat main.css h2 sizing: these headings are a notice's, not a section's. */
+    .bills-notice h2,
+    .bills-notice h3 {
         color: inherit;
         font-size: 1.2rem;
         padding-bottom: 0;
         margin-bottom: 0.5rem;
+    }
+    #emergency h2 {
+        font-size: 1.6rem;
+    }
+    #avoiding-bills-hero .hero-tagline a {
+        color: inherit;
+        font-weight: 700;
+        text-decoration: underline;
+    }
+    .bills-notice > ul + p {
+        margin-top: 0.75rem;
+    }
+    .bills-notice > :last-child {
+        margin-bottom: 0;
+    }
+    .bills-zip {
+        max-width: 10rem;
     }
     .bills-reminder {
         border-left: 4px solid #0d6efd;
@@ -303,6 +428,7 @@ navigator's later phases land and the page has been reviewed.
         display: list-item;
     }
     .bills-script li + li,
+    .bills-plain-list li + li,
     .bills-next li + li {
         margin-top: 0.75rem;
     }
