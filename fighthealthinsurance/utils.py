@@ -2468,15 +2468,28 @@ PANDOC_PDF_ENGINES: list[str | None] = [
     "pdflatex",
 ]
 
+# pandoc's default font has no "≥", "≤", "μ" or "☐". pdflatex stops at one, but
+# xelatex and lualatex leave it out and exit 0, so "BMI ≥ 35" printed as "BMI
+# 35". This font has them, and Greek, Cyrillic and most other alphabets. Both
+# images install it (fonts-freefont-otf); without it those two engines fail.
+PANDOC_SYMBOL_FONT = "FreeSerif"
+
+
+def pandoc_engine_args(engine: str | None) -> list[str]:
+    """The options that make pandoc use one of PANDOC_PDF_ENGINES."""
+    if engine is None:
+        return []
+    args = [f"--pdf-engine={engine}"]
+    if engine in ("xelatex", "lualatex"):
+        args += ["-V", f"mainfont={PANDOC_SYMBOL_FONT}"]
+    return args
+
 
 async def _try_pandoc_engines(command: list[str]):
     engines = PANDOC_PDF_ENGINES
     for engine in engines:
-        command_with_engine = command
-        if engine is not None:
-            command_with_engine = command + ["--pdf-engine=" + engine]
         try:
-            await check_call(command_with_engine)
+            await check_call(command + pandoc_engine_args(engine))
             return
         except CalledProcessError as e:
             logger.debug(f"Error with engine {engine}: {e}")

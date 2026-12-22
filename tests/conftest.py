@@ -113,12 +113,15 @@ def _pandoc_pdf_failure(probe_path: str) -> str | None:
     """None if pandoc renders probe_path to a PDF with any engine production
     tries, else pandoc's error for its default engine, trimmed to the line
     that names the cause (LaTeX errors start with "!")."""
-    from fighthealthinsurance.utils import PANDOC_PDF_ENGINES, pandoc_convert_command
+    from fighthealthinsurance.utils import (
+        PANDOC_PDF_ENGINES,
+        pandoc_convert_command,
+        pandoc_engine_args,
+    )
 
     command = pandoc_convert_command(probe_path)
     for engine in PANDOC_PDF_ENGINES:
-        engine_args = [f"--pdf-engine={engine}"] if engine else []
-        result = _run_pandoc(command + engine_args)
+        result = _run_pandoc(command + pandoc_engine_args(engine))
         if result is not None and result.returncode == 0:
             return None
     result = _run_pandoc(command)

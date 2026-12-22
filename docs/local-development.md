@@ -25,7 +25,8 @@ from the repository root unless a block says otherwise.
 ### Debian and Ubuntu
 
 ```bash
-sudo apt-get install -y tesseract-ocr texlive pandoc mkcert git git-lfs
+sudo apt-get install -y tesseract-ocr texlive texlive-xetex fonts-freefont-otf \
+  pandoc mkcert git git-lfs
 ```
 
 Install Node.js 22 separately, as production does: the production image uses
@@ -38,6 +39,9 @@ NodeSource's `setup_22.x` (`k8s/Dockerfile`), and nvm also works.
   ``File `lmodern.sty' not found`` without it. Without a working PDF engine,
   the fax tests that render real PDFs skip (outside CI) with pandoc's error as
   the reason.
+- `texlive-xetex` and `fonts-freefont-otf` print letters that hold a symbol
+  such as "≥" or "μ". Without them such a letter does not convert, and
+  `tests/integration/test_letter_symbols.py` skips.
 - `libpango1.0-dev` and `libgdk-pixbuf2.0-dev`, listed here before, are not
   needed by the app. They only matter for weasyprint, one of the optional PDF
   engines pandoc may try (`_try_pandoc_engines` in
