@@ -3714,7 +3714,8 @@ class DenialBullshitRating(models.Model):
     rubric_version = models.PositiveSmallIntegerField()
     text_hash = models.CharField(max_length=16)
     rated_at = models.DateTimeField(auto_now=True)
-    # Kept by staff as they follow up; a re-rating never touches it.
+    # Kept by staff as they follow up; only a rating of a new letter resets it
+    # (denial_bullshit.store).
     share_permission = models.CharField(
         max_length=16,
         choices=SharePermission.choices,

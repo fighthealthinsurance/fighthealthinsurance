@@ -183,7 +183,10 @@ async def rate(
 
 def store(denial_id: int, letter: str, verdict: Verdict) -> bool:
     """Keep ``verdict``, unless while the model read the letter the denial was
-    deleted, its email withdrawn, or its letter replaced. Whether it was kept."""
+    deleted, its email withdrawn, or its letter replaced. Whether it was kept.
+
+    What the person said about sharing an earlier letter isn't about this one,
+    so for a new letter they have to be asked again. A no stands."""
     with transaction.atomic():
         current = (
             contactable_denials()
@@ -194,6 +197,13 @@ def store(denial_id: int, letter: str, verdict: Verdict) -> bool:
         )
         if current is None or text_hash(current) != text_hash(letter):
             return False
+        permission = DenialBullshitRating.SharePermission
+        DenialBullshitRating.objects.filter(
+            denial_id=denial_id,
+            share_permission__in=(permission.ASKED, permission.GRANTED),
+        ).exclude(text_hash=text_hash(letter)).update(
+            share_permission=permission.NOT_ASKED
+        )
         DenialBullshitRating.objects.update_or_create(
             denial_id=denial_id,
             defaults={
@@ -211,7 +221,8 @@ def top_ratings(
     month: Optional[datetime.date] = None, limit: int = TOP_SHOWN
 ) -> List[DenialBullshitRating]:
     """The highest current ratings of denials we can still ask about or may
-    already share, leaving out those whose person said no. ``month``: only denials of that month.
+    already share, leaving out those whose person said no. ``month``: only
+    denials of that month.
 
     Each carries ``insurer`` and ``procedure`` to show, normalized (the linked
     company's name) when they have been, else as entered."""

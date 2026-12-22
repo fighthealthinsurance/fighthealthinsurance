@@ -1490,10 +1490,7 @@
   pk: 54
   fields:
     name: HealthPartners
-    # Medical and dental together, so high.
-    approx_members: 1600000
-    approx_members_year: 2026
-    approx_members_source: https://www.healthpartners.com/content/dam/brand-identity/pdfs/corporate/26-4475850-4583650-HP-Thriving-Forward-Report-Thought-Leadership-Volume-1-Digital.pdf
+    # No approx_members: the count it publishes includes dental-only members.
     alt_names: |
       Health Partners
     regex: health\s*partners

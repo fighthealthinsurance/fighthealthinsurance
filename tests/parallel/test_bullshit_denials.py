@@ -98,7 +98,7 @@ class CommandTest(TestCase):
         self.assertNotIn("private history", sent)
 
     def test_the_model_gets_the_normalized_names(self):
-        make_denial(procedure="Colonscopy!!", normalized_procedure="colonoscopy")
+        make_denial(procedure="Colonoscopy.", normalized_procedure="colonoscopy")
         make_denial(diagnosis="Back Pain")
         self.run_command()
         prompts = [
@@ -120,12 +120,25 @@ class CommandTest(TestCase):
     def test_a_rerating_keeps_the_persons_answer(self):
         make_denial()
         self.run_command()
-        DenialBullshitRating.objects.update(share_permission="declined")
+        DenialBullshitRating.objects.update(share_permission="granted")
         self.run_command(rescore=True)
         self.assertEqual(self.calls, 1)
-        self.assertEqual(
-            DenialBullshitRating.objects.get().share_permission, "declined"
-        )
+        self.assertEqual(DenialBullshitRating.objects.get().share_permission, "granted")
+
+    def answer_after_a_new_letter(self, answer):
+        denial = make_denial()
+        self.run_command()
+        DenialBullshitRating.objects.update(share_permission=answer)
+        Denial.objects.filter(pk=denial.pk).update(denial_text=LETTER + "Changed.")
+        self.run_command()
+        self.assertEqual(self.calls, 1)
+        return DenialBullshitRating.objects.get().share_permission
+
+    def test_a_yes_does_not_carry_over_to_a_new_letter(self):
+        self.assertEqual(self.answer_after_a_new_letter("granted"), "not_asked")
+
+    def test_a_no_carries_over_to_a_new_letter(self):
+        self.assertEqual(self.answer_after_a_new_letter("declined"), "declined")
 
     def test_limit_bounds_the_run(self):
         make_denial()
@@ -219,7 +232,7 @@ class PageTest(TestCase):
         self.rated(
             95,
             "normalized",
-            procedure="Colonscopy!!",
+            procedure="Colonoscopy.",
             normalized_procedure="colonoscopy",
             insurance_company="bigmu",
             insurance_company_obj=company,

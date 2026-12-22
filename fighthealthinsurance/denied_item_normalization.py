@@ -58,12 +58,14 @@ def normalized_or_typed(
     cleared: bool = False,
 ) -> Optional[str]:
     """What to group or describe a denial's procedure or diagnosis by: the
-    normalized copy, else (a row the backfill hasn't reached, or a non-answer)
-    the text itself. A row with no text has no use for a normalized copy, which
-    would be left from before it was emptied; it has what extraction read
-    (``candidate``), unless the person ``cleared`` the field."""
+    normalized copy, else (a row the backfill hasn't reached, a non-answer, or
+    text edited since the copy was made) the text itself. A row with no text has
+    what extraction read (``candidate``), unless the person ``cleared`` the
+    field."""
     if typed:
-        return normalized or typed
+        if normalized and normalized == normalize_denied_text(typed):
+            return normalized
+        return typed
     return None if cleared else candidate
 
 

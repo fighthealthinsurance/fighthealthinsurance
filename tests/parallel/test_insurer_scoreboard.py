@@ -76,10 +76,10 @@ class WhatCountsTest(ScoreboardCase):
         self.deny(self.big, procedure="", candidate_procedure="colonoscopy")
         self.assertEqual(self.counts(), {"Big Mutual": 1})
 
-    def test_the_normalized_procedure_is_used_when_there_is_one(self):
-        self.deny(self.big, procedure="scope", normalized_procedure="colonoscopy")
-        self.deny(self.big, procedure="colonoscopy", normalized_procedure="mri")
-        self.assertEqual(self.counts(), {"Big Mutual": 1})
+    def test_a_normalized_copy_from_before_an_edit_is_not_used(self):
+        self.deny(self.big, procedure="MRI", normalized_procedure="colonoscopy")
+        self.deny(self.small, procedure="Colonoscopy", normalized_procedure="mri")
+        self.assertEqual(self.counts(), {"Small Mutual": 1})
 
     def test_a_procedure_the_person_emptied_does_not_count(self):
         self.deny(
