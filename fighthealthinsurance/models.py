@@ -711,6 +711,9 @@ class ScheduledEmail(models.Model):
     a staff member clicks, the email is enqueued with the recipient's likely
     timezone and an earliest-send time, and the actor delivers it once the
     business-hours window for that timezone is open. See ``business_hours.py``.
+
+    Also keeps the emails that failed to send, for staff to send again from the
+    admin. The actor leaves those alone (``scheduled_emails.unsent_emails``).
     """
 
     id = models.AutoField(primary_key=True)
@@ -734,6 +737,13 @@ class ScheduledEmail(models.Model):
     timezone_is_specific = models.BooleanField(default=False)
     # Free-form category for observability (e.g. "proconnector_intro").
     purpose = models.CharField(max_length=64, default="", blank=True)
+    # What a failed email was about, for whatever may send it again: the Stripe
+    # checkout session's id for the emails the Stripe webhook sends.
+    reference = models.CharField(
+        max_length=255, default="", db_default="", blank=True, db_index=True
+    )
+    # False for an email whose first send had no staff copy either.
+    staff_copy = models.BooleanField(default=True, db_default=True)
     sent = models.BooleanField(default=False)
     sent_at = models.DateTimeField(null=True, blank=True)
     attempts = models.IntegerField(default=0)
@@ -4537,7 +4547,12 @@ class StripeWebhookEvents(models.Model):
     event_stripe_id = models.CharField(max_length=255, null=False, unique=True)
     created_at = models.DateTimeField(auto_now_add=True, blank=True)
     success = models.BooleanField(default=False)
+    # Set when handling failed. None on an event not yet a success means it is
+    # being handled now.
     error = models.CharField(max_length=255, null=True, blank=True)
+    # All that failed was the email, which is kept in ScheduledEmail: when
+    # Stripe sends the event again, only the email is left to do.
+    email_queued = models.BooleanField(default=False, db_default=False)
 
 
 class PriorAuthRequest(ExportModelOperationsMixin("PriorAuthRequest"), models.Model):  # type: ignore

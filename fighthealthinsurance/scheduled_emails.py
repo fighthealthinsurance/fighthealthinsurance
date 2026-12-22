@@ -4,11 +4,18 @@
 that gates it (see ``business_hours.py``). ``ScheduledEmailSender`` is driven by
 ``EmailPollingActor`` to deliver due emails once their window is open, mirroring
 the existing ``FollowUpEmailSender`` pattern.
+
+The same table keeps the emails that failed to send: ``send_fallback_email``
+records one with ``queue_unsent_email``, and a scheduled email that ran out of
+attempts stays as one. Nothing sends those by itself. Staff do from the admin
+(Scheduled emails, "Not sent"), or Stripe does by sending the event again.
 """
 
 import datetime
 from typing import Any, Optional
 
+from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from loguru import logger
@@ -33,7 +40,7 @@ from fighthealthinsurance.utils import (
 _INITIAL_SEND_RETRY_BACKOFF = datetime.timedelta(hours=1)
 _MAX_SEND_RETRY_BACKOFF = datetime.timedelta(hours=24)
 # Stop retrying after this many failed attempts so a permanently-broken row
-# doesn't churn the queue forever.
+# doesn't churn the queue forever. An unsent row at or past it waits for staff.
 MAX_SEND_ATTEMPTS = 8
 # Soft-claim window: when a poller picks up a due row it pushes ``send_after``
 # this far out *before* the external send, so a second concurrent poller won't
@@ -70,6 +77,109 @@ def enqueue_scheduled_email(
         send_timezone=tz_name,
         timezone_is_specific=is_specific,
         purpose=purpose,
+    )
+
+
+def queue_unsent_email(
+    *,
+    to_email: str,
+    subject: str,
+    template_name: str,
+    context: Optional[dict],
+    error: Exception,
+    cc: Optional[list[str]] = None,
+    reference: str = "",
+    staff_copy: bool = True,
+) -> None:
+    """Keep an email that failed to send, for ``send_again``. Never raises: the
+    caller is already handling the failed send."""
+    try:
+        # Its own savepoint, so a failure here can't spoil a caller's transaction.
+        with transaction.atomic():
+            queued = ScheduledEmail.objects.create(
+                to_email=to_email,
+                subject=subject,
+                template_name=template_name,
+                context=context or {},
+                cc=list(cc or []),
+                # Out of attempts from the start, so the poller leaves it alone.
+                attempts=MAX_SEND_ATTEMPTS,
+                last_error=str(error)[:2000],
+                reference=reference,
+                staff_copy=staff_copy,
+            )
+        logger.info(
+            f"Email '{template_name}' kept as scheduled email {queued.pk} "
+            "for staff to send again"
+        )
+    except Exception as e:
+        logger.opt(exception=True).error(
+            f"Email '{template_name}' was not sent and could not be kept: "
+            f"{describe_error_for_logging(e, to_email)}"
+        )
+
+
+def unsent_emails() -> QuerySet[ScheduledEmail]:
+    """The emails that failed and that nothing will send by itself."""
+    return ScheduledEmail.objects.filter(sent=False, attempts__gte=MAX_SEND_ATTEMPTS)
+
+
+class EmailNotSentError(Exception):
+    """``send_again`` had a reason not to send the email."""
+
+
+def send_again(queued: ScheduledEmail) -> None:
+    """Send one of ``unsent_emails()`` now, whatever the time of day.
+
+    Raises if it isn't sent, and it stays in the queue. Claimed first, so staff
+    and Stripe can't both send it.
+    """
+    now = timezone.now()
+    row = ScheduledEmail.objects.filter(pk=queued.pk)
+    claimed = (
+        unsent_emails()
+        .filter(pk=queued.pk, send_after__lte=now)
+        .update(send_after=now + _SOFT_CLAIM_TTL)
+    )
+    if not claimed:
+        raise EmailNotSentError("Already sent, or being sent now")
+    queued.refresh_from_db()
+    try:
+        if is_blocked_email(queued.to_email):
+            raise EmailNotSentError("Recipient is blocked")
+        _send(queued)
+    except Exception as e:
+        row.update(
+            attempts=queued.attempts + 1, last_error=str(e)[:2000], send_after=now
+        )
+        raise
+    row.update(sent=True, sent_at=now, attempts=queued.attempts + 1)
+
+
+def send_again_for(reference: str) -> None:
+    """Send the unsent emails kept with this reference. Raises on the first
+    that fails; does nothing when staff have sent or deleted them already."""
+    for queued in unsent_emails_for(reference):
+        send_again(queued)
+
+
+def unsent_emails_for(reference: str) -> QuerySet[ScheduledEmail]:
+    """The unsent emails kept with this reference; none for a blank one."""
+    if not reference:
+        return ScheduledEmail.objects.none()
+    return unsent_emails().filter(reference=reference)
+
+
+def _send(queued: ScheduledEmail) -> None:
+    send_fallback_email(
+        subject=queued.subject,
+        template_name=queued.template_name,
+        context=queued.context or {},
+        to_email=queued.to_email,
+        cc=queued.cc or None,
+        staff_copy=queued.staff_copy,
+        # It is in the queue already.
+        queue_if_unsent=False,
     )
 
 
@@ -150,13 +260,7 @@ class ScheduledEmailSender(AsyncEmailSenderMixin):
         se.refresh_from_db()
 
         try:
-            send_fallback_email(
-                subject=se.subject,
-                template_name=se.template_name,
-                context=se.context or {},
-                to_email=se.to_email,
-                cc=se.cc or None,
-            )
+            _send(se)
         except Exception as e:
             # Exponential backoff keyed on attempts already made (1h, 2h, 4h ...
             # capped) so a broken template/backend stops churning the queue.
@@ -166,7 +270,9 @@ class ScheduledEmailSender(AsyncEmailSenderMixin):
             )
             se.attempts = se.attempts + 1
             se.last_error = str(e)[:2000]
-            se.send_after = now + retry_backoff
+            # Out of attempts, it waits for staff, who can send it at once.
+            gave_up = se.attempts >= MAX_SEND_ATTEMPTS
+            se.send_after = now if gave_up else now + retry_backoff
             se.save(update_fields=["attempts", "last_error", "send_after"])
             logger.warning(
                 f"Failed to send scheduled email {se.pk} to "

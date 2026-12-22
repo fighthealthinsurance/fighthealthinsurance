@@ -87,6 +87,8 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
                 subject="Thanks for your interest in our professional version",
                 context=context,
                 to_email=email,
+                # Staff see that it failed and send it again from the sign-up.
+                queue_if_unsent=False,
             )
             interested_pro.thankyou_email_sent = True
             # Update only: a sign-up removed during the send must stay removed.
@@ -406,6 +408,8 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
                 subject=subject,
                 context=context,
                 to_email=email,
+                # The claim goes back below, so the next pass sends it again.
+                queue_if_unsent=False,
             )
         except Exception as e:
             # Not sent, so the claim goes back unless the row changed since.

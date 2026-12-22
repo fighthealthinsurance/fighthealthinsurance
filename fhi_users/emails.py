@@ -24,10 +24,14 @@ def send_password_reset_email(user_email: str, token: str) -> None:
         "password_reset",
         {"reset_link": reset_link},
         user_email,
+        # They see that it failed, and asking again replaces this link.
+        queue_if_unsent=False,
     )
 
 
-def send_verification_email(request, user: "User", first_only: bool = False) -> None:
+def send_verification_email(
+    request, user: "User", first_only: bool = False, reference: str = ""
+) -> None:
     """Send verification email with secure activation link."""
     current_site = get_current_site(request)
     # Check if there is an existing token
@@ -56,11 +60,12 @@ def send_verification_email(request, user: "User", first_only: bool = False) -> 
         mail_subject,
         "acc_active_email",
         {
-            "user": user,
+            "user": {"first_name": user.first_name},
             "domain": current_site.domain,
             "activation_link": activation_link,
         },
         user.email,
+        reference=reference,
     )
 
 
@@ -70,6 +75,7 @@ def send_checkout_session_expired(
     link: str,
     item: Optional[str],
     payment_type: Optional[str] = None,
+    reference: str = "",
 ) -> None:
     """Email the link back to a checkout that ran out. A fax started
     sending when it was staged, before its checkout opened, so that email
@@ -84,6 +90,7 @@ def send_checkout_session_expired(
         "checkout_session_expired",
         {"link": link, "fax": fax},
         email,
+        reference=reference,
     )
 
 

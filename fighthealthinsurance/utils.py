@@ -652,11 +652,19 @@ EMAIL_SEND_RETRIES = 2
 EMAIL_RETRY_DELAY_SECONDS = 1.0
 
 
+def address_refused_for_good(error: BaseException) -> bool:
+    """True when the mail server says it will never take mail for the address,
+    so trying again later is no use either."""
+    return isinstance(error, smtplib.SMTPRecipientsRefused) and all(
+        code >= 500 for code, _ in error.recipients.values()
+    )
+
+
 def _mail_refused_for_good(error: OSError) -> bool:
     """True for a 5xx reply: the same message would get the same answer."""
-    if isinstance(error, smtplib.SMTPRecipientsRefused):
-        return all(code >= 500 for code, _ in error.recipients.values())
-    return isinstance(error, smtplib.SMTPResponseException) and error.smtp_code >= 500
+    return address_refused_for_good(error) or (
+        isinstance(error, smtplib.SMTPResponseException) and error.smtp_code >= 500
+    )
 
 
 def send_with_retries(msg: EmailMultiAlternatives, name: str) -> None:
@@ -695,7 +703,19 @@ def send_fallback_email(
     reply_to: Optional[str] = None,
     extra_headers: Optional[Dict[str, str]] = None,
     cc: Optional[List[str]] = None,
+    staff_copy: bool = True,
+    queue_if_unsent: bool = True,
+    reference: str = "",
 ):
+    """Send a templated email, and a copy to staff. Raises if it isn't sent.
+
+    One that isn't is kept for staff to send again from the admin
+    (scheduled_emails.queue_unsent_email), so ``context`` has to be JSON.
+    Pass ``queue_if_unsent=False`` where something else sends it again, or
+    where a late one is no use. ``reference`` says what the email is about,
+    for finding it there. The queue has no place for ``from_name``,
+    ``reply_to`` or ``extra_headers``, which nothing passes yet.
+    """
     if is_blocked_email(to_email):
         logger.info(
             f"Skipping email to blocked address: {mask_email_for_logging(to_email)}"
@@ -710,20 +730,39 @@ def send_fallback_email(
                 f"Dropping blocked CC address: {mask_email_for_logging(dropped)}"
             )
         cc = kept_cc
-    msg = build_fallback_email(
-        subject,
-        template_name,
-        context,
-        to_email,
-        from_name=from_name,
-        reply_to=reply_to,
-        extra_headers=extra_headers,
-        cc=cc,
-    )
-    logger.debug(
-        f"Sending email to {mask_email_for_logging(to_email)} with subject {subject}"
-    )
-    send_with_retries(msg, template_name)
+    try:
+        msg = build_fallback_email(
+            subject,
+            template_name,
+            context,
+            to_email,
+            from_name=from_name,
+            reply_to=reply_to,
+            extra_headers=extra_headers,
+            cc=cc,
+        )
+        logger.debug(
+            f"Sending email to {mask_email_for_logging(to_email)} with subject {subject}"
+        )
+        send_with_retries(msg, template_name)
+    except Exception as e:
+        if queue_if_unsent:
+            # Imported here: scheduled_emails imports this module.
+            from fighthealthinsurance.scheduled_emails import queue_unsent_email
+
+            queue_unsent_email(
+                to_email=to_email,
+                subject=subject,
+                template_name=template_name,
+                context=context,
+                error=e,
+                cc=cc,
+                reference=reference,
+                staff_copy=staff_copy,
+            )
+        raise
+    if not staff_copy:
+        return
     try:
         # The same class, so the copy carries the inline logo the same way.
         second_msg = type(msg)(

@@ -453,6 +453,7 @@ def finalize_fax(
     if fax.professional:
         return True
     from fighthealthinsurance.email_utils import is_blocked_email
+    from fighthealthinsurance.scheduled_emails import queue_unsent_email
 
     if is_blocked_email(email):
         logger.info("Skipping fax follow-up email to blocked address")
@@ -472,16 +473,25 @@ def finalize_fax(
             "fax_number": fax.destination,
             # A number we know is a voice line, or one the fax line said a
             # person / phone menu answered, or that is out of service.
-            "known_non_fax": non_fax,
+            "known_non_fax": (
+                {"description": non_fax.description} if non_fax else None
+            ),
             "failure_reason": getattr(fax, "failure_reason", None),
             "direct": fax.direct,
         }
-        build_fallback_email(
-            fax_followup_subject(fax_success, missing_destination, fax.direct),
-            "fax_followup",
-            context,
-            email,
-        ).send()
+        subject = fax_followup_subject(fax_success, missing_destination, fax.direct)
+        try:
+            build_fallback_email(subject, "fax_followup", context, email).send()
+        except Exception as e:
+            queue_unsent_email(
+                to_email=email,
+                subject=subject,
+                template_name="fax_followup",
+                context=context,
+                error=e,
+                staff_copy=False,
+            )
+            raise
         logger.info("Fax follow-up email sent")
     except Exception as e:
         logger.opt(exception=True).error(

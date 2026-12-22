@@ -317,6 +317,22 @@ class TestRemoveDataHelper(TestCase):
             ScheduledEmail.objects.filter(to_email__iexact=self.target_email).exists()
         )
 
+    def test_remove_data_keeps_only_the_introduction_of_the_emails_sent(self):
+        for template, purpose in (
+            ("proconnector_intro", "proconnector_intro"),
+            ("checkout_session_expired", ""),
+        ):
+            ScheduledEmail.objects.create(
+                to_email=self.target_email,
+                subject="Sent",
+                template_name=template,
+                purpose=purpose,
+                sent=True,
+            )
+        RemoveDataHelper.remove_data_for_email(self.target_email)
+        kept = ScheduledEmail.objects.get(to_email__iexact=self.target_email)
+        self.assertEqual(kept.purpose, "proconnector_intro")
+
     def test_remove_data_leaves_other_signups_and_queued_emails(self):
         RemoveDataHelper.remove_data_for_email(self.target_email)
         self.assertEqual(
