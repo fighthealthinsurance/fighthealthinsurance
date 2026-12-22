@@ -9,8 +9,8 @@ which asks first whether the appeal won and which letter they sent:
 
 - the follow-up emails; the 30 and 90 day ones (and the general one) list a
   link per answer
-- "Report your result" on the page with their letter and the page after a
-  fax, the only way back for someone who left no email
+- "Report your result" on the page with their letter, the only way back for
+  someone who left no email
 
 An answer link (`?result=won`) only fills in the answer. Nothing is stored
 until the person presses Save, because mail scanners open every link in an

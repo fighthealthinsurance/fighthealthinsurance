@@ -4,7 +4,6 @@ from typing import Optional
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.core import signing
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -44,7 +43,6 @@ from fighthealthinsurance.views import (
 # The follow-up links opened, as [ref, fax pk] pairs, the newest last.
 FAX_FOLLOWUP_SESSION_KEY = "fax_followup"
 FAX_SENT_SESSION_KEY = "fax_sent"  # what SendFaxHelper.remote_send_fax returned
-FAX_SENT_REPORT_KEY = "fax_sent_report"  # that fax's _report_result_path
 # How many follow-up links the session keeps, so each page's form still
 # re-sends its own fax when one browser opens several.
 FAX_FOLLOWUPS_KEPT = 10
@@ -69,20 +67,6 @@ def fax_link_not_found(request) -> HttpResponse:
     """
     response = render(request, "404.html", {"no_third_party_scripts": True}, status=404)
     return _fax_link_headers(response)
-
-
-REPORT_RESULT_SALT = "fax-report-result"
-
-
-def _report_result_path(denial: Optional[Denial]) -> Optional[str]:
-    """The fax thank-you page's link to a case's follow-up page. The page holds
-    no ids, so the link names the case by a signed reference; it keeps working,
-    in any browser, and two faxes from one browser keep their own cases."""
-    if denial is None:
-        return None
-    return reverse(
-        "fax-report-result", args=[signing.dumps(denial.pk, salt=REPORT_RESULT_SALT)]
-    )
 
 
 def _known_fax(kwargs) -> Optional[FaxesToSend]:
@@ -291,12 +275,10 @@ class SendFaxView(View):
             return fax_link_not_found(request)
         if SendFaxHelper.link_expired(fax):
             request.session.pop(FAX_SENT_SESSION_KEY, None)
-            request.session.pop(FAX_SENT_REPORT_KEY, None)
         else:
             request.session[FAX_SENT_SESSION_KEY] = SendFaxHelper.remote_send_fax(
                 **self.kwargs
             )
-            request.session[FAX_SENT_REPORT_KEY] = _report_result_path(fax.denial_id)
         return _fax_link_headers(redirect("fax-sent"))
 
 
@@ -311,28 +293,8 @@ class FaxSentView(View):
         if result not in ("already_sent", "dispatched"):
             return render(request, "fax_thankyou.html", {"missing": True}, status=404)
         return render(
-            request,
-            "fax_thankyou.html",
-            {
-                "already_sent": result == "already_sent",
-                "follow_up_path": request.session.get(FAX_SENT_REPORT_KEY),
-            },
+            request, "fax_thankyou.html", {"already_sent": result == "already_sent"}
         )
-
-
-@method_decorator(never_cache, name="dispatch")
-class FaxReportResultView(View):
-    """Opens the follow-up page of the case a _report_result_path names."""
-
-    def get(self, request, ref):
-        try:
-            pk = signing.loads(ref, salt=REPORT_RESULT_SALT)
-        except signing.BadSignature:
-            return fax_link_not_found(request)
-        denial = Denial.objects.filter(pk=pk).first()
-        if denial is None:
-            return fax_link_not_found(request)
-        return _fax_link_headers(redirect(denial.follow_up_path()))
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -692,11 +654,7 @@ class StageFaxView(generic.FormView):
                 uuid=staged.uuid,
                 hashed_email=staged.hashed_email,
             )
-            return render(
-                self.request,
-                "fax_thankyou.html",
-                {"follow_up_path": _report_result_path(denial)},
-            )
+            return render(self.request, "fax_thankyou.html")
 
         # Cancelling brings the person back to their letter, not the home
         # page. The address names the staged fax only through a reference

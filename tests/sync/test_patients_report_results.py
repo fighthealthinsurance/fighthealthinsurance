@@ -1,5 +1,5 @@
 """Patients can report how their appeal went: on the follow-up page, which the
-emails, the letter page and the fax thank-you page lead to."""
+emails and the letter page lead to."""
 
 from unittest.mock import patch
 
@@ -8,11 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from fighthealthinsurance.forms import FollowUpForm
-from fighthealthinsurance.models import (
-    AppealOutcome,
-    Denial,
-    FaxesToSend,
-)
+from fighthealthinsurance.models import AppealOutcome, Denial
 
 EMAIL = "result-tester@test-fhi.com"
 
@@ -132,41 +128,3 @@ class TestTheWaysIn(ReportResultTestCase):
         )
         self.assertEqual(link["href"], self.path)
         self.assertContains(self.client.get(link["href"]), 'name="appeal_result"')
-
-    def _after_faxing(self, denial):
-        """The report link on the page after paying to fax ``denial``'s letter."""
-        fax = FaxesToSend.objects.create(
-            hashed_email=denial.hashed_email,
-            email=EMAIL,
-            appeal_text="Dear insurer.",
-            denial_id=denial,
-            paid=True,
-        )
-        with patch(
-            "fighthealthinsurance.fax_views.SendFaxHelper.remote_send_fax",
-            return_value="dispatched",
-        ):
-            response = self.client.get(
-                reverse(
-                    "sendfaxview",
-                    kwargs={"uuid": fax.uuid, "hashed_email": fax.hashed_email},
-                ),
-                follow=True,
-            )
-        soup = BeautifulSoup(response.content, "html.parser")
-        return soup.select_one("#report-result-link")["href"]
-
-    def test_each_fax_links_to_its_own_case_in_any_browser(self):
-        other = Denial.objects.create(
-            denial_text="Another.",
-            hashed_email=self.denial.hashed_email,
-            health_history="",
-        )
-        links = [self._after_faxing(denial) for denial in (self.denial, other)]
-        self.client.cookies.clear()
-        for link, denial in zip(links, (self.denial, other)):
-            self.assertRedirects(self.client.get(link), denial.follow_up_path())
-
-    def test_a_report_link_that_names_no_case_is_a_404(self):
-        response = self.client.get(reverse("fax-report-result", args=["made-up"]))
-        self.assertEqual(response.status_code, 404)
