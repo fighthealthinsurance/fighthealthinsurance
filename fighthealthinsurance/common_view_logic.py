@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from fighthealthinsurance.pharmacy_coupon_detector import (
         PharmacyCouponSuggestion,
     )
-from urllib.parse import urlencode
 
 from django.conf import settings
 from django.utils import timezone
@@ -54,7 +53,6 @@ from django.urls import reverse
 from django.utils.html import format_html, escape as html_escape
 
 import asyncstdlib as a
-import ray
 import uszipcode
 from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
@@ -62,14 +60,12 @@ from channels.db import database_sync_to_async
 from fighthealthinsurance import generation_lease
 from fighthealthinsurance.denial_history_consent import (
     DERIVED_FROM_HEALTH_HISTORY,
-    history_may_be_used,
 )
 from fighthealthinsurance.appeal_fingerprints import fingerprint_text
 from fighthealthinsurance.exceptions import AppealAssemblyError
 from fighthealthinsurance.pdf_text import amerge_pdfs
 from loguru import logger
 
-from fhi_users import emails as fhi_emails
 from fhi_users.audit import TrackingInfo
 from fhi_users.models import ProfessionalUser, UserDomain
 from fighthealthinsurance import regulator_routing
@@ -79,7 +75,6 @@ from fighthealthinsurance.exec import bridge_executor
 from fighthealthinsurance.context_utils import (
     attach_supplemental_to_citations,
     CONTEXT_LEVEL_TEMPLATE,
-    CONTEXT_LEVEL_SPECULATIVE,
     CONTEXT_LEVEL_SYNTHESIZED,
     CONTEXT_LEVEL_TIER1_SHED,
     CONTEXT_LEVEL_TIER2_SHED,
@@ -97,7 +92,6 @@ from fighthealthinsurance.denials.algorithmic_review_detector import (
     detect_algorithmic_review_terms,
     render_template_blocks,
 )
-from fighthealthinsurance.fax_actor_ref import fax_actor_ref
 from fighthealthinsurance.letter_openings import (
     readdress_review_board_salutation,
 )
@@ -1810,7 +1804,6 @@ class FindNextStepsHelper:
         ``qa_key_for_question``, not by field name, so the lookup by field
         name that the merge does never finds them.
         """
-        from django import forms
 
         answers: dict[str, str] = existing_answers or {}
         question_forms = []
@@ -4897,7 +4890,6 @@ class DenialCreatorHelper:
         newly-extracted values, never against a value already saved on the
         denial.
         """
-        from fighthealthinsurance.models import InsuranceCompany, InsurancePlan
 
         denial = await Denial.objects.filter(denial_id=denial_id).aget()
 

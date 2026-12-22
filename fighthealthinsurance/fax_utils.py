@@ -4,7 +4,6 @@ import html
 import os
 import re
 import shlex
-import subprocess
 import tempfile
 from typing import Awaitable, Callable, Mapping, Optional, ParamSpec, Tuple, TypeVar
 

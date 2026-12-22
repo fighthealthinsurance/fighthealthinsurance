@@ -1,12 +1,11 @@
 from loguru import logger
 from rest_framework import status, viewsets
-from rest_framework.decorators import action
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from fighthealthinsurance.chat_lead_serializers import ChatLeadsSerializer
 from fighthealthinsurance.log_tags import error_text
-from fighthealthinsurance.models import ChatLeads, MailingListSubscriber
+from fighthealthinsurance.models import MailingListSubscriber
 from fighthealthinsurance.utils import mask_email_for_logging
 
 

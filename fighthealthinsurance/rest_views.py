@@ -7,7 +7,7 @@ import typing
 from typing import Optional
 
 from django.core.exceptions import SuspiciousFileOperation
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.http.response import HttpResponseBase
@@ -78,7 +78,6 @@ from fighthealthinsurance.models import (
     OngoingChat,
     PriorAuthRequest,
     ProposedPriorAuth,
-    PubMedMiniArticle,
     SecondaryAppealProfessionalRelation,
 )
 from fighthealthinsurance.pro_signups import record_professional_submission
@@ -86,8 +85,6 @@ from fighthealthinsurance.pubmed_tools import PubMedTools
 from fighthealthinsurance.utils import strip_internal_keys
 from fighthealthinsurance.rest_mixins import (
     CreateMixin,
-    DeleteMixin,
-    DeleteOnlyMixin,
     SerializerMixin,
 )
 from fighthealthinsurance.type_utils import User

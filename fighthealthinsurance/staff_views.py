@@ -63,7 +63,7 @@ from loguru import logger
 from urllib3.exceptions import ReadTimeoutError
 
 from fighthealthinsurance import appeal_outcomes
-from fighthealthinsurance import common_view_logic, forms as core_forms
+from fighthealthinsurance import forms as core_forms
 from fighthealthinsurance import experiments
 from fighthealthinsurance import insurance_company_names
 from fighthealthinsurance import letter_review, letter_review_highlight
@@ -106,7 +106,6 @@ from fighthealthinsurance.models import (
     ChooserSkip,
     ChooserVote,
     Denial,
-    FollowUpSched,
     InsuranceCompany,
     InterestedProfessional,
     LetterReviewItem,
@@ -1312,7 +1311,7 @@ class AdminStatusView(generic.TemplateView):
         """Intake funnel (last 7 days), derived from the database: stage
         tallies only, no case content. Where do people stop between starting
         a denial submission and holding drafts?"""
-        from fighthealthinsurance.models import Denial, ProposedAppeal
+        from fighthealthinsurance.models import Denial
 
         try:
             since = timezone.now().date() - datetime.timedelta(days=7)

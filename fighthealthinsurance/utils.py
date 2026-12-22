@@ -11,14 +11,13 @@ import string
 import threading
 import time
 import unicodedata
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from functools import reduce
 from inspect import isabstract
 from subprocess import CalledProcessError
 from typing import (
     Any,
-    AsyncGenerator,
     AsyncIterator,
     Awaitable,
     Callable,
@@ -36,7 +35,6 @@ from typing import (
     Tuple,
     TypeGuard,
     TypeVar,
-    Union,
     cast,
 )
 from email.mime.image import MIMEImage
@@ -184,10 +182,8 @@ def is_real_appeal(x: Optional[str]) -> TypeGuard[str]:
 
 
 import asyncstdlib
-import requests
 from loguru import logger
 from metapub import PubMedFetcher
-from requests.exceptions import RequestException
 
 from fighthealthinsurance.email_utils import is_blocked_email
 from fighthealthinsurance.env_utils import *
