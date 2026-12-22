@@ -91,7 +91,7 @@ class WhoOwnsCarePageTest(TestCase):
         self.assertEqual((row["providers"], row["sign"]["of_for_profit"], row["sign"]["part"]), ("0", "0%", "0.00"))
 
     def test_the_picker_lists_every_state_and_the_page_carries_each_states_rows(self):
-        self.assertEqual(self.html.count("<option value="), 52)
+        self.assertEqual(len(re.findall(r"<option value=", self._section("owners"))), 52)
         data = json.loads(re.search(r'<script id="owner-types-data" type="application/json">(.*?)</script>', self.html, re.S).group(1))
         self.assertEqual(len(data), 52)
         texas = next(s for s in BUNDLE["settings"] if s["key"] == "hospitals")["by_state"]["TX"]

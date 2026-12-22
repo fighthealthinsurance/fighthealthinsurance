@@ -1,6 +1,6 @@
-// Private equity page (templates/private_equity.html). Plain script, no build
-// step: the provider lookup, over static/private_equity_lookup.json, and the
-// ZIP search, over static/private_equity_practice_zips.json. Every string
+// Plain script, no build step: the provider lookup on Who owns your care
+// (templates/who_owns_care.html), over static/private_equity_lookup.json, and
+// the private equity page's ZIP search, over static/private_equity_practice_zips.json. Every string
 // from a bundle goes in with textContent.
 (function(){
 const $=id=>document.getElementById(id);

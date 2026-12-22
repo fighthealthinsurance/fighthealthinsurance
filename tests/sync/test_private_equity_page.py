@@ -383,7 +383,13 @@ class PrivateEquityLookupPageTest(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
+        # The lookup lives on Who owns your care; the private equity page links to it.
+        cls.soup = BeautifulSoup(Client().get(reverse("who-owns-care")).content.decode(), "html.parser")
+
+    def test_the_private_equity_page_points_at_the_lookup(self):
+        other = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
+        self.assertIsNone(other.find(id="lookup-form"))
+        self.assertEqual(other.select_one("#lookup a.fhi-button")["href"], reverse("who-owns-care") + "#lookup")
 
     def test_the_form_points_at_the_bundle_and_lists_every_state(self):
         form = self.soup.find(id="lookup-form")
@@ -951,7 +957,8 @@ class PrivateEquityTrendsTest(TestCase):
         self.assertIn(f"marks {deals['still_held_rows']} as ongoing and gives no outcome for {deals['no_next_rows']}.", card)
         self.assertIn("not proof a firm's influence ended", card)
         self.assertIn(f"{deals['other_rows']} records of other investments", card)
-        checked = _text(self.soup.find(id="lookup-checked"))
+        hub = BeautifulSoup(Client().get(reverse("who-owns-care")).content.decode(), "html.parser")
+        checked = _text(hub.find(id="lookup-checked"))
         self.assertIn(f"We read sources for {deals['checked_deals']} of the buyouts.", checked)
         self.assertIn(f"For {deals['checked_hospital_rows']} records the source names the hospital.", checked)
         self.assertIn("the hospital's place in it is from the list", checked)
