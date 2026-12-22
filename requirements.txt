@@ -5,7 +5,7 @@ asyncssh
 fido2>=2.2.1  # 2.2.0 used Windows-only ctypes.HRESULT at import, breaking asyncssh on Linux; fixed in 2.2.1
 asyncstdlib
 argon2-cffi
-beautifulsoup4==4.15.0  # seleniumbase (requirements-dev.txt) needs ~=4.15.0; bump the two together
+beautifulsoup4==4.14.3  # seleniumbase (requirements-dev.txt) needs ~=4.14.3; bump the two together
 black
 bokeh
 numpy
@@ -59,7 +59,7 @@ ray==2.59.0 # Must update build_ray
 ray[client]==2.59.0 # Must update build_ray
 requests
 sentry-sdk[django]<3
-setuptools>=58
+setuptools>=58,<82  # 82 drops pkg_resources, which eutils 0.6.0 (from metapub, on Python 3.11) imports
 sqlalchemy_mate==2.0.0.0 # uszipcode issue see https://github.com/MacHu-GWU/uszipcode-project/issues/79
 stripe==12.2.0
 temporalio>=1.9,<2 # Durable workflow execution (fax sending; replacing Ray polling actors)

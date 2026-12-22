@@ -3,8 +3,9 @@
 # release. An old one here holds everything else back: 4.34.6 kept urllib3 at
 # 2.3.0, too old for newer habanero (from metapub) and instructor, and pip 25.0
 # and older then walked habanero back to a 0.1.1 sdist that does not build.
+# 4.46.4 is the last release that takes setuptools<82 (see requirements.txt).
 # To upgrade: bump beautifulsoup4 in requirements.txt to match.
-seleniumbase==4.60.4
+seleniumbase==4.46.4
 pytest
 pytest-django
 djangorestframework-types
@@ -22,6 +23,6 @@ types-python-dateutil
 # from here down, added as part of the state_resources feature
 pydantic
 openai
-instructor
+instructor>=1.16  # without a floor pip settles on 0.4.0, and openai 1.x with it
 ddgs
 python-dotenv
