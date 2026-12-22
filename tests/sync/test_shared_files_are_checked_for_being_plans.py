@@ -23,7 +23,7 @@ from fighthealthinsurance import plan_documents_processing as processing
 from fighthealthinsurance.models import PolicyDocument
 from fighthealthinsurance.plan_sponsors import identify_sponsor, link_sponsor
 from tests.plan_text_samples import EOB, ID_CARD, PLAN_TEXT, RECIPE, shifted
-from tests.sync.test_shared_plans_are_counted_by_company import SPD_WITH_EIN
+from tests.parallel.test_shared_plans_are_counted_by_company import SPD_WITH_EIN
 from tests.sync.test_shared_plan_documents_are_read_and_cleaned import (
     _ReadingTest,
     share,

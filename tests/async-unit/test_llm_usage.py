@@ -1,7 +1,7 @@
 """ml/llm_usage.py: every answered model request is counted with its tokens,
 by surface, task, tier and network class, and the context that says so
 reaches the model threads. The database side is tested in
-tests/sync/test_llm_usage_ledger.py; here the ledger is read in memory."""
+tests/parallel/test_llm_usage_ledger.py; here the ledger is read in memory."""
 
 import asyncio
 import datetime

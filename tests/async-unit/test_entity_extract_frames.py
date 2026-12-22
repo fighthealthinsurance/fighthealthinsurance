@@ -10,8 +10,8 @@ found nothing, not congratulated on details it does not have.
 The page-side rules are asserted twice. What is here reads the source text,
 which catches a rule being deleted and nothing more: a rewrite that keeps the
 shape while changing what the page does walks straight past it. The real
-page-side tests run the code, in ``tests/sync/test_entity_fetcher_behaviour.py``
-and ``tests/sync/test_escalation_packet_behaviour.py``. Put new page-side
+page-side tests run the code, in ``tests/parallel/test_entity_fetcher_behaviour.py``
+and ``tests/parallel/test_escalation_packet_behaviour.py``. Put new page-side
 claims over there.
 """
 
@@ -1285,7 +1285,7 @@ def test_the_escalation_page_does_not_read_a_close_as_a_finished_packet():
 
     This passes against a close handler that hides the block under a different
     spelling (``setAttribute('style', 'display:none')``). What actually holds
-    the rule is ``tests/sync/test_escalation_packet_behaviour.py``, which runs
+    the rule is ``tests/parallel/test_escalation_packet_behaviour.py``, which runs
     the rendered script and reads the screen.
     """
     src = ESCALATION_TEMPLATE.read_text()

@@ -6,7 +6,7 @@ the note after an upload's marker, and the document listing in its context.
 A tool it is never told about, or told about in a shape the handler can't
 run, never runs. These tests pin each of those places to what the handler
 actually accepts. The searches themselves are in
-tests/sync/test_document_search.py and tests/async/test_chat_long_message.py.
+tests/parallel/test_document_search.py and tests/integration/test_chat_long_message.py.
 """
 
 import json

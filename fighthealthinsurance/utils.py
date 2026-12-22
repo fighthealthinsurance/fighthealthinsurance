@@ -1436,7 +1436,7 @@ async def keepalive_frames(
 # In-flight fire-and-forget background threads. Tracked so tests can wait for
 # outstanding background DB work to drain between tests: a leaked thread doing
 # sqlite writes can hold a table lock that breaks the next test's fixture load
-# (a flaky "database table is locked" under the parallel async suite). See
+# (a flaky "database table is locked" under the parallel integration suite). See
 # join_fire_and_forget_threads and the autouse drain fixture in tests/conftest.py.
 _fire_and_forget_threads: "set[threading.Thread]" = set()
 _fire_and_forget_threads_lock = threading.Lock()

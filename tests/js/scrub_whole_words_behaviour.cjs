@@ -1,7 +1,7 @@
 'use strict';
 // Run what takes the person's details back out of a letter, compiled from
 // the real TypeScript, and report what it leaves. Driven by
-// tests/sync/test_scrub_whole_words_behaviour.py.
+// tests/parallel/test_scrub_whole_words_behaviour.py.
 //
 //   node scrub_whole_words_behaviour.cjs <compiled typed_value_pattern.js> '<spec json>'
 //

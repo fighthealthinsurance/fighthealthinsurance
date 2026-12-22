@@ -4,7 +4,7 @@
 // The patterns are letter_placeholders.json, the same file the fax form
 // checks on the server (fighthealthinsurance/letter_placeholders.py), so a
 // letter this page lets through to the fax is one the server accepts too.
-// tests/sync/test_letter_placeholders.py runs both sides over the same
+// tests/parallel/test_letter_placeholders.py runs both sides over the same
 // letters and holds them to the same answers.
 
 import spec from "../../letter_placeholders.json";

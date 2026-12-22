@@ -14,7 +14,7 @@ None of it reached an appeal:
   backtrack for minutes over a long one.
 
 These live in tests/sync/ because TransactionTestCase can't run under the
-async suite's xdist workers (see tests/sync/test_ml_plan_doc_helper.py).
+integration suite's xdist workers (see tests/sync/test_ml_plan_doc_helper.py).
 """
 
 import asyncio
