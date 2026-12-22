@@ -2,8 +2,7 @@
 
 Starts when a person begins submitting denial information (the first
 substantive step creates the Denial row, so the journey keys on its uuid)
-and durably tracks their progress via signals. Design and product
-decisions: ``docs/appeal-intake-journey-design.md``.
+and durably tracks their progress via signals.
 
 - One signal per meaningful step (opaque ids and a step LABEL only; the
   actual form data goes to Django exactly as before -- this workflow
