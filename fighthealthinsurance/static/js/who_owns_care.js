@@ -31,5 +31,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
   pick.addEventListener('change', draw);
+  // Off in the page until this handler is here to answer it.
+  pick.disabled = false;
   draw();
 });

@@ -36,7 +36,8 @@ def count(key: str, enrollments: Path, government_text: dict[str, str]) -> tuple
         row = (r["STATE"], owner_type(r, government_text))
         if seen.setdefault(r["ENROLLMENT ID"], row) != row:
             raise SystemExit(f"{enrollments.name}: {r['ENROLLMENT ID']} is listed twice with different state or type")
-        if row[1] == "G" and r["ENROLLMENT ID"] not in counted:
+        # The same places the chart counts: the 50 states and D.C.
+        if row[1] == "G" and row[0] in STATES and r["ENROLLMENT ID"] not in counted:
             flag = r.get("PROPRIETARY NONPROFIT") or r.get("PROPRIETARY_NONPROFIT") or ""
             counted.add(r["ENROLLMENT ID"])
             how["from_field" if r.get("ORGANIZATION TYPE STRUCTURE") == "GOVERNMENT" else "from_text"] += 1

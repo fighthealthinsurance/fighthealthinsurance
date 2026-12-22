@@ -59,14 +59,14 @@
             <div class="fhi-card" id="owners-chart">
                 <h3 class="fhi-card-title">Share of providers by owner type: <span data-oc-place>United States</span></h3>
                 <div class="oc-pick"><label class="fhi-label" for="oc-place">Show</label>
-                    <select class="fhi-field" id="oc-place"><option value="US">United States</option>{% for st in oc.states %}<option value="{{ st.abbreviation }}">{{ st.name }}</option>{% endfor %}</select></div>
+                    <select class="fhi-field" id="oc-place" disabled><option value="US">United States</option>{% for st in oc.states %}<option value="{{ st.abbreviation }}">{{ st.name }}</option>{% endfor %}</select></div>
                 <ul class="oc-key" id="owners-key"><li><i class="oc-g"></i>Government</li><li><i class="oc-n"></i>Nonprofit</li><li><i class="oc-f"></i>For-profit, no sign of private equity found in our sources</li><li><i class="oc-s"></i>For-profit, with a sign of private equity in our sources</li><li><i class="oc-o"></i>Unclear or not given</li></ul>
                 <div class="oc-rows">
                     {% for kind in oc.kinds %}
                     <div class="oc-row" id="owners-{{ kind.key }}" data-oc-kind="{{ kind.key }}">
                         <h4>{{ kind.label }}</h4>
                         <p class="dw-note"><span data-oc="providers">{{ kind.us.providers }}</span> on Medicare's file, {{ kind.as_of }}</p>
-                        <div class="oc-track" aria-hidden="true">{% for type in kind.us.types %}<i class="oc-{{ type.key|slice:':1' }}" data-oc-grow="types.{{ forloop.counter0 }}.width" style="flex-grow:{{ type.width }}">{% if type.key == 'for_profit' and kind.us.sign %}<b data-oc-part style="width:0"></b>{% endif %}</i>{% endfor %}<i class="oc-o" data-oc-grow="other.width" style="flex-grow:{{ kind.us.other.width }}"></i></div>
+                        <div class="oc-track" aria-hidden="true">{% for type in kind.us.types %}<i class="oc-{{ type.key|slice:':1' }}" data-oc-grow="types.{{ forloop.counter0 }}.width" style="flex-grow:{{ type.width }}">{% if type.key == 'for_profit' and kind.us.sign %}<b data-oc-part style="width:{{ kind.us.sign.part }}%"></b>{% endif %}</i>{% endfor %}<i class="oc-o" data-oc-grow="other.width" style="flex-grow:{{ kind.us.other.width }}"></i></div>
                         <ul class="oc-vals">{% for type in kind.us.types %}<li><i class="oc-{{ type.key|slice:':1' }}"></i>{{ type.label }} <b class="dw-num" data-oc="types.{{ forloop.counter0 }}.share">{{ type.share }}</b></li>{% endfor %}<li><i class="oc-o"></i>Unclear or not given <b class="dw-num" data-oc="other.share">{{ kind.us.other.share }}</b></li></ul>
                         {% if kind.us.sign %}<p class="dw-note" id="owners-{{ kind.key }}-sign">Of the for-profit ones, <b data-oc="sign.of_for_profit">{{ kind.us.sign.of_for_profit }}</b> (<span data-oc="sign.count">{{ kind.us.sign.count }}</span>) show a sign of private equity in our sources.</p>{% else %}<p class="dw-note" id="owners-{{ kind.key }}-sign">Private equity signs: not assessed here. See the <a href="{% url 'private-equity' %}#how-much">published estimates</a>.</p>{% endif %}
                         <p class="dw-note" data-oc-empty hidden>None on Medicare's file for this state.</p>
@@ -132,11 +132,11 @@
             <div class="fhi-cards" id="research-by-type">
                 <div class="fhi-card" id="research-for-profit">
                     <h3 class="fhi-card-title">For-profit</h3>
-                    <p>Compared with nonprofit ones, for-profit nursing homes had fewer nurse hours, and families rated for-profit hospices lower on average. For hospitals the gap in death rates was small, and a study of hospitals that became for-profit found no change in quality.</p>
+                    <p>Compared with nonprofit ones, for-profit nursing homes had fewer nurse hours, and families rated for-profit hospices lower on average. For hospitals the gap in death rates was small, and a study of hospitals that became for-profit found no measurable change in quality.</p>
                 </div>
                 <div class="fhi-card" id="research-nonprofit">
                     <h3 class="fhi-card-title">Nonprofit</h3>
-                    <p>Compared with for-profit ones, nonprofit nursing homes, hospices and home health agencies scored somewhat better on the measures below. Nonprofit hospitals spent less of their budgets on charity care in 2018 than government or for-profit hospitals.</p>
+                    <p>Compared with for-profit ones, nonprofit hospices and home health agencies scored somewhat better on the measures below. So did nursing homes that aren't for-profit. Nonprofit hospitals spent less of their budgets on charity care in 2018 than government or for-profit hospitals.</p>
                 </div>
                 <div class="fhi-card" id="research-government">
                     <h3 class="fhi-card-title">Government</h3>
@@ -149,7 +149,7 @@
                     <h3 class="fhi-card-title">Nursing homes</h3>
                     <ul class="dw-list">
                         <li id="find-nh-hours"><b>Nurse hours.</b> In 2024, for-profit homes had a middle value of 0.5 registered nurse hours per resident a day. Nonprofit homes had 0.7. <span class="dw-note">Government report, MedPAC, 2026</span></li>
-                        <li id="find-nh-review"><b>Quality overall.</b> A review of 82 studies found nonprofit homes gave better care on average than for-profit ones, with more staff and fewer pressure sores. <span class="dw-note">Review, BMJ, 2009. Its data end in 2003.</span></li>
+                        <li id="find-nh-review"><b>Quality overall.</b> A review of 82 studies found homes that aren't for-profit gave better care on average than for-profit ones, with more staff and fewer pressure sores. That group includes publicly owned homes. <span class="dw-note">Review, BMJ, 2009. Its data end in 2003.</span></li>
                     </ul>
                 </div>
                 <div class="fhi-card" id="research-hospice">
@@ -169,16 +169,16 @@
                     <h3 class="fhi-card-title">Hospitals</h3>
                     <ul class="dw-list">
                         <li id="find-hosp-deaths"><b>Deaths.</b> In 2024, 7.6% of Medicare patients at for-profit hospitals died during or soon after a stay, against 7.3% at nonprofit ones, after adjusting for how sick they were. <span class="dw-note">Government report, MedPAC, 2026</span></li>
-                        <li id="find-hosp-convert"><b>Becoming for-profit.</b> 237 hospitals that became for-profit showed no change in quality or death rates against similar hospitals. <span class="dw-note">Study, JAMA, 2014</span></li>
+                        <li id="find-hosp-convert"><b>Becoming for-profit.</b> 237 hospitals that became for-profit showed no measurable change in quality or death rates against similar hospitals. <span class="dw-note">Study, JAMA, 2014</span></li>
                         <li id="find-hosp-charity"><b>Free care.</b> Per $100 of spending in 2018, nonprofit hospitals gave $2.30 in charity care, for-profit $3.80 and government $4.10. <span class="dw-note">Study, Health Affairs, 2021</span></li>
                         <li id="find-hosp-services"><b>Which services exist.</b> For-profit hospitals were more likely than the others to offer services based on how profitable they are. <span class="dw-note">Study, Health Affairs, 2022</span></li>
-                        <li id="find-hosp-prices"><b>Prices.</b> Prices follow competition more than owner type. They rose over 6% when nearby hospitals merged. <span class="dw-note">Study, Quarterly Journal of Economics, 2019</span></li>
+                        <li id="find-hosp-prices"><b>Prices.</b> Prices rose over 6% when nearby hospitals merged. The study looks at competition, not owner type. <span class="dw-note">Study, Quarterly Journal of Economics, 2019</span></li>
                     </ul>
                 </div>
                 <div class="fhi-card" id="research-dialysis">
                     <h3 class="fhi-card-title">Dialysis</h3>
                     <ul class="dw-list">
-                        <li id="find-dialysis-deaths"><b>Deaths.</b> Two reviews, in 2002 and 2021, found death rates about 7% to 8% higher at for-profit centers than at nonprofit ones. <span class="dw-note">Reviews, JAMA, 2002, and International Journal of Health Services, 2021</span></li>
+                        <li id="find-dialysis-deaths"><b>Deaths.</b> Two reviews, in 2002 and 2021, each found a higher risk of death at for-profit centers than at nonprofit ones. <span class="dw-note">Reviews, JAMA, 2002, and International Journal of Health Services, 2021</span></li>
                     </ul>
                 </div>
             </div>
@@ -188,7 +188,7 @@
             <p class="dw-kicker">How sure we are</p>
             <h2 id="limits-title">What these records can't tell you</h2>
             <ul class="dw-list">
-                <li id="limit-self"><b>Providers report their own type.</b> Medicare doesn't check each answer, and some leave it blank.</li>
+                <li id="limit-self"><b>Providers report their own type.</b> Some leave it blank, and some answers are hard to read.</li>
                 <li id="limit-runs"><b>The owner on record may not run the place.</b> A public body can hold the license while a company manages the home. A nonprofit system can own a for-profit service.</li>
                 <li id="limit-signs"><b>Private equity signs are incomplete.</b> They miss owners that don't appear on the Medicare record, and some may be out of date.</li>
                 <li id="limit-quality"><b>Owner type isn't a quality score.</b> Check the provider's own staffing, ratings and inspection results.</li>
@@ -220,7 +220,7 @@
                             <p>We read each source and checked each number against it. We left out findings we couldn't check.</p>
                             <ol class="dw-sources">
                                 <li><b>Nursing home nurse hours:</b> MedPAC, <a href="https://www.medpac.gov/wp-content/uploads/2026/03/Mar26_Ch7_MedPAC_Report_To_Congress_SEC.pdf">Report to the Congress, chapter 7</a>, March 2026. Hours are adjusted for how sick residents are.</li>
-                                <li><b>Nursing home review:</b> Comondore and others, <a href="https://pubmed.ncbi.nlm.nih.gov/19654184/">BMJ</a>, 2009. The authors note that many things affect any one home.</li>
+                                <li><b>Nursing home review:</b> Comondore and others, <a href="https://pubmed.ncbi.nlm.nih.gov/19654184/">BMJ</a>, 2009. Its not-for-profit group includes publicly owned homes. The authors note that many things affect any one home.</li>
                                 <li><b>Hospice family ratings:</b> Anhang Price and others, <a href="https://pubmed.ncbi.nlm.nih.gov/36848095/">JAMA Internal Medicine</a>, 2023: 653,208 family surveys, 2017 to 2019. "Well below" is 3 or more points under the national average.</li>
                                 <li><b>Hospice stays:</b> MedPAC, <a href="https://www.medpac.gov/wp-content/uploads/2026/03/Mar26_Ch10_MedPAC_Report_To_Congress_SEC.pdf">Report to the Congress, chapter 10</a>, March 2026. For-profit stays were longer for every kind of diagnosis.</li>
                                 <li><b>Home health:</b> Cabin and others, <a href="https://pubmed.ncbi.nlm.nih.gov/25092849/">Health Affairs</a>, 2014.</li>
@@ -229,7 +229,7 @@
                                 <li><b>Charity care:</b> Bai and others, <a href="https://pubmed.ncbi.nlm.nih.gov/33819096/">Health Affairs</a>, 2021. Charity care is one kind of community benefit, and it varies widely within every owner type.</li>
                                 <li><b>Services:</b> Horwitz and Nichols, <a href="https://pubmed.ncbi.nlm.nih.gov/35254929/">Health Affairs</a>, 2022.</li>
                                 <li><b>Prices:</b> Cooper and others, <a href="https://pubmed.ncbi.nlm.nih.gov/32981974/">Quarterly Journal of Economics</a>, 2019. It studies competition, not owner type.</li>
-                                <li><b>Dialysis:</b> Devereaux and others, <a href="https://pubmed.ncbi.nlm.nih.gov/12435258/">JAMA</a>, 2002, and Dickman and others, <a href="https://pubmed.ncbi.nlm.nih.gov/33323016/">International Journal of Health Services</a>, 2021.</li>
+                                <li><b>Dialysis:</b> Devereaux and others, <a href="https://pubmed.ncbi.nlm.nih.gov/12435258/">JAMA</a>, 2002 (relative risk 1.08), and Dickman and others, <a href="https://pubmed.ncbi.nlm.nih.gov/33323016/">International Journal of Health Services</a>, 2021 (odds ratio 1.07).</li>
                             </ol>
                             <p class="dw-back"><a href="#research">Back to What research found</a></p>
                         </div>

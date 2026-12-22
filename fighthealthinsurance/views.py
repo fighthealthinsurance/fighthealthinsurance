@@ -866,6 +866,8 @@ def _owner_type_row(counts: dict[str, int]) -> dict[str, typing.Any]:
                 else "under 1%" if of_for_profit < 1 else f"{of_for_profit:.0f}%"
             ),
             "elsewhere": f"{counts['other_with_sign']:,}",
+            # The hatched part's width inside the for-profit segment.
+            "part": f"{of_for_profit:.2f}",
         }
     return row
 

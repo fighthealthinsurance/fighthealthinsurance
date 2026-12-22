@@ -58,7 +58,10 @@ class OwnerTypeReadingTest(SimpleTestCase):
         text = self.build.load_government_text()
         self.assertEqual(text["HOSPITAL DISTRICT"], "government")
         self.assertEqual(text["STATE"], "unclear")
-        for phrase in ("PUBLIC BENEFIT CORPORATION", "NON-PROFIT", "501(C)(3)", "LIMITED PARTNERSHIP"):
+        self.assertEqual(text["POLITICAL SUBDIVISION"], "government")
+        # A "public benefit" body may be a state corporation or a private nonprofit.
+        self.assertEqual(text["PUBLIC BENEFIT CORPORATION"], "unclear")
+        for phrase in ("CA NONPROFIT PUBLIC BENEFIT CORP", "NON-PROFIT", "501(C)(3)", "LIMITED PARTNERSHIP"):
             self.assertNotIn(phrase, text)
         rows = list(csv.DictReader((FOLDER / "government_text.csv").open(newline="")))
         self.assertEqual(len(rows), len(text))
@@ -73,7 +76,9 @@ class OwnerTypesBundleTest(SimpleTestCase):
             self.assertEqual(s["us"]["providers"], sum(p["providers"] for p in s["by_state"].values()))
             self.assertEqual(len(s["by_state"]), 51)
             read = s["government_read"]
-            self.assertGreaterEqual(read["from_field"] + read["from_text"], s["us"]["government"])
+            self.assertEqual(read["from_field"] + read["from_text"], s["us"]["government"])
+            for kind in ("government", "nonprofit", "for_profit", "unclear", "not_given"):
+                self.assertEqual(s["us"][kind], sum(p[kind] for p in s["by_state"].values()), (s["key"], kind))
 
     def test_private_equity_signs_are_a_part_of_for_profit_on_the_same_records(self):
         letters = {"hospitals": "H", "hospices": "C", "home_health": "A"}
@@ -96,3 +101,45 @@ class OwnerTypesBundleTest(SimpleTestCase):
             self.assertEqual("w" in p, bool({"f", "e", "y", "k"} & set(p)), p["n"])
             if "w" in p:
                 self.assertIn(p["w"], "GNPUD")
+
+
+class OwnerTypesBuilderTest(SimpleTestCase):
+    """build_owner_types.count on a small made-up enrollment file."""
+
+    COLS = ["ENROLLMENT ID", "CCN", "STATE", "ORGANIZATION TYPE STRUCTURE", "PROPRIETARY NONPROFIT", "ORGANIZATION OTHER TYPE TEXT"]
+
+    def _count(self, rows, key="hospitals"):
+        import tempfile
+
+        build = _module("build_owner_types")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Hospital_Enrollments_2026.01.01.csv"
+            with path.open("w", newline="", encoding="latin-1") as f:
+                writer = csv.writer(f)
+                writer.writerow(self.COLS)
+                writer.writerows(rows)
+            return build.count(key, path, {"COUNTY HOSPITAL": "government", "STATE": "unclear"})
+
+    def test_each_enrollment_is_counted_once_under_its_owner_type_and_state(self):
+        by_state, how = self._count([
+            ["E1", "100001", "OH", "GOVERNMENT", "N", ""],
+            ["E2", "100002", "OH", "OTHER", "N", "County Hospital"],
+            ["E2", "100002", "OH", "OTHER", "N", "County Hospital"],
+            ["E3", "100003", "OH", "OTHER", "N", "State"],
+            ["E4", "100004", "TX", "LLC", "P", ""],
+            ["E5", "100005", "TX", "CORPORATION", "N", ""],
+            ["E6", "100006", "TX", "LLC", "D", ""],
+            ["E7", "10S007", "TX", "LLC", "P", ""],
+        ])
+        self.assertEqual(dict(by_state["OH"]), {"G": 2, "U": 1})
+        self.assertEqual(dict(by_state["TX"]), {"P": 1, "N": 1, "D": 1})
+        self.assertEqual(how, {"from_field": 1, "from_text": 1, "also_says_for_profit": 0})
+
+    def test_government_outside_the_states_is_not_in_the_method_totals(self):
+        by_state, how = self._count([["E1", "400001", "PR", "GOVERNMENT", "N", ""], ["E2", "100002", "OH", "GOVERNMENT", "P", ""]])
+        self.assertEqual(how, {"from_field": 1, "from_text": 0, "also_says_for_profit": 1})
+        self.assertEqual(dict(by_state["PR"]), {"G": 1})
+
+    def test_one_enrollment_with_two_different_answers_stops_the_build(self):
+        with self.assertRaises(SystemExit):
+            self._count([["E1", "100001", "OH", "GOVERNMENT", "N", ""], ["E1", "100001", "TX", "GOVERNMENT", "N", ""]])

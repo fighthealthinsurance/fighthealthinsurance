@@ -58,8 +58,13 @@ class WhoOwnsCarePageTest(TestCase):
     def test_each_kind_of_care_shows_the_bundle_counts_for_the_country(self):
         for s in BUNDLE["settings"]:
             row = re.search(rf'<tr data-oc-kind="{s["key"]}">.*?</tr>', self.html, re.S).group(0)
-            for key in ("providers", "government", "nonprofit", "for_profit"):
-                self.assertIn(f"{s['us'][key]:,}", row, (s["key"], key))
+            cells = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+            us = s["us"]
+            self.assertEqual(cells[0], f"{us['providers']:,}")
+            for cell, key in zip(cells[1:4], ("government", "nonprofit", "for_profit")):
+                self.assertTrue(cell.startswith(f"{us[key]:,} ("), (s["key"], key, cell))
+            self.assertEqual(cells[4], f"{us['for_profit_with_sign']:,}" if "for_profit_with_sign" in us else "Not assessed")
+            self.assertEqual(cells[5], f"{us['unclear'] + us['not_given']:,}")
 
     def test_private_equity_is_a_share_of_for_profit_and_nursing_homes_say_not_assessed(self):
         owners = self._section("owners")
@@ -71,6 +76,19 @@ class WhoOwnsCarePageTest(TestCase):
                 share = round(100 * s["us"]["for_profit_with_sign"] / s["us"]["for_profit"])
                 self.assertIn(f"Of the for-profit ones, <b data-oc=\"sign.of_for_profit\">{share}%</b>", note)
         self.assertIn("no sign doesn't mean no private equity", owners)
+
+    def test_without_javascript_the_hatch_is_drawn_and_the_picker_is_off(self):
+        owners = self._section("owners")
+        for s in BUNDLE["settings"]:
+            if "for_profit_with_sign" in s["us"]:
+                part = 100 * s["us"]["for_profit_with_sign"] / s["us"]["for_profit"]
+                self.assertIn(f'<b data-oc-part style="width:{part:.2f}%">', owners[owners.index(f'id="owners-{s["key"]}"') :])
+        self.assertIn('id="oc-place" disabled', owners)
+        self.assertIn("pick.disabled = false", SCRIPT)
+
+    def test_a_state_with_none_of_a_kind_carries_zeros_not_blanks(self):
+        row = _owner_type_row({"providers": 0, "government": 0, "nonprofit": 0, "for_profit": 0, "unclear": 0, "not_given": 0, "for_profit_with_sign": 0, "other_with_sign": 0})
+        self.assertEqual((row["providers"], row["sign"]["of_for_profit"], row["sign"]["part"]), ("0", "0%", "0.00"))
 
     def test_the_picker_lists_every_state_and_the_page_carries_each_states_rows(self):
         self.assertEqual(self.html.count("<option value="), 52)
