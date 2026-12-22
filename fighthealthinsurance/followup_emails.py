@@ -71,24 +71,7 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
         # Grab the top 100 candidates.
         return list(candidates[0:100])
 
-    def send_all(self, count: Optional[int] = None) -> int:
-        candidates = self._find_candidates()
-        selected_candidates = candidates
-        if count is not None:
-            selected_candidates = candidates[:count]
-        return len(
-            list(map(lambda f: self.dosend(interested_pro=f), selected_candidates))
-        )
-
-    def dosend(
-        self,
-        email: Optional[str] = None,
-        interested_pro: Optional[InterestedProfessional] = None,
-    ) -> bool:
-        if email is not None:
-            interested_pro = InterestedProfessional.objects.filter(email=email)[0]
-        if interested_pro is None:
-            return False
+    def dosend(self, interested_pro: InterestedProfessional) -> bool:
         email = interested_pro.email
         context = {
             "name": interested_pro.name,

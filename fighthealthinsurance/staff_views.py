@@ -73,7 +73,6 @@ from fighthealthinsurance.common_view_logic import schedule_follow_ups
 from fighthealthinsurance.helpers.data_helpers import RemoveDataHelper
 from fighthealthinsurance.followup_emails import (
     FollowUpEmailSender,
-    ThankyouEmailSender,
 )
 from fighthealthinsurance.forms import FollowUpTestForm, NewInsuranceCompanyForm
 from fighthealthinsurance.helpers.fax_helpers import (
@@ -2421,32 +2420,40 @@ class FollowUpEmailSenderView(generic.FormView):
 
     def form_valid(self, form):
         s = FollowUpEmailSender()
-        field = form.cleaned_data.get("email")
+        typed = form.cleaned_data["email"]
         sent: int
-        try:
-            count = int(field)
-        except ValueError:
-            sent = s.dosend(email=field)
+        if isinstance(typed, int):
+            sent = s.send_all(count=typed)
         else:
-            sent = s.send_all(count=count)
+            sent = s.dosend(email=typed)
         return HttpResponse(str(sent))
 
 
 class ThankyouSenderView(generic.FormView):
-    """A view to test the thankyou sender."""
+    """Find a professional signup by address, to thank them.
+
+    Sends nothing itself: it opens the signup's own thank-you page
+    (:class:`ProSignupActionView`), which says when the thank-you can't go
+    out and otherwise asks staff to confirm it.
+    """
 
     template_name = "followup_test.html"
-    form_class = core_forms.FollowUpTestForm
+    form_class = core_forms.ThankyouLeadForm
 
     def form_valid(self, form):
-        s = ThankyouEmailSender()
-        field = form.cleaned_data.get("email")
-        try:
-            count = int(field)
-            sent = s.send_all(count=field)
-        except ValueError:
-            sent = s.dosend(email=field)
-        return HttpResponse(str(sent))
+        # An address can have more than one row. One that can't be thanked
+        # comes first, so its page says why; otherwise the newest.
+        pro = (
+            InterestedProfessional.objects.filter(
+                email__iexact=form.cleaned_data["email"]
+            )
+            .order_by("-blocked", "-unsubscribed", "-thankyou_email_sent", "-id")
+            .first()
+        )
+        if pro is None:
+            form.add_error("email", "No professional signed up with this address.")
+            return self.form_invalid(form)
+        return redirect("pro_signup_action", pro.id, pro_signup_actions.THANKYOU)
 
 
 class ActivateProUserView(generic.FormView):
@@ -2525,18 +2532,18 @@ class EnableBetaForDomainView(generic.FormView):
 
 
 class FollowUpFaxSenderView(generic.FormView):
-    """A view to test the follow up sender."""
+    """Send faxes people asked for that never went out: one person's, or a
+    number of them (SendFaxHelper.staff_sendable_faxes)."""
 
     template_name = "followup_test.html"
-    form_class = core_forms.FollowUpTestForm
+    form_class = core_forms.FaxSenderForm
 
     def form_valid(self, form):
-        field = form.cleaned_data.get("email")
-
-        if field.isdigit():
-            sent = SendFaxHelper.blocking_dosend_all(count=field)
+        typed = form.cleaned_data["email"]
+        if isinstance(typed, int):
+            sent = SendFaxHelper.blocking_dosend_all(count=typed)
         else:
-            sent = SendFaxHelper.blocking_dosend_target(email=field)
+            sent = SendFaxHelper.blocking_dosend_target(email=typed)
 
         return HttpResponse(str(sent))
 

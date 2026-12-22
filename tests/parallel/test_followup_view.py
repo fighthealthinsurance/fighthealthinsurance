@@ -499,5 +499,11 @@ class TestStaffFollowUpSender(TestCase):
     def test_a_count_sends_that_many(self):
         self.assertEqual(len(self._sent_to("1")), 1)
 
+    def test_anything_else_sends_nothing(self):
+        # A negative number once meant "all but the last"; 101 is over the cap.
+        for typed in ("-1", "101", "4255551234", "nobody"):
+            with self.subTest(typed=typed):
+                self.assertEqual(self._sent_to(typed), [])
+
     def test_an_address_sends_to_that_address(self):
         self.assertEqual(self._sent_to("second@test-fhi.com"), ["second@test-fhi.com"])
