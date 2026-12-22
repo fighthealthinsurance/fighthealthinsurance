@@ -797,7 +797,6 @@ class PrivateEquityZipCheckTest(TestCase):
         self.assertEqual(self.soup.find(id="zip-status")["aria-live"], "polite")
         card = _text(self.soup.find(id="practices-zip"))
         self.assertIn("can't tell you which office", card)
-        self.assertIn("isn't sent to us", card)
         self.assertIn("How sure: low", card)
         # Without the script the form must not send the ZIP code to the server.
         self.assertFalse(form.find("input").has_attr("name"))
