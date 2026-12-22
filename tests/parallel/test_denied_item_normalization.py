@@ -19,6 +19,7 @@ from fighthealthinsurance.management.commands.normalize_denied_items import (
     migrations_pending,
 )
 from fighthealthinsurance.models import Denial, OngoingChat
+from fighthealthinsurance.rest_serializers import DenialModelSerializer
 
 
 class NormalizeDeniedTextTest(SimpleTestCase):
@@ -120,6 +121,13 @@ class BackfillTest(TestCase):
         denial.refresh_from_db()
         self.assertEqual(denial.normalized_procedure, "mri")
         self.assertEqual(denial.normalized_diagnosis, "back pain")
+
+    def test_the_denial_api_leaves_the_normalized_columns_out(self):
+        denial = self._denial(procedure="MRI Scan.", diagnosis="Back Pain")
+        backfill()
+        denial.refresh_from_db()
+        fields = DenialModelSerializer(denial).data
+        self.assertEqual([f for f in fields if f.startswith("normalized_")], [])
 
     def test_a_migrated_database_has_nothing_pending(self):
         self.assertFalse(migrations_pending())

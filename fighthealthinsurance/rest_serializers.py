@@ -319,8 +319,15 @@ class DenialModelSerializer(serializers.ModelSerializer):
     class Meta:
         model = Denial
         # person_counted is staff-page bookkeeping (lifetime_counters), not
-        # denial data; the triage columns are served through ``triage``.
-        exclude: list[str] = ["person_counted", *denial_triage.TRIAGE_COLUMNS]
+        # denial data; the normalized columns are keys for the staff charts,
+        # as of the last backfill (denied_item_normalization); the triage
+        # columns are served through ``triage``.
+        exclude: list[str] = [
+            "person_counted",
+            "normalized_procedure",
+            "normalized_diagnosis",
+            *denial_triage.TRIAGE_COLUMNS,
+        ]
 
     @extend_schema_field(DenialTriageSerializer(allow_null=True))
     def get_triage(self, obj: Denial) -> Optional[dict]:
