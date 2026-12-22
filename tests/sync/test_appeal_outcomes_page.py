@@ -79,6 +79,24 @@ class TestCases(OutcomesCase):
             FollowUp.objects.create(denial_id=denial, letter_sent=answer)
         self.assertTrue(self.only_case().credited)
 
+    def test_a_letter_answer_given_while_waiting_still_counts(self):
+        denial = self.case("won")
+        for outcome, letter in (("pending", "different"), ("won", None)):
+            FollowUp.objects.create(
+                denial_id=denial, appeal_outcome=outcome, letter_sent=letter
+            )
+        self.assertFalse(self.only_case().credited)
+
+    def test_reporting_the_same_result_again_keeps_its_letter(self):
+        denial = self.case("won", model="first", picked=30, decided=20)
+        self.pick(denial, "second", picked=5)
+        denial.record_outcome("won")
+        self.assertEqual(self.only_case().model, "first")
+
+    def test_a_patients_answer_that_replaced_a_professionals_is_the_patients(self):
+        Appeal.objects.create(for_denial=self.case("lost"), outcome="won")
+        self.assertEqual(self.only_case().source, "patient")
+
     def test_a_later_reply_about_another_letter_keeps_the_results_own_answer(self):
         denial = self.case("lost")
         for outcome, letter in (("lost", "different"), ("pending", "as_written")):

@@ -51,6 +51,25 @@ def test_when_every_winner_is_shorter_length_is_a_perfect_guess():
     assert awm.evaluate_outcomes(letters)["baselines"]["length"] == 1
 
 
+def test_the_length_guess_is_not_fitted_to_the_letters_it_is_scored_on():
+    """In one fold the shorter letters won and in the rest the longer ones:
+    learned from the other folds, the guess is wrong in every pair there."""
+    odd = awm.fold_of("person0")
+    letters = []
+    for i in range(300):
+        better = i % 2 == 0
+        shorter_won = awm.fold_of(f"person{i}") == odd
+        words = 1 if better == shorter_won else 9
+        letters.append(
+            awm.Letter(f"person{i}", awm.bags_of({"word": words}, {}), better)
+        )
+    folds = awm.np.array([awm.fold_of(x.person) for x in letters])
+    guess = awm.length_guess(letters, folds)
+    better = awm.np.array([x.better for x in letters])
+    here = folds == odd
+    assert awm.ranking_accuracy(guess[here], better[here], folds[here]) == 0
+
+
 def test_letters_with_no_signal_do_not_beat_the_baselines():
     result = awm.evaluate_outcomes(make_letters(signal=False))
     assert not any(b["beats_baselines"] for b in result["bags"].values())

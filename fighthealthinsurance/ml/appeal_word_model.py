@@ -213,6 +213,20 @@ def _top_words(letters: Sequence[Letter], bag: str) -> Dict[str, List[Dict[str, 
     return {"better": rows(1), "worse": rows(-1)}
 
 
+def length_guess(letters: Sequence[Letter], folds: np.ndarray) -> np.ndarray:
+    """Each letter scored by its length alone: longer is better, or shorter
+    where that is what the other folds' letters say."""
+    length = np.array([x.length for x in letters], dtype=float)
+    better = np.array([x.better for x in letters], dtype=bool)
+    guess = length.copy()
+    for fold in np.unique(folds):
+        others = folds != fold
+        accuracy = ranking_accuracy(length[others], better[others], folds[others])
+        if accuracy is not None and accuracy < 0.5:
+            guess[folds == fold] *= -1
+    return guess
+
+
 def evaluate_outcomes(letters: Sequence[Letter]) -> Dict[str, Any]:
     better = np.array([x.better for x in letters], dtype=bool)
     result: Dict[str, Any] = {
@@ -231,12 +245,8 @@ def evaluate_outcomes(letters: Sequence[Letter]) -> Dict[str, Any]:
     )
     if not result["enough"]:
         return result
-    length = np.array([x.length for x in letters], dtype=float)
     scores = {bag: held_out_scores(letters, bag) for bag in BAGS}
-    length_accuracy = ranking_accuracy(length, better, folds)
-    if length_accuracy is not None and length_accuracy < 0.5:
-        length = -length  # shorter letters won: the better guess from length
-    scores["length"] = length
+    scores["length"] = length_guess(letters, folds)
     scores["chance"] = np.zeros(len(letters))
 
     def measure(name: str, at: np.ndarray) -> Optional[float]:

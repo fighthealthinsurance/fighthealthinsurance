@@ -3540,7 +3540,10 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
             stored = AppealOutcome.supersedes(outcome, current)
             if stored:
                 fields["appeal_outcome"] = outcome
-                fields["appeal_outcome_at"] = now
+                # The same result reported again keeps its first time, so a
+                # letter picked in between is not taken for the one it is about.
+                if outcome != current:
+                    fields["appeal_outcome_at"] = now
                 if appeal_result is not None:
                     fields["appeal_result"] = appeal_result
             Denial.objects.filter(pk=self.pk).update(**fields)

@@ -135,6 +135,17 @@ class TestBackfill(WordCountsCase):
         self.run_backfill()
         self.assertEqual(pick.word_counts.get(role="picked").position, 1)
 
+    def test_a_date_filled_in_on_another_day_still_matches(self):
+        ProposedAppeal.objects.filter(chosen=False).update(model_name=None)
+        ProposedAppeal.objects.filter(pk=self.drafts[1].pk).update(
+            appeal_text="Date: [Date]\n\nDear Acme,\n\nscan guidelines"
+        )
+        pick = self.old_pick(
+            text="Date: March 3, 2025\n\nDear Acme,\n\nscan guidelines"
+        )
+        self.run_backfill()
+        self.assertEqual(pick.word_counts.get(role="picked").position, 1)
+
     def test_an_edited_pick_with_no_model_recorded_is_not_guessed(self):
         """One draft on screen has no model either, which says nothing."""
         ProposedAppeal.objects.filter(pk=self.drafts[1].pk).update(model_name=None)

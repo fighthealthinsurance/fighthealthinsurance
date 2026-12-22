@@ -107,23 +107,38 @@ def _model_label(pick: Mapping[str, Any]) -> str:
     return SHARED_APPEAL_LABEL if pick["editted"] else UNKNOWN_MODEL_LABEL
 
 
+# A follow-up's (reported outcome, letter sent), either None if not answered.
+Reply = Tuple[Optional[str], Optional[str]]
+
+
+def _letter_sent(replies: List[Reply], outcome: Optional[str]) -> Optional[str]:
+    """Which letter a case's replies, oldest first, say its outcome is about:
+    the latest answer up to the last reply that reported that outcome. A later
+    reply can be about another letter, so one speaks for the outcome only if
+    it reported no other and nothing earlier answered."""
+    reported = [i for i, reply in enumerate(replies) if reply[0] == outcome]
+    # No reply reported it when a professional recorded it: all count.
+    end = reported[-1] + 1 if reported else len(replies)
+    later = [reply for reply in replies[end:] if reply[0] is None]
+    for some in (replies[:end], later):
+        for _, letter in reversed(some):
+            if letter:
+                return letter
+    return None
+
+
 def cases() -> List[Case]:
     """Every case with a picked letter, test accounts and excluded cases
     aside."""
-    # Which letter each reply says was sent, by the result it reported: a later
-    # reply can be about another letter, and the denial keeps the more definite
-    # result. Later replies overwrite earlier ones with the same result.
-    sent = {
-        (denial_id, reported): letter
-        for denial_id, reported, letter in FollowUp.objects.exclude(
-            letter_sent__isnull=True
-        )
-        .order_by("followup_result_id")
-        .values_list("denial_id_id", "appeal_outcome", "letter_sent")
-    }
+    replies: Dict[int, List[Reply]] = defaultdict(list)
+    for denial_id, reported, letter in FollowUp.objects.order_by(
+        "followup_result_id"
+    ).values_list("denial_id_id", "appeal_outcome", "letter_sent"):
+        replies[denial_id].append((reported, letter))
+    # With the outcome: a patient's later answer can replace a professional's.
     by_professional = set(
         Appeal.objects.filter(outcome__in=AppealOutcome.decided()).values_list(
-            "for_denial_id", flat=True
+            "for_denial_id", "outcome"
         )
     )
     levels = dict(CONTEXT_LEVEL_CHOICES)
@@ -170,8 +185,7 @@ def cases() -> List[Case]:
         )
         if too_late and denial_id in out:
             continue
-        # A reply that gave no result speaks for it only if no other does.
-        letter_sent = sent.get((denial_id, outcome), sent.get((denial_id, None)))
+        letter_sent = _letter_sent(replies[denial_id], outcome)
         out[denial_id] = Case(
             denial_id=denial_id,
             person=row["for_denial__hashed_email"],
@@ -193,7 +207,9 @@ def cases() -> List[Case]:
                 "_", " "
             ),
             outcome=outcome,
-            source=PROFESSIONAL if denial_id in by_professional else PATIENT,
+            source=(
+                PROFESSIONAL if (denial_id, outcome) in by_professional else PATIENT
+            ),
             credited=not too_late and letter_sent not in LetterSent.not_ours(),
         )
     return list(out.values())

@@ -180,7 +180,10 @@ def find_picked_draft(pick: Any) -> Optional[int]:
     do, or no model was recorded to compare, it is the one whose text, with or
     without the case's values filled in, is the pick's.
     """
-    from fighthealthinsurance.common_view_logic import substitute_appeal_fields
+    from fighthealthinsurance.common_view_logic import (
+        _same_but_the_date_line,
+        substitute_appeal_fields,
+    )
     from fighthealthinsurance.models import ProposedAppeal
 
     if not isinstance(pick.presented_ids, list) or not pick.presented_ids:
@@ -198,16 +201,16 @@ def find_picked_draft(pick: Any) -> Optional[int]:
             if all(getattr(draft, f) == getattr(pick, f) for f in copied)
         ]
     if len(alike) > 1 or not pick.model_name:
-        target = ProposedAppeal.fingerprint(pick.appeal_text)
+        # Blanks are filled in with today's date, not the pick's.
         alike = [
             draft
             for draft in alike
-            if target
-            in (
-                ProposedAppeal.fingerprint(draft.appeal_text),
-                ProposedAppeal.fingerprint(
-                    substitute_appeal_fields(pick.for_denial, draft.appeal_text or "")
-                ),
+            if any(
+                _same_but_the_date_line(text, pick.appeal_text or "")
+                for text in (
+                    draft.appeal_text or "",
+                    substitute_appeal_fields(pick.for_denial, draft.appeal_text or ""),
+                )
             )
         ]
     return alike[0].pk if len(alike) == 1 else None
