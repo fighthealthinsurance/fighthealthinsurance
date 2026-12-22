@@ -8537,7 +8537,15 @@ class EscalationPacketHelper:
             if any(getattr(existing, k) != v for k, v in contact.items()):
                 for field, value in contact.items():
                     setattr(existing, field, value)
-                await existing.asave(update_fields=[*contact, "mod_date"])
+                try:
+                    await existing.asave(update_fields=[*contact, "mod_date"])
+                except Exception:
+                    # The person still gets their letter, with these details
+                    # on it; the next visit saves them again.
+                    logger.opt(exception=True).warning(
+                        f"could not refresh the {recipient.recipient_type} "
+                        "letter's contact details"
+                    )
             yield json.dumps(
                 {
                     "type": "letter",
@@ -8689,5 +8697,6 @@ class EscalationPacketHelper:
         escalation.letter_text = letter_text
         escalation.chosen = True
         escalation.edited = escalation.edited or was_edited
-        escalation.save()
+        # Only these: the packet page may be refreshing the contact details.
+        escalation.save(update_fields=["letter_text", "chosen", "edited", "mod_date"])
         return escalation

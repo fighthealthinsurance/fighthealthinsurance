@@ -36,8 +36,10 @@ from fighthealthinsurance.regulatory_citations import (
     ERISA,
     ERISA_LETTER,
     EXCLUSIVE_OF_ERISA,
+    MEDICAID,
     PRIVATE_COVERAGE,
     PUBLIC_PROGRAMS,
+    TPA,
     classify_plan,
     self_insured_from,
 )
@@ -226,6 +228,8 @@ def _is_erisa_likely(denial: Any) -> bool:
     or an administrator of self-funded plans, counts only when no source says
     the plan is one ERISA can't govern (a government employer, Medicare...).
     """
+    if _is_federal_program_by_regulator(denial):
+        return False
     programs = _plan_programs(denial)
     if ERISA in programs:
         return True
@@ -242,9 +246,10 @@ _FEDERAL_PLAN_REGULATORS = frozenset({"OPM", "VA", "TRICARE"})
 
 def _is_federal_program_by_regulator(denial: Any) -> bool:
     """Whether only the linked regulator tells us this is a federal program:
-    what the person said about the plan, when they did, wins."""
+    what the person said about the plan, when they did, wins. A carrier that
+    administers plans for others says nothing about which plan this is."""
     return (
-        not _plan_programs(denial)
+        not _plan_programs(denial) - {TPA}
         and _regulator_alt_name(denial) in _FEDERAL_PLAN_REGULATORS
     )
 
@@ -267,6 +272,16 @@ def state_regulator_applies(denial: Any) -> bool:
     return not (known_erisa and self_insured_from(programs) is True)
 
 
+def medicaid_plan_needs_state(denial: Any) -> bool:
+    """Whether this is a Medicaid plan whose state agency we can't name for
+    want of a state we know."""
+    return (
+        _plan_programs(denial) & PUBLIC_PROGRAMS == {MEDICAID}
+        and not state_regulator_applies(denial)
+        and get_state_help_by_abbreviation(_state_abbreviation(denial)) is None
+    )
+
+
 def public_plan_overseer(denial: Any) -> Optional[RegulatorDefaults]:
     """Who oversees a public plan no state insurance regulator does, with
     their contact details, or None when we can't tell (or a state regulator
@@ -282,9 +297,11 @@ def public_plan_overseer(denial: Any) -> Optional[RegulatorDefaults]:
     )
 
 
-_CA_DMHC_RE = re.compile(r"\bDepartment\s+of\s+Managed\s+(?:Health\s*)?Care\b|\bDMHC\b")
+_CA_DMHC_RE = re.compile(
+    r"\bDepartment\s+of\s+Managed\s+(?:Health\s*)?Care\b|\bDMHC\b", re.IGNORECASE
+)
 # Not the bare "CDI": in a denial that is as likely a C. difficile infection.
-_CA_CDI_RE = re.compile(r"\bCalifornia\s+Department\s+of\s+Insurance\b")
+_CA_CDI_RE = re.compile(r"\bCalifornia\s+Department\s+of\s+Insurance\b", re.IGNORECASE)
 
 
 def _california_plan_is_under_cdi(denial: Any) -> bool:

@@ -2439,6 +2439,7 @@ class GenerateEscalationPacket(View):
         from fighthealthinsurance.escalation_addresses import (
             RECIPIENT_DOI,
             get_recipients_for_denial,
+            medicaid_plan_needs_state,
             public_plan_overseer,
             state_regulator_applies,
         )
@@ -2455,9 +2456,10 @@ class GenerateEscalationPacket(View):
 
         recipients = get_recipients_for_denial(denial)
         has_doi = any(r.recipient_type == RECIPIENT_DOI for r in recipients)
-        # Medicare, Medicaid and the like: a state changes nothing, so the
-        # page doesn't ask for one.
-        wants_state = not has_doi and state_regulator_applies(denial)
+        # Medicaid needs a state to name its agency. For Medicare and the like
+        # a state changes nothing, so the page doesn't ask for one.
+        for_medicaid = medicaid_plan_needs_state(denial)
+        wants_state = for_medicaid or (not has_doi and state_regulator_applies(denial))
         # The page's state picker posts back here. It only fills a state we
         # could not use: a stale picker from another tab never overwrites
         # one the packet already drafts for. A known state is saved on the
@@ -2474,7 +2476,8 @@ class GenerateEscalationPacket(View):
             denial.state = picked
             denial.save(update_fields=["your_state", "state"])
             recipients = get_recipients_for_denial(denial)
-            wants_state = not any(r.recipient_type == RECIPIENT_DOI for r in recipients)
+            # A known state is all the page was missing.
+            wants_state = False
         # No state on file means no Department of Insurance letter; offer
         # the states so the person can add one instead of losing it.
         state_choices = (
@@ -2509,6 +2512,7 @@ class GenerateEscalationPacket(View):
                 "recipients": recipients_for_template,
                 "recipients_count": len(recipients_for_template),
                 "state_choices": state_choices,
+                "state_for_medicaid": for_medicaid,
                 "overseer": public_plan_overseer(denial),
                 "back_url": build_back_url(
                     request, "generate_appeal", denial_id, email, semi_sekret
