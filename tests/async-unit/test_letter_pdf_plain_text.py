@@ -17,7 +17,12 @@ import unittest
 from unittest.mock import patch
 
 from fighthealthinsurance.common_view_logic import AppealAssemblyHelper
-from fighthealthinsurance.utils import pandoc_convert_command, pandoc_reader_for
+from fighthealthinsurance.utils import (
+    PANDOC_SYMBOL_FONT,
+    pandoc_convert_command,
+    pandoc_engine_args,
+    pandoc_reader_for,
+)
 
 from tests.conftest import skip_if_no_pandoc
 
@@ -229,6 +234,14 @@ class PandocReaderArgumentsTest(unittest.TestCase):
         # The Ray image ships pandoc 2.9, which exits with "Unknown option
         # --sandbox." (the option arrived in 2.15).
         self.assertNotIn("--sandbox", pandoc_convert_command("/tmp/appealtxt.txt"))
+
+    def test_engines_that_leave_symbols_out_get_a_font_that_has_them(self):
+        # tests/integration/test_letter_symbols.py reads the PDFs themselves.
+        for engine in ("xelatex", "lualatex"):
+            with self.subTest(engine=engine):
+                self.assertIn(
+                    f"mainfont={PANDOC_SYMBOL_FONT}", pandoc_engine_args(engine)
+                )
 
     def test_assemble_step_passes_the_reader_to_pandoc(self):
         # _convert_input is the appeal-assembly entry point; confirm the

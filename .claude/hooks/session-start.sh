@@ -49,13 +49,16 @@ current_stamp() {
 # explicitly because CI only gets it as a Recommends of texlive-base, which
 # --no-install-recommends (used here to keep the install to ~45s) drops;
 # without it pandoc's LaTeX template stops at "File `lmodern.sty' not found"
-# and every fax-assembly test fails.
-SYSTEM_PACKAGES="pandoc texlive lmodern tesseract-ocr tesseract-ocr-spa shellcheck"
+# and every fax-assembly test fails. xelatex and FreeSerif print the symbols
+# that pdflatex stops at (tests/integration/test_letter_symbols.py).
+SYSTEM_PACKAGES="pandoc texlive lmodern texlive-xetex fonts-freefont-otf tesseract-ocr tesseract-ocr-spa shellcheck"
 APT_LOG=".tox/fhi-apt-install.log"
 
 system_deps_present() {
   command -v pandoc >/dev/null 2>&1 \
     && command -v pdflatex >/dev/null 2>&1 \
+    && command -v xelatex >/dev/null 2>&1 \
+    && [ -n "$(fc-list FreeSerif 2>/dev/null)" ] \
     && command -v tesseract >/dev/null 2>&1 \
     && command -v shellcheck >/dev/null 2>&1 \
     && [ -n "$(kpsewhich lmodern.sty 2>/dev/null)" ]

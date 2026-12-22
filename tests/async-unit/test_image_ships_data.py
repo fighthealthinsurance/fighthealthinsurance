@@ -5,13 +5,16 @@ data folder next to the package), and process_denial reads the preventive-care
 code lists from ./data. Both quietly fall back when the files are missing, so a
 build that leaves the folder out passes every test and only shows in production
 as a Medicaid lookup that always errors and preventive-care codes that never
-match. These tests pin the copy in both Dockerfiles.
+match. These tests pin the copy in both Dockerfiles, and the packages that
+print a letter's symbols, whose absence also shows only in production.
 """
 
 import fnmatch
 import posixpath
 import sys
 from pathlib import Path
+
+import pytest
 
 from fighthealthinsurance import medicaid_api
 
@@ -38,6 +41,13 @@ def test_the_web_image_adds_the_data_folder_where_the_code_reads_it():
 
 def test_the_ray_image_copies_the_data_folder_next_to_the_package():
     assert "COPY data ./fhi/data" in _lines(RAY_DOCKERFILE)
+
+
+@pytest.mark.parametrize("dockerfile", [WEB_DOCKERFILE, RAY_DOCKERFILE])
+def test_the_images_install_what_prints_a_letters_symbols(dockerfile):
+    # xelatex, and the font utils.PANDOC_SYMBOL_FONT names.
+    installed = {word for line in _lines(dockerfile) for word in line.split()}
+    assert {"texlive-xetex", "fonts-freefont-otf"} <= installed
 
 
 def test_data_dir_is_the_repo_root_data_folder():
