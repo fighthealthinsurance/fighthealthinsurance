@@ -27,6 +27,7 @@ class Migration(migrations.Migration):
                 ("name", models.CharField(max_length=300)),
                 ("row_count", models.PositiveIntegerField(default=0)),
                 ("ignored", models.BooleanField(default=False)),
+                ("undone", models.BooleanField(default=False)),
                 (
                     "decided_by",
                     models.CharField(blank=True, default="", max_length=150),

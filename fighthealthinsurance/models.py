@@ -1009,6 +1009,9 @@ class InsuranceCompanyNameReview(models.Model):
         related_name="matched_names",
     )
     ignored = models.BooleanField(default=False)
+    # Staff took a decision back: the job must not link this name by itself,
+    # even to a company of that very name, until they decide again.
+    undone = models.BooleanField(default=False)
     decided_by = models.CharField(max_length=150, blank=True, default="")
     decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

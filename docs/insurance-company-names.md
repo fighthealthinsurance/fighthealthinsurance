@@ -45,7 +45,9 @@ Plan documents have no denial letter, so theirs are left alone.
 These wait at `/timbit/help/insurance_companies` (staff dashboard, "Insurance
 Company Names"), most rows first. Staff can match a name to a company, add a
 new company, or ignore it. The rows are linked at once, and later rows with the
-same name are linked by the next run. Undo is on the same page.
+same name are linked by the next run. Undo is on the same page: the name
+then waits until staff decide again. A company added by mistake stays on the
+list until it is deleted in Django admin.
 
 A waiting name is deleted on the next run once no row gives it, for example
 after a data removal request.

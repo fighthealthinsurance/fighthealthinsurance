@@ -161,6 +161,11 @@ class CompanyMatcher:
             for alt_name in company.alt_names.splitlines():
                 if key := name_key(alt_name):
                     self._by_alt_name[key].add(company.pk)
+        self._undone = set(
+            InsuranceCompanyNameReview.objects.filter(undone=True).values_list(
+                "name_key", flat=True
+            )
+        )
         self._decided = dict(
             InsuranceCompanyNameReview.objects.filter(
                 company__isnull=False
@@ -169,7 +174,7 @@ class CompanyMatcher:
 
     def match(self, name: str) -> Optional[InsuranceCompany]:
         key = name_key(name)
-        if key in NOT_NAMES or key in SHARED_BRAND:
+        if key in NOT_NAMES or key in SHARED_BRAND or key in self._undone:
             return None
         exact = self._by_exact_name.get(name.strip().casefold())
         if exact is not None:
@@ -405,6 +410,7 @@ def _decide(entry_id: int, actor: str, **decision: Any) -> InsuranceCompanyNameR
         )
     for attribute, value in decision.items():
         setattr(entry, attribute, value)
+    entry.undone = False
     entry.decided_by = actor
     entry.decided_at = timezone.now()
     entry.save()
@@ -457,7 +463,8 @@ def ignore_name(entry_id: int, actor: str) -> None:
 
 @transaction.atomic
 def undo_decision(entry_id: int) -> int:
-    """Take a decision back, so the name waits again. Rows with this name and
+    """Take a decision back, so the name waits until staff decide again. A
+    company added for it stays on the list, where other rows may use it. Rows with this name and
     that company, and no plan chosen since, are unlinked with it. Returns how
     many."""
     entry = (
@@ -483,6 +490,7 @@ def undo_decision(entry_id: int) -> int:
         entry.row_count = unlinked
     entry.company = None
     entry.ignored = False
+    entry.undone = True
     entry.decided_by = ""
     entry.decided_at = None
     entry.save()

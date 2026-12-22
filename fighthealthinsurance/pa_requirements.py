@@ -137,10 +137,11 @@ def resolve_insurance_company_by_name(
 ) -> Optional[InsuranceCompany]:
     """
     Resolve a free-form payer name to an ``InsuranceCompany`` row by
-    iexact match on ``name``, then by *exact* (case-insensitive) match
-    against an alt-name, then by what staff matched the name to
-    (``InsuranceCompanyNameReview``), then by the company's stored ``regex``
-    pattern. Returns None when the name is empty or no row matches.
+    iexact match on ``name``, then by what staff matched the name to
+    (``InsuranceCompanyNameReview``), then by *exact* (case-insensitive)
+    match against an alt-name, then by the company's stored ``regex``
+    pattern. Staff come before alt-names because two companies can list the
+    same one. Returns None when the name is empty or no row matches.
 
     Matching is intentionally strict on both the canonical name and the
     alt-name list — substring matches across either dimension would
@@ -159,24 +160,19 @@ def resolve_insurance_company_by_name(
     ``logger.debug`` timing so we can observe how often each path is
     taken in production.
     """
-    return (
-        exact_company_for_name(payer)
-        or InsuranceCompanyNameReview.matched_company(payer)
-        or next(regex_companies_for_name(payer), None)
-    )
-
-
-def exact_company_for_name(payer: Optional[str]) -> Optional[InsuranceCompany]:
-    """The company whose name, or one of whose alt-name lines, is ``payer``
-    (the first two stages of ``resolve_insurance_company_by_name``)."""
     payer_clean = (payer or "").strip()
     if not payer_clean:
         return None
+    return (
+        InsuranceCompany.objects.filter(name__iexact=payer_clean).first()
+        or InsuranceCompanyNameReview.matched_company(payer_clean)
+        or _company_by_alt_name(payer_clean)
+        or next(regex_companies_for_name(payer_clean), None)
+    )
 
-    company = InsuranceCompany.objects.filter(name__iexact=payer_clean).first()
-    if company is not None:
-        return company
 
+def _company_by_alt_name(payer_clean: str) -> Optional[InsuranceCompany]:
+    """The first company with an alt-name line that is ``payer_clean``."""
     payer_lower = payer_clean.lower()
 
     # ``logger.opt(lazy=True)`` skips the format-string interpolation and

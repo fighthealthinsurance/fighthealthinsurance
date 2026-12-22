@@ -318,6 +318,32 @@ class StaffPageTest(NamesTestCase):
         self.assertIsNone(self.company_of(self.denial))
         self.assertEqual(self.waiting(), {"Borealis Plan": 1})
 
+    def test_undone_addition_is_not_linked_again_by_the_next_run(self):
+        self.post("add", name="Borealis Plan")
+        self.post("undo")
+        normalize(apply=True)
+        self.assertIsNone(self.company_of(self.denial))
+        self.assertEqual(self.waiting(), {"Borealis Plan": 1})
+
+    def test_undone_name_can_be_decided_again(self):
+        self.post("add", name="Borealis Plan")
+        self.post("undo")
+        self.post("match", company=self.zenith.pk)
+        self.assertEqual(self.company_of(self.denial), self.zenith)
+
+    def test_match_beats_an_alt_name_two_companies_share(self):
+        for company in (self.acme, self.zenith):
+            company.alt_names = "Shared Name"
+            company.save()
+        make_denial("Shared Name")
+        normalize(apply=True)
+        self.entry = InsuranceCompanyNameReview.objects.get(name="Shared Name")
+        self.post("match", company=self.zenith.pk)
+        self.assertEqual(
+            pa_requirements.resolve_insurance_company_by_name("Shared Name"),
+            self.zenith,
+        )
+
     def test_name_waits_again_when_its_company_is_deleted(self):
         self.post("match", company=self.zenith.pk)
         self.zenith.delete()

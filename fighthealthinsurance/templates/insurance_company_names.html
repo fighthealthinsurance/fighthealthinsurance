@@ -100,7 +100,7 @@
   {% if decided %}
   <div class="panel">
     <h2>Latest decisions</h2>
-    <p class="muted">Undo puts the name back in the list above and unlinks its rows from that company.</p>
+    <p class="muted">Undo puts the name back in the list above and unlinks its rows from that company. A company you added stays on the list until you delete it in Django admin.</p>
     <table>
       <tr><th>Name</th><th>Decision</th><th>By</th><th></th></tr>
       {% for entry in decided %}
