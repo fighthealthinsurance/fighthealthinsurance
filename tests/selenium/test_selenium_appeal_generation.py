@@ -551,6 +551,7 @@ Sincerely, InsuranceCo""",
 
         self.open(f"{self.live_server_url}/")
         self.click_when_still('a[id="scanlink"]')
+        self.assert_title_eventually("Upload your Health Insurance Denial")
         self.type("input#store_fname", "BackGetTest")
         self.type("input#store_lname", "User")
         self.type("input#email", "backget@test.com")
