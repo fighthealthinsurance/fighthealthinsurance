@@ -229,7 +229,7 @@ pre code {
          #1a1a1a  11.09:1  6.26:1   near-black
        White is under the 4.5:1 WCAG AA asks for and is kept by the product
        owner's decision of 2026-09-13, because it matches the white in the
-       hero title. The gate in tests/sync/test_contrast.py still measures
+       hero title. The gate in tests/parallel/test_contrast.py still measures
        these rules and still fails them; the exception there names the
        decision and the date. To swap the site, comment out the line in use
        and uncomment one of the two under it. */
@@ -261,7 +261,7 @@ pre code {
        are the values already carrying most of the weight, on a 4px base.
 
        The shared shell is migrated onto them here. The rest of the site is
-       counted, not converted: a baseline in tests/sync/test_spacing_scale.py
+       counted, not converted: a baseline in tests/parallel/test_spacing_scale.py
        records what is still off the scale and lets it fall but not rise, so
        the scale spreads by attrition instead of by one enormous rewrite that
        leaves two systems running side by side. */

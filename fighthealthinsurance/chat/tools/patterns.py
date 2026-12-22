@@ -13,7 +13,7 @@ from typing import Optional
 # Matches: [pubmed query: terms], **pubmed_query: terms**, pubmedquery:[terms]
 # The chat system prompt advertises only **pubmed_query: terms**; the other
 # forms were advertised by earlier prompts and models still emit them, so
-# they stay accepted (tests/sync/test_chat_tools.py pins each one).
+# they stay accepted (tests/parallel/test_chat_tools.py pins each one).
 # Mirrors RXNORM_LOOKUP_REGEX: a leading `[`/`*` marker or a word boundary, a
 # MANDATORY colon, a non-greedy capture that stops at the closing wrapper /
 # newline / end-of-string, and an optional `[...]` around the terms (the

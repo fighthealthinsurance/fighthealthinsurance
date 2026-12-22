@@ -8,7 +8,7 @@ import ray
 
 # loguru is imported inside the methods, not at module scope: Ray pickles the
 # class by value, and a logger's sinks do not pickle
-# (tests/sync/test_actor_classes_survive_pickling.py).
+# (tests/parallel/test_actor_classes_survive_pickling.py).
 
 
 # No restarts: a run cut short is picked up by the next deploy's launch.

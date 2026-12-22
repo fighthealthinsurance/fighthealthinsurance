@@ -19,14 +19,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Selenium is by far the slowest check (~12 min against 40s-7min for
-  # everything else): it installs texlive, tesseract and pandoc, then drives a
-  # real browser through 97 tests. Most of that cost is wasted on changes it
+  # Selenium is the slowest check: it installs texlive, tesseract and pandoc,
+  # then drives a real browser through 159 tests. That is wasted on changes it
   # cannot possibly exercise -- a k8s manifest, a markdown file, a mypy
   # setting. This job decides whether it needs to run at all.
   #
   # DENY-list, not an allow-list: anything not explicitly listed as irrelevant
-  # runs Selenium. Being wrong in that direction costs 12 minutes; being wrong
+  # runs Selenium. Being wrong in that direction costs minutes; being wrong
   # the other way ships a broken form (a client-side gate regression was caught
   # by this suite and nothing else).
   # Every job has a time limit about three times its slowest healthy run
@@ -75,7 +74,7 @@ jobs:
           #    nothing but their own base class. tests/selenium/ itself and the
           #    shared files directly under tests/ (conftest.py, fixtures) stay
           #    live.
-          irrelevant='^(k8s/|charts/|docs/[^/]*\.md$|[^/]*\.md$|mypy\.ini$|\.gitignore$|tests/(sync|async|async-unit|sync-actor|temporal|js)/)'
+          irrelevant='^(k8s/|charts/|docs/[^/]*\.md$|[^/]*\.md$|mypy\.ini$|\.gitignore$|tests/(sync|parallel|integration|async-unit|sync-actor|temporal|js)/)'
           if echo "$files" | grep -qvE "$irrelevant"; then
             run_it
           fi
@@ -99,8 +98,11 @@ jobs:
       - name: Install system level packages
         run: (sudo apt-get update || echo "sometimes this fails because of the azure cli repo which we do not use") && sudo apt-get install -y pkg-config python3-dev && sudo apt-get clean
 
+      # setuptools is what tox.ini's `requires` asks for. Without it here, tox
+      # installs itself again to get it, leaves tox-uv behind, and every env
+      # below is built with pip: 75 to 105 seconds each instead of about ten.
       - name: Install dependencies
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Check style
         run:
@@ -141,7 +143,7 @@ jobs:
         run: (sudo apt-get update || echo "sometimes this fails because of the azure cli repo which we do not use") && sudo apt-get install -y pkg-config python3-dev && sudo apt-get clean
 
       - name: Install tox
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Check types
         run:
@@ -166,30 +168,30 @@ jobs:
         run: ./scripts/ci_npm_build.sh
 
 
+  # sync runs one test at a time, parallel one worker a core; tox.ini says which
+  # tests belong where.
   tests-sync:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - python: '3.13'
-            toxpy: '313'
-            django: '52'
+        suite: [sync, parallel]
+        python: ['3.13']
+        toxpy: ['313']
+        django: ['52']
 
-    name: Run the sync test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
+    name: Run the ${{ matrix.suite }} test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf ~/.rustup
-          sudo docker image prune -a -f
-          sudo apt-get clean
-          df -h
-
       - uses: actions/checkout@v4
         with:
           lfs: true
           persist-credentials: false
+
+      # Two merged pull requests that each added the next migration fail every
+      # test in every suite at database setup. Say so before installing anything.
+      - name: Check for conflicting migrations
+        run: python3 scripts/check_migration_leaves.py
 
       - name: Setup node
         uses: actions/setup-node@v3
@@ -229,30 +231,37 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
-      - name: Cache uv dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/uv
-            .tox
-          key: uv-${{ matrix.python }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
-          restore-keys: |
-            uv-${{ matrix.python }}-
-
       - name: Install tox
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Install pandoc
         uses: pandoc/actions/setup@v1
         with:
           version: 2.19
 
-      - name: Build npm js (needed for the e2e tests in django)
-        run:
-          ./scripts/ci_npm_build.sh
+      # Restored only: the test_setup.sh jobs save it, with the checksum that
+      # lets them skip webpack.
+      - name: Restore the built JavaScript
+        id: js
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            fighthealthinsurance/static/js/dist
+            .js_build_checksum
+          key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
+
+      # Some of these tests compile our TypeScript and run it under node.
+      - name: Install npm packages
+        if: steps.js.outputs.cache-hit == 'true'
+        run: npm install
+        working-directory: fighthealthinsurance/static/js
+
+      - name: Build npm js
+        if: steps.js.outputs.cache-hit != 'true'
+        run: ./scripts/ci_npm_build.sh
 
       - name: Run tests
-        run: tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-sync
+        run: tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-${{ matrix.suite }}
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
 
@@ -271,17 +280,15 @@ jobs:
 
     name: Run the Selenium test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf ~/.rustup
-          sudo docker image prune -a -f
-          sudo apt-get clean
-          df -h
-
       - uses: actions/checkout@v4
         with:
           lfs: true
           persist-credentials: false
+
+      # Two merged pull requests that each added the next migration fail every
+      # test in every suite at database setup. Say so before installing anything.
+      - name: Check for conflicting migrations
+        run: python3 scripts/check_migration_leaves.py
 
       - name: Setup node
         uses: actions/setup-node@v3
@@ -321,23 +328,23 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
-      - name: Cache uv dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/uv
-            .tox
-          key: uv-${{ matrix.python }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
-          restore-keys: |
-            uv-${{ matrix.python }}-
-
       - name: Install tox
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Install pandoc
         uses: pandoc/actions/setup@v1
         with:
           version: 2.19
+
+      # scripts/test_setup.sh builds the JavaScript, and skips webpack when
+      # dist/ is still what it last built from the same sources.
+      - name: Cache the built JavaScript
+        uses: actions/cache@v4
+        with:
+          path: |
+            fighthealthinsurance/static/js/dist
+            .js_build_checksum
+          key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
 
       - name: Run selenium tests
         run: tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-selenium
@@ -356,17 +363,15 @@ jobs:
             django: '52'
     name: Run the sync actor test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost ~/.rustup
-          sudo docker image prune -a -f
-          sudo apt-get clean
-          df -h
-
       - uses: actions/checkout@v4
         with:
           lfs: true
           persist-credentials: false
+
+      # Two merged pull requests that each added the next migration fail every
+      # test in every suite at database setup. Say so before installing anything.
+      - name: Check for conflicting migrations
+        run: python3 scripts/check_migration_leaves.py
 
       - name: Setup node
         uses: actions/setup-node@v3
@@ -406,34 +411,30 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
-      - name: Cache uv dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/uv
-            .tox
-          key: uv-${{ matrix.python }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
-          restore-keys: |
-            uv-${{ matrix.python }}-
-
       - name: Install tox
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Install pandoc
         uses: pandoc/actions/setup@v1
         with:
           version: 2.19
 
-      - name: Build npm js (needed for the e2e tests in django)
-        run:
-          ./scripts/ci_npm_build.sh
+      # scripts/test_setup.sh builds the JavaScript, and skips webpack when
+      # dist/ is still what it last built from the same sources.
+      - name: Cache the built JavaScript
+        uses: actions/cache@v4
+        with:
+          path: |
+            fighthealthinsurance/static/js/dist
+            .js_build_checksum
+          key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
 
       - name: Run tests
         run: tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-sync-actor
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
 
-  tests-async:
+  tests-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -444,19 +445,17 @@ jobs:
             toxpy: '313'
             django: '52'
 
-    name: Run the async test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
+    name: Run the integration test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost ~/.rustup
-          sudo docker image prune -a -f
-          sudo apt-get clean
-          df -h
-
       - uses: actions/checkout@v4
         with:
           lfs: true
           persist-credentials: false
+
+      # Two merged pull requests that each added the next migration fail every
+      # test in every suite at database setup. Say so before installing anything.
+      - name: Check for conflicting migrations
+        run: python3 scripts/check_migration_leaves.py
 
       - name: Setup node
         uses: actions/setup-node@v3
@@ -496,33 +495,26 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
-      - name: Cache uv dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/uv
-            .tox
-          key: uv-${{ matrix.python }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
-          restore-keys: |
-            uv-${{ matrix.python }}-
-
       - name: Install tox
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Install pandoc
         uses: pandoc/actions/setup@v1
         with:
           version: 2.19
 
-      - name: Build npm js (needed for the e2e tests in django)
-        run:
-          ./scripts/ci_npm_build.sh
-
-      - name: Setup DB (long story)
-        run: ./scripts/ci_setup_db.sh
+      # scripts/test_setup.sh builds the JavaScript, and skips webpack when
+      # dist/ is still what it last built from the same sources.
+      - name: Cache the built JavaScript
+        uses: actions/cache@v4
+        with:
+          path: |
+            fighthealthinsurance/static/js/dist
+            .js_build_checksum
+          key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
 
       - name: Run tests
-        run: ENVIRONMENT=Test tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-async
+        run: ENVIRONMENT=Test tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-integration
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
           NOSTRIPE: true
@@ -541,17 +533,15 @@ jobs:
 
     name: Run the async unit test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost ~/.rustup
-          sudo docker image prune -a -f
-          sudo apt-get clean
-          df -h
-
       - uses: actions/checkout@v4
         with:
           lfs: true
           persist-credentials: false
+
+      # Two merged pull requests that each added the next migration fail every
+      # test in every suite at database setup. Say so before installing anything.
+      - name: Check for conflicting migrations
+        run: python3 scripts/check_migration_leaves.py
 
       - name: Setup node
         uses: actions/setup-node@v3
@@ -591,30 +581,23 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
-      - name: Cache uv dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/uv
-            .tox
-          key: uv-${{ matrix.python }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
-          restore-keys: |
-            uv-${{ matrix.python }}-
-
       - name: Install tox
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Install pandoc
         uses: pandoc/actions/setup@v1
         with:
           version: 2.19
 
-      - name: Build npm js (needed for the e2e tests in django)
-        run:
-          ./scripts/ci_npm_build.sh
-
-      - name: Setup DB (long story)
-        run: ./scripts/ci_setup_db.sh
+      # scripts/test_setup.sh builds the JavaScript, and skips webpack when
+      # dist/ is still what it last built from the same sources.
+      - name: Cache the built JavaScript
+        uses: actions/cache@v4
+        with:
+          path: |
+            fighthealthinsurance/static/js/dist
+            .js_build_checksum
+          key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
 
       - name: Run tests
         run: ENVIRONMENT=Test tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-async-unit
@@ -637,17 +620,15 @@ jobs:
 
     name: Run the Temporal test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost ~/.rustup
-          sudo docker image prune -a -f
-          sudo apt-get clean
-          df -h
-
       - uses: actions/checkout@v4
         with:
           lfs: true
           persist-credentials: false
+
+      # Two merged pull requests that each added the next migration fail every
+      # test in every suite at database setup. Say so before installing anything.
+      - name: Check for conflicting migrations
+        run: python3 scripts/check_migration_leaves.py
 
       - name: Setup node
         uses: actions/setup-node@v3
@@ -687,30 +668,23 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
-      - name: Cache uv dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/uv
-            .tox
-          key: uv-${{ matrix.python }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
-          restore-keys: |
-            uv-${{ matrix.python }}-
-
       - name: Install tox
-        run: uv tool install tox --with tox-uv
+        run: uv tool install tox --with tox-uv --with setuptools
 
       - name: Install pandoc
         uses: pandoc/actions/setup@v1
         with:
           version: 2.19
 
-      - name: Build npm js (needed for the e2e tests in django)
-        run:
-          ./scripts/ci_npm_build.sh
-
-      - name: Setup DB (long story)
-        run: ./scripts/ci_setup_db.sh
+      # scripts/test_setup.sh builds the JavaScript, and skips webpack when
+      # dist/ is still what it last built from the same sources.
+      - name: Cache the built JavaScript
+        uses: actions/cache@v4
+        with:
+          path: |
+            fighthealthinsurance/static/js/dist
+            .js_build_checksum
+          key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
 
       # The SDK downloads the Temporal CLI and the Java test server into the
       # temp dir, named by SDK version, on the first test that needs each.

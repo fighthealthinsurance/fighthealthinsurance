@@ -351,7 +351,7 @@ def _drain_fire_and_forget_threads(_settle_thread_sensitive_db_work):
     e.g. chooser task prefill or chat context summaries -- in detached daemon
     threads. If one outlives the test that started it, its DB work can hold a
     table lock during the next test's fixture load, surfacing as a flaky
-    "database table is locked" in the parallel async suite. Joining outstanding
+    "database table is locked" in the parallel integration suite. Joining outstanding
     threads at teardown (which runs before the next class's setUpClass) keeps
     that work inside the test that started it. The per-thread timeout is a safety
     cap; leaked threads normally finish in milliseconds.
@@ -403,6 +403,27 @@ def _no_citation_registry_lookups():
         yield
         return
     with patch.object(citation_verification, "checks_enabled", return_value=False):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _no_rxnav_lookups():
+    """No test asks rxnav.nlm.nih.gov about a drug name.
+
+    A PubMed search first checks whether its words name a drug, so tests about
+    something else reached RxNav on the way. It answers here that they do not;
+    tests/async-unit/test_rxnorm_tools.py puts its own replies in.
+    """
+    from unittest.mock import patch
+
+    from tests.nih_fakes import rxnav_reply
+
+    try:
+        from fighthealthinsurance.rxnorm_tools import RxNormTools
+    except Exception:
+        yield
+        return
+    with patch.object(RxNormTools, "_fetch_json", rxnav_reply):
         yield
 
 

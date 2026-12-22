@@ -24,12 +24,14 @@ pip install -r requirements.txt -r requirements-dev.txt
 tox
 
 # Run specific test suites
-tox -e py313-django52-sync       # Synchronous tests
-tox -e py313-django52-async      # Async tests (parallelized)
+tox -e py313-django52-sync       # Synchronous tests that share something (one at a time)
+tox -e py313-django52-parallel   # Synchronous tests that share nothing (parallelized)
+tox -e py313-django52-integration # Views, websockets and chat flows (parallelized)
 tox -e py313-django52-sync-actor # Ray actor tests
 
-# Run one test by name (each env collects its whole directory, so narrow with -k)
-tox -e py313-django52-sync -- -k test_no_multiline_hash_comments_in_any_template
+# Run one test by name (each env collects its whole directory, so narrow with -k;
+# -n 0 skips starting a worker, with its own database, per core)
+tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any_template
 
 # Code formatting
 tox -e py313-black                                     # Check (what CI runs)
@@ -154,8 +156,11 @@ Development:
 ## Test Organization
 
 Tests are in `tests/` with subdirectories:
-- `async/` - Async tests (use pytest-asyncio)
-- `sync/` - Synchronous tests
+- `integration/` - Views, websockets and chat flows, over a database
+- `parallel/` - Synchronous tests, on a worker per core. The default for a new one
+- `sync/` - Synchronous tests that run one at a time: those that flush the
+  database (`TransactionTestCase`, `transaction=True`), write to a storage folder
+  under the repository, start Ray, reach the network, or assert elapsed time
 - `sync-actor/` - Ray actor tests
 - `async-unit/` - Unit tests
 - `selenium/` - Sync selenium tests
@@ -165,14 +170,14 @@ Fixtures live in `fighthealthinsurance/fixtures/` (initial, followup, plan_sourc
 ## Claude Code Web Sessions
 
 Remote (web) sessions run `.claude/hooks/session-start.sh` before the session
-starts. It pre-builds the tox envs for the sync, async, async-unit, black, and
+starts. It pre-builds the tox envs for the sync, parallel, integration, async-unit, black, and
 mypy suites in parallel, installs the JS deps, apt-installs the system
 packages CI uses (texlive + lmodern, pandoc, tesseract-ocr, shellcheck), and
 warms the webpack + collectstatic build. What to know:
 
 - `tox` is on PATH (installed to `~/.local/bin`); `tox -e ...` for the
   pre-built envs starts immediately.
-- The fax tests in `tests/async/test_faxes.py` render real PDFs through pandoc
+- The fax tests in `tests/integration/test_faxes.py` render real PDFs through pandoc
   and LaTeX, so they need the TeX install above. If it failed (the hook warns
   and logs to `.tox/fhi-apt-install.log`; usually the network policy blocking
   archive.ubuntu.com), those tests skip with pandoc's error as the reason
@@ -194,7 +199,7 @@ warms the webpack + collectstatic build. What to know:
   through `tox -e ...`:
 
   ```bash
-  source .tox/py313-django52-async/bin/activate
+  source .tox/py313-django52-integration/bin/activate
   python manage.py setup_local_db      # migrate + fixtures + test users (once)
   python manage.py runserver 0.0.0.0:8000
   ```
@@ -207,7 +212,7 @@ warms the webpack + collectstatic build. What to know:
 
 ### Running Tests
 - **Always use `tox -e <env>` to run tests.** Never invoke pytest directly or run commands through `.tox/` virtualenv paths (e.g., `.tox/py313-django52-sync/bin/pytest`). The `tox -e` command ensures the correct environment, dependencies, and configuration.
-- Pick the most specific tox environment for what you're testing (e.g., `tox -e py313-django52-async` for async tests, not the full `tox` run).
+- Pick the most specific tox environment for what you're testing (e.g., `tox -e py313-django52-integration` for integration tests, not the full `tox` run).
 - After making changes, always run the relevant test suite before considering the work done.
 
 ### Code Style

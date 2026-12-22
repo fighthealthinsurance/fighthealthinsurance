@@ -3,7 +3,7 @@
 letter_dates.date_the_letter sets the date line at the top of a letter to
 today's date where the case is; substitute_appeal_fields runs it on every
 letter the appeals page streams (and the assistant's chat returns, see
-tests/sync/test_assistant_draft_tools.py). The clock is frozen on a day that
+tests/parallel/test_assistant_draft_tools.py). The clock is frozen on a day that
 is not the real one, so a pass cannot come from the machine's own date, and
 the settings are the real ones (TIME_ZONE "UTC").
 """

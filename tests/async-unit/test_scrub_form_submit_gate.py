@@ -384,7 +384,7 @@ def test_a_dropped_denial_file_is_read_like_a_chosen_one():
     """The letter box takes a dropped file too. file_drop.js hands it to the
     nameless #uploader and fires its change event, so it is read by the same
     on-device listener as a chosen file and never posted
-    (tests/sync/test_file_drop_behaviour.py runs that script). Here: the box
+    (tests/parallel/test_file_drop_behaviour.py runs that script). Here: the box
     is marked as a drop target, and the listener is on the uploader."""
     tpl = (TEMPLATES / "scrub.html").read_text()
     box = tpl.index('class="fhi-letter-box"')

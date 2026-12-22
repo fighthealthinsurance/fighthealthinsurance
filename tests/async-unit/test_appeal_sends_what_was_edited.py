@@ -116,7 +116,7 @@ def test_a_letter_with_blanks_is_held_and_each_try_is_checked():
     blanks are left that "Send anyway" was not pressed for, and the page never
     re-submits the form from inside its own event (requestSubmit() there does
     nothing). Which blanks "Send anyway" lets past, and that a new one is held,
-    is behaviour, run in node by tests/sync/test_letter_placeholders.py."""
+    is behaviour, run in node by tests/parallel/test_letter_placeholders.py."""
     src = _appeal_source()
     assert "skipCheck" not in src, "the skip flag is back; a later click would bypass the check"
     assert "faxForm.requestSubmit(" not in src, "the submit is re-entered from inside its own event again"
@@ -147,7 +147,7 @@ def test_print_checks_the_letter_for_blanks_first():
 def test_the_appeal_page_uses_the_shared_pattern_list():
     """One list for the browser and the fax form on the server, so an amount
     like $500 or a citation like [1] is treated the same on both sides
-    (tests/sync/test_letter_placeholders.py runs them side by side)."""
+    (tests/parallel/test_letter_placeholders.py runs them side by side)."""
     src = _appeal_source()
     assert 'from "./letter_placeholders";' in src, "appeal.ts no longer uses the shared check"
     assert "checkForUnfilledPlaceholders" not in src, "appeal.ts has a pattern list of its own again"
