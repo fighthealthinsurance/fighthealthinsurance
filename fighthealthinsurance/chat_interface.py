@@ -27,7 +27,6 @@ from channels.db import database_sync_to_async
 from loguru import logger
 
 from fhi_users.models import User
-from fighthealthinsurance import settings
 from fighthealthinsurance.chat.chat_persistence import (
     apersist_chat_turn,
     apersist_microsite_context,
@@ -130,7 +129,6 @@ from fighthealthinsurance.chat.appeal_letter_generator import (
     looks_like_letter_request,
     wants_fresh_letter,
 )
-from fighthealthinsurance.extralink_context_helper import ExtraLinkContextHelper
 from fighthealthinsurance.rag_client import get_rag_context_for_denial
 from fighthealthinsurance.ml import chat_gate
 from fighthealthinsurance.ml.chat_policy import aget_chat_policy

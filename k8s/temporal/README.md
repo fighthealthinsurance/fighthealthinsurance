@@ -225,8 +225,10 @@ back to plain TLS.
    so this holds **only if the flag is set on the Ray pods** (via the shared
    secret above) — otherwise the sweep keeps running alongside Temporal. Before
    (or right after) flipping, send any stragglers via
-   `SendFaxHelper.blocking_dosend_all` or confirm none exist. Also kill the old
-   detached `fax_polling_actor` if one is still running from a pre-flag deploy
+   `SendFaxHelper.blocking_dosend_all` or confirm none exist. It sends only faxes
+   requested in the last 30 days; the fax queue on the staff status page lists
+   older ones, each with its own send button. Also kill the old detached
+   `fax_polling_actor` if one is still running from a pre-flag deploy
    (`launch_polling_actors --force` relaunch excludes it under Temporal, but
    does not kill a live one).
 

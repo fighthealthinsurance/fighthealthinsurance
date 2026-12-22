@@ -2814,7 +2814,7 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
         if professional:
             professional_name = professional.get_display_name()
             professional_fax_number = professional.fax_number
-            logger.debug(f"Using professional: {professional_name}")
+            logger.debug(f"Using professional {professional.pk}")
 
         # Parse PubMed IDs
         pubmed_ids_parsed = None

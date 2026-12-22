@@ -428,12 +428,6 @@ envsubst < k8s/temporal/intake-outbox-cronjob.yaml | kubectl apply -f -
 envsubst < k8s/assistant-handoff-sweep-cronjob.yaml | kubectl apply -f -
 # ...and the drafts the chat path keeps for a day, swept hourly.
 envsubst < k8s/assistant-drafts-sweep-cronjob.yaml | kubectl apply -f -
-# Insurer name backfill: a daily CronJob that links rows to the company their
-# insurer name means and queues the rest for staff
-# (docs/insurance-company-names.md).
-envsubst < k8s/normalize-insurance-companies-cronjob.yaml | kubectl apply -f -
-# The staff word model's weekly refit (Appeal Outcomes page).
-envsubst < k8s/appeal-word-model-cronjob.yaml | kubectl apply -f -
 # ...and its alerts: prepare_appeal refusing at a cap, or live links near the
 # cap (docs/mcp-server.md). Applied whatever the flags say; with the tool off
 # the counts stay at zero and nothing fires.
@@ -442,6 +436,12 @@ if crd_present prometheusrules.monitoring.coreos.com; then
 else
     echo "WARNING: no PrometheusRule CRD in this cluster -- assistant handoff alerts not installed"
 fi
+# Insurer name backfill: a daily CronJob that links rows to the company their
+# insurer name means and queues the rest for staff
+# (docs/insurance-company-names.md).
+envsubst < k8s/normalize-insurance-companies-cronjob.yaml | kubectl apply -f -
+# The staff word model's weekly refit (Appeal Outcomes page).
+envsubst < k8s/appeal-word-model-cronjob.yaml | kubectl apply -f -
 # Alerts for the relay itself: a stalled outbox is invisible in worker and
 # web metrics (the events simply stop moving), so backlog age and CronJob
 # success age are the only signals that catch it (external review).

@@ -43,8 +43,6 @@ from fighthealthinsurance.ml.ml_models import (
 # bag_of_words, is_canned_reply, user_requested_repeat and the exemption
 # constants are re-exported from here for existing importers/tests.
 from fighthealthinsurance.ml.response_similarity import (
-    CANNED_REPLY_SIGNATURES,
-    USER_REQUESTED_REPEAT_RE,
     bag_of_words,
     is_canned_reply,
     is_mostly_repeated,

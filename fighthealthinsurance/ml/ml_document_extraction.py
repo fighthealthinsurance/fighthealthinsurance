@@ -8,7 +8,6 @@ Also provides encrypted file decryption for EncryptedFileField.
 import base64
 import binascii
 import os
-import re
 from concurrent.futures import ThreadPoolExecutor
 import asyncio
 import threading

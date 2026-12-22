@@ -144,7 +144,6 @@ from .payer_policy_helper import (
     resolve_company_from_text,
 )
 from .process_denial import ProcessDenialRegex
-from .pubmed_tools import PubMedTools
 from .utils import (
     best_within_timelimit,
     describe_unusable_appeal,
