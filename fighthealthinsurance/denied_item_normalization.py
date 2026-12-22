@@ -51,6 +51,22 @@ def normalize_denied_text(raw: Optional[str]) -> Optional[str]:
     return term
 
 
+def normalized_or_typed(
+    typed: Optional[str],
+    normalized: Optional[str],
+    candidate: Optional[str] = None,
+    cleared: bool = False,
+) -> Optional[str]:
+    """What to group or describe a denial's procedure or diagnosis by: the
+    normalized copy, else (a row the backfill hasn't reached, or a non-answer)
+    the text itself. A row with no text has no use for a normalized copy, which
+    would be left from before it was emptied; it has what extraction read
+    (``candidate``), unless the person ``cleared`` the field."""
+    if typed:
+        return normalized or typed
+    return None if cleared else candidate
+
+
 def _backfill_model(
     model: Type[Model], columns: Tuple[Tuple[str, str], ...], batch_size: int
 ) -> Dict[str, int]:

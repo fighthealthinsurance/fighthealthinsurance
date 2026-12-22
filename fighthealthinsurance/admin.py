@@ -45,6 +45,7 @@ from fighthealthinsurance.models import (
     PaidReviewSession,
     DataSource,
     Denial,
+    DenialBullshitRating,
     DenialQA,
     DenialTypes,
     DenialTypesRelation,
@@ -365,6 +366,28 @@ class DenialAdmin(admin.ModelAdmin):
     autocomplete_fields = ["insurance_company_obj", "insurance_plan_obj"]
 
 
+@admin.register(DenialBullshitRating)
+class DenialBullshitRatingAdmin(admin.ModelAdmin):
+    """Ratings from rate_bullshit_denials; staff only edit whether the person
+    said their denial may be shared."""
+
+    list_display = ("denial_id", "score", "kind", "share_permission", "rated_at")
+    list_filter = ("share_permission", "kind")
+    ordering = ("-score", "-rated_at")
+    readonly_fields = (
+        "denial",
+        "score",
+        "kind",
+        "reason",
+        "rubric_version",
+        "text_hash",
+        "rated_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+
 def _submissions_link(lead_id: int, count: int):
     url = reverse("admin:fighthealthinsurance_professionalinquiry_changelist")
     return format_html(
@@ -634,6 +657,21 @@ class InsuranceCompanyAdmin(admin.ModelAdmin):
                 "description": (
                     "Where appeals get sent. Used to populate "
                     "Denial.appeal_fax_number and to suggest portals/addresses."
+                ),
+            },
+        ),
+        (
+            "Size",
+            {
+                "fields": (
+                    "approx_members",
+                    "approx_members_year",
+                    "approx_members_source",
+                ),
+                "description": (
+                    "Normalizes the staff insurer scoreboard. Change these in "
+                    "the insurance_companies fixture: a deploy reloads it over "
+                    "whatever is typed here."
                 ),
             },
         ),

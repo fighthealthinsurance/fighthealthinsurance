@@ -272,6 +272,18 @@
       </li>
       {% endif %}
       <li>
+        <a href="{% url 'insurer_scoreboard' %}">
+          <strong>Insurer Scoreboard</strong>
+          <div class="link-description">Which insurers denied the most colonoscopies in a month, as counted and per million members, and the worst insurer overall by the denials people bring us</div>
+        </a>
+      </li>
+      <li>
+        <a href="{% url 'bullshit_denials' %}">
+          <strong>Most Bullshit Denials</strong>
+          <div class="link-description">The least defensible denials, rated offline by our own models, from people who let us keep their email, so we can ask to share them without their name</div>
+        </a>
+      </li>
+      <li>
         <a href="{% url 'plan_documents_dashboard' %}">
           <strong>Plan Documents Dashboard</strong>
           <div class="link-description">How close the share page is to its goal of 100 employer plans and at what pace, shares each week and where they came from, how far the shared files' reading is, today's budgets, and the plan documents uploaded for appeals and Explain Policy</div>

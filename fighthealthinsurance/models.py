@@ -896,6 +896,25 @@ class InsuranceCompany(models.Model):
         related_name="subsidiaries",
         help_text="Parent / umbrella company (e.g., Elevance Health for Anthem brands)",
     )
+    # Roughly how many people the company covers, from a public source. Used to
+    # normalize the staff insurer scoreboard (insurer_scoreboard.py), which
+    # rolls subsidiaries up: a parent's number covers its subsidiaries.
+    # Set these in the insurance_companies fixture: loaddata rewrites the row
+    # on every deploy, so a number typed in the admin only lasts until then.
+    approx_members = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Approximate number of people covered (medical members), including "
+            "subsidiaries', from a public source"
+        ),
+    )
+    approx_members_year = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="The year approx_members is from"
+    )
+    approx_members_source = models.URLField(
+        max_length=500, blank=True, help_text="Where approx_members was published"
+    )
     # Company type flags to help with suggestions
     is_tpa = models.BooleanField(
         default=False,
@@ -3668,6 +3687,42 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
     def not_cleared_on_review(field: str) -> Q:
         """Rows where the person has not emptied ``field`` on review."""
         return ~Q(review_cleared__contains=f" {field} ")
+
+
+class DenialBullshitRating(models.Model):
+    """How indefensible one of our internal models found a denial letter, for
+    picking the ones worth asking the person's permission to share
+    (ml/denial_bullshit.py, ``manage.py rate_bullshit_denials``).
+
+    A lead for a staff member to read, not a finding. Goes with its denial."""
+
+    class SharePermission(models.TextChoices):
+        NOT_ASKED = "not_asked", "Not asked"
+        ASKED = "asked", "Asked, no answer yet"
+        GRANTED = "granted", "Said yes, without their name"
+        DECLINED = "declined", "Said no"
+
+    denial = models.OneToOneField(
+        Denial, on_delete=models.CASCADE, related_name="bullshit_rating"
+    )
+    # 0 (a reasonable denial) to 100 (the most bullshit).
+    score = models.PositiveSmallIntegerField(db_index=True)
+    kind = models.CharField(max_length=32)
+    reason = models.TextField(blank=True)
+    # What the rating was made with and from: a rating by an older rubric, or
+    # of a letter that has since been replaced, is stale.
+    rubric_version = models.PositiveSmallIntegerField()
+    text_hash = models.CharField(max_length=16)
+    rated_at = models.DateTimeField(auto_now=True)
+    # Kept by staff as they follow up; a re-rating never touches it.
+    share_permission = models.CharField(
+        max_length=16,
+        choices=SharePermission.choices,
+        default=SharePermission.NOT_ASKED,
+    )
+
+    def __str__(self) -> str:
+        return f"Denial {self.denial_id}: {self.score}/100 ({self.kind})"
 
 
 class DenialQA(models.Model):
