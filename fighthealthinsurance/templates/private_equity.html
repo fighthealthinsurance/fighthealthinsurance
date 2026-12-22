@@ -492,77 +492,7 @@
             <p class="dw-kicker">What you can do</p>
             <h2 id="act-title">What to check, whoever the owner is</h2>
             <p class="dw-answer">You often can't find out if private equity owns a provider. You can check how it staffs, how it scores and what it will cost you.</p>
-            <div class="fhi-cards" id="act-by-care">
-                <div class="fhi-card" id="act-nursing-home">
-                    <h3 class="fhi-card-title">Choosing a nursing home</h3>
-                    <ul class="dw-list">
-                        <li id="act-nursing-home-owner"><b>See who owns it.</b> On <a href="https://www.medicare.gov/care-compare/">Medicare's Care Compare</a>, a nursing home's page lists its owners and managers by name, and its chain. It doesn't say which are private equity. Searching an owner's name often does.</li>
-                        <li id="act-nursing-home-quality"><b>Check staffing first.</b> Care Compare shows nurse hours per resident, weekend staffing and staff turnover.</li>
-                        <li><b>Read the latest inspection report</b> and any fines, on the same page.</li>
-                        <li><b>Visit,</b> at a mealtime or on a weekend if you can. Ask how many nurses and aides work each shift.</li>
-                    </ul>
-                </div>
-                <div class="fhi-card" id="act-hospice">
-                    <h3 class="fhi-card-title">Choosing a hospice</h3>
-                    <ul class="dw-list">
-                        <li><b>Compare family ratings</b> on Care Compare. It shows for-profit or nonprofit status, not the owners.</li>
-                        <li><b>Ask who answers at night and on weekends,</b> and how fast a nurse can come.</li>
-                        <li><b>Ask how often a nurse will visit,</b> and what help family caregivers get.</li>
-                    </ul>
-                </div>
-                <div class="fhi-card" id="act-home-health">
-                    <h3 class="fhi-card-title">Choosing home health care</h3>
-                    <ul class="dw-list">
-                        <li><b>Compare patient ratings</b> on Care Compare. It shows for-profit or nonprofit status, not the owners.</li>
-                        <li><b>Ask how soon care can start,</b> and whether the agency can give every service your doctor ordered.</li>
-                        <li><b>Ask whether the same staff will come</b> each visit.</li>
-                    </ul>
-                </div>
-                <div class="fhi-card" id="act-hospital">
-                    <h3 class="fhi-card-title">Hospitals and emergency rooms</h3>
-                    <ul class="dw-list">
-                        <li><b>In an emergency, go to the nearest emergency room.</b> Don't wait to look up who owns it.</li>
-                        <li><b>For planned care, compare hospitals</b> on Care Compare: patient ratings, infections and return trips. It doesn't show who owns a hospital.</li>
-                        <li><b>Afterward, check the bill.</b> Emergency room doctors and anesthesiologists often work for an outside company. See <a href="#act-bills">your rights on bills</a>.</li>
-                    </ul>
-                </div>
-                <div class="fhi-card" id="act-practice">
-                    <h3 class="fhi-card-title">A doctor's or dentist's practice</h3>
-                    <ul class="dw-list">
-                        <li><b>Confirm the practice takes your plan,</b> with the practice and with your insurer.</li>
-                        <li><b>Ask the three questions</b> below.</li>
-                        <li><b>After a sale, check again.</b> The practice's contract with your plan, its billing office and its prices can change.</li>
-                    </ul>
-                </div>
-                <div class="fhi-card" id="act-ask">
-                    <h3 class="fhi-card-title">Three questions to ask any provider</h3>
-                    <ol class="dw-list">
-                        <li>Who owns and runs this practice or service?</li>
-                        <li>Has that changed in the last few years?</li>
-                        <li>If it changes, will my clinician, my coverage or my bill change?</li>
-                    </ol>
-                    <p class="dw-note">Staff may not know. Asking still tells you something.</p>
-                </div>
-            </div>
-            <div class="dw-two">
-                <div class="fhi-card" id="act-bills">
-                    <h3 class="fhi-card-title">Your rights on bills</h3>
-                    <ul class="dw-list">
-                        <li id="act-surprise-bills"><b>Surprise bills.</b> Federal law bars most surprise out-of-network bills for emergency care and for care at an in-network hospital. <a href="https://www.cms.gov/nosurprises">See your rights at CMS</a>, or call <a class="dw-tel" href="tel:+18009853059">1-800-985-3059</a>.</li>
-                        <li id="act-estimate"><b>Paying yourself? Ask for an estimate.</b> If you're uninsured or not using insurance, you can ask for a <a href="https://www.cms.gov/initiatives/your-patient-rights/medical-bill-rights/know-your-rights/without-insurance">good faith estimate</a> before care. CMS explains when you can dispute a bill that comes in $400 or more over it.</li>
-                        <li id="act-financial-help"><b>Ask about financial help.</b> Nonprofit hospitals must have a written financial assistance policy. For-profit hospitals aren't under that federal rule, so ask what they offer.</li>
-                        <li id="act-denial"><b>Denied by your insurer?</b> That's a separate fight, and one we can help with. <a href="{% url 'scan' %}">Start an appeal</a>.</li>
-                    </ul>
-                </div>
-                <div class="fhi-card" id="act-report">
-                    <h3 class="fhi-card-title">Where to report a problem</h3>
-                    <ul class="dw-list">
-                        <li id="act-complain"><b>Poor care.</b> For a nursing home, hospital or home health agency, <a href="https://www.medicare.gov/claims-appeals/file-a-complaint-grievance/filing-complaints-about-a-doctor-hospital-or-provider">Medicare explains where to complain</a>.</li>
-                        <li><b>Nursing home residents.</b> A <a href="https://acl.gov/programs/Protecting-Rights-and-Preventing-Abuse/Long-term-Care-Ombudsman-Program">long-term care ombudsman</a> speaks up for residents, free.</li>
-                        <li id="act-competition"><b>A sale that hurts competition.</b> The Justice Department takes <a href="https://www.justice.gov/atr/HealthyCompetition">health care competition complaints</a>, with or without your name. It isn't for billing disputes or denied claims.</li>
-                    </ul>
-                </div>
-            </div>
+            {% include "partials/care_checklist.html" %}
         </section>
 
         <section class="fhi-stack" id="states" aria-labelledby="states-title">

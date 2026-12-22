@@ -1,0 +1,248 @@
+{% extends 'base.html' %}
+{% load bundles %}
+
+{% block title %}Who Owns Your Care: Government, Nonprofit or For-Profit{% endblock title %}
+{% block metatitle %}Who Owns Your Care - Fight Health Insurance{% endblock metatitle %}
+{% block metadescription %}How many hospitals, nursing homes, hospices and home health agencies are government, nonprofit or for-profit, by state, what research found about each, and what to check about your own provider.{% endblock metadescription %}
+
+{% block extra_style %}
+{# Denial Watch's tiles, tables and notes, then this page's stacked bars. #}
+{% include "partials/denial_watch_style.html" %}
+<style>
+  /* One bar per kind of care, split by owner type. Colour names the type, the key and the values repeat it in words. */
+  .oc { --oc-g: var(--dw-health-4); --oc-n: var(--dw-good); --oc-f: var(--dw-deny); --oc-o: var(--dw-na); }
+  .oc-rows { display: grid; gap: var(--fhi-space-4); }
+  .oc-row { display: grid; gap: var(--fhi-space-1); }
+  .oc-row + .oc-row { padding-top: var(--fhi-space-3); border-top: 1px solid var(--fhi-line); }
+  .oc-row h4, .oc-row p { margin: 0; }
+  .oc-track { display: flex; gap: 2px; height: 20px; }
+  .oc-track > i { display: block; flex: 0 1 0%; min-width: 0; height: 100%; border-radius: 2px; }
+  .oc-track > i[hidden] { display: none; }
+  .oc-g { background-color: var(--oc-g); }
+  .oc-n { background-color: var(--oc-n); }
+  .oc-f { background-color: var(--oc-f); }
+  .oc-o { background-color: var(--oc-o); }
+  /* The hatched end of the for-profit part: for-profit, with a sign of private equity. */
+  .oc .oc-track > .oc-f > b, .oc i.oc-s { display: block; height: 100%; margin-left: auto; border-radius: 0 2px 2px 0; background: repeating-linear-gradient(135deg, var(--dw-deny-5) 0 3px, var(--dw-deny-1) 3px 6px); }
+  .oc-key, .oc-vals { display: flex; flex-wrap: wrap; gap: var(--fhi-space-1) var(--fhi-space-4); margin: 0; padding: 0; list-style: none; font-size: var(--fhi-text-small); color: var(--fhi-ink-2); }
+  .oc-key li, .oc-vals li { display: flex; align-items: center; gap: var(--fhi-space-2); }
+  .oc-key i, .oc-vals i { flex: none; width: 1.25rem; height: 12px; border-radius: 2px; }
+  .oc-pick { display: flex; flex-wrap: wrap; gap: var(--fhi-space-2) var(--fhi-space-3); align-items: center; }
+  .oc-pick .fhi-field { width: auto; max-width: 100%; }
+</style>
+{% endblock extra_style %}
+
+{% block content %}
+{# Every figure sits beside its source and date; Sources and method links each source. #}
+<div class="fhi-page-wide dw oc">
+    {% include "partials/page_title.html" with title="Who owns your care" %}
+
+    <div class="fhi-stack fhi-stack-loose">
+        <div class="fhi-stack" id="oc-top">
+            <p class="dw-answer" id="oc-answer">Most hospitals are nonprofit. Most nursing homes, hospices and home health agencies are for-profit. Private equity is a part of for-profit.</p>
+            <p>Who owns a provider can shape its staffing, its services and its bills. It doesn't tell you how one provider will treat you. This page shows who owns what, what research found, and what to check.</p>
+            <p id="oc-rights"><b>Your rights on bills don't depend on the owner.</b> <a href="#act-bills">See them below</a>.</p>
+            <p class="dw-note" id="oc-checked">Ownership changes, so this page is a picture of one point in time. Each number carries its own date. Numbers and links checked December 22, 2026.</p>
+            <div class="dw-stats" id="oc-numbers">
+                {% for kind in oc.kinds %}
+                <div class="dw-stat" id="stat-{{ kind.key }}"><p class="dw-kicker">{{ kind.label }}</p><p class="dw-stat-head"><b class="dw-num">{{ kind.us.top.share }}</b> <strong>{{ kind.us.top.label|lower }}</strong></p><span>{{ kind.us.rest }}</span><p class="dw-note">Medicare's records, {{ kind.as_of }}. How sure: medium</p></div>
+                {% endfor %}
+            </div>
+            <p class="dw-note" id="oc-jump">Jump to: <a href="#act">what to check</a> · <a href="#lookup">look up a provider</a> · <a href="#research">what research found</a></p>
+        </div>
+
+        <section class="fhi-stack" id="owners" aria-labelledby="owners-title">
+            <h2 id="owners-title">Ownership by kind of care</h2>
+            <p class="dw-answer">The mix differs a lot by kind of care, and by state.</p>
+            <p>Each provider tells Medicare what kind of organization owns it. We count those answers. They show the owner on record, not always who runs the place day to day.</p>
+            <p class="dw-how"><a href="#method-owners">How we got these numbers<span class="fhi-visually-hidden">: Ownership by kind of care</span></a></p>
+            <div class="fhi-card" id="owners-chart">
+                <h3 class="fhi-card-title">Share of providers by owner type: <span data-oc-place>United States</span></h3>
+                <div class="oc-pick"><label class="fhi-label" for="oc-place">Show</label>
+                    <select class="fhi-field" id="oc-place"><option value="US">United States</option>{% for st in oc.states %}<option value="{{ st.abbreviation }}">{{ st.name }}</option>{% endfor %}</select></div>
+                <ul class="oc-key" id="owners-key"><li><i class="oc-g"></i>Government</li><li><i class="oc-n"></i>Nonprofit</li><li><i class="oc-f"></i>For-profit, no sign of private equity found in our sources</li><li><i class="oc-s"></i>For-profit, with a sign of private equity in our sources</li><li><i class="oc-o"></i>Unclear or not given</li></ul>
+                <div class="oc-rows">
+                    {% for kind in oc.kinds %}
+                    <div class="oc-row" id="owners-{{ kind.key }}" data-oc-kind="{{ kind.key }}">
+                        <h4>{{ kind.label }}</h4>
+                        <p class="dw-note"><span data-oc="providers">{{ kind.us.providers }}</span> on Medicare's file, {{ kind.as_of }}</p>
+                        <div class="oc-track" aria-hidden="true">{% for type in kind.us.types %}<i class="oc-{{ type.key|slice:':1' }}" data-oc-grow="types.{{ forloop.counter0 }}.width" style="flex-grow:{{ type.width }}">{% if type.key == 'for_profit' and kind.us.sign %}<b data-oc-part style="width:0"></b>{% endif %}</i>{% endfor %}<i class="oc-o" data-oc-grow="other.width" style="flex-grow:{{ kind.us.other.width }}"></i></div>
+                        <ul class="oc-vals">{% for type in kind.us.types %}<li><i class="oc-{{ type.key|slice:':1' }}"></i>{{ type.label }} <b class="dw-num" data-oc="types.{{ forloop.counter0 }}.share">{{ type.share }}</b></li>{% endfor %}<li><i class="oc-o"></i>Unclear or not given <b class="dw-num" data-oc="other.share">{{ kind.us.other.share }}</b></li></ul>
+                        {% if kind.us.sign %}<p class="dw-note" id="owners-{{ kind.key }}-sign">Of the for-profit ones, <b data-oc="sign.of_for_profit">{{ kind.us.sign.of_for_profit }}</b> (<span data-oc="sign.count">{{ kind.us.sign.count }}</span>) show a sign of private equity in our sources.</p>{% else %}<p class="dw-note" id="owners-{{ kind.key }}-sign">Private equity signs: not assessed here. See the <a href="{% url 'private-equity' %}#how-much">published estimates</a>.</p>{% endif %}
+                        <p class="dw-note" data-oc-empty hidden>None on Medicare's file for this state.</p>
+                    </div>
+                    {% endfor %}
+                </div>
+                <p class="dw-note" id="owners-caution"><b>Read with care.</b> A sign of private equity can be missing or out of date, so no sign doesn't mean no private equity. In Texas and Indiana, most nursing homes list a public hospital district or county hospital as the owner on record.</p>
+                <div class="fhi-accordion">
+                    <details class="fhi-accordion-item" id="owners-table-details">
+                        <summary><h4 class="fhi-accordion-question">The same numbers as a table</h4></summary>
+                        <div class="fhi-accordion-body">
+                            <div class="dw-table-wrap">
+                                <table class="dw-table" id="owners-table">
+                                    <caption class="fhi-visually-hidden">Medicare providers by owner type and kind of care, for the place picked above</caption>
+                                    <thead><tr><th scope="col">Kind of care</th><th scope="col">All</th><th scope="col">Government</th><th scope="col">Nonprofit</th><th scope="col">For-profit</th><th scope="col">For-profit with a private equity sign</th><th scope="col">Unclear or not given</th></tr></thead>
+                                    <tbody>
+                                        {% for kind in oc.kinds %}
+                                        <tr data-oc-kind="{{ kind.key }}"><th scope="row">{{ kind.label }}</th><td class="dw-num" data-oc="providers">{{ kind.us.providers }}</td>{% for type in kind.us.types %}<td class="dw-num"><span data-oc="types.{{ forloop.counter0 }}.count">{{ type.count }}</span> (<span data-oc="types.{{ forloop.counter0 }}.share">{{ type.share }}</span>)</td>{% endfor %}<td class="dw-num">{% if kind.us.sign %}<span data-oc="sign.count">{{ kind.us.sign.count }}</span>{% else %}Not assessed{% endif %}</td><td class="dw-num" data-oc="other.count">{{ kind.us.other.count }}</td></tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </details>
+                </div>
+            </div>
+            <p id="owners-more">Emergency room staffing, doctors' and dentists' practices and other services aren't in these Medicare files. For those, see <a href="{% url 'private-equity' %}">private equity in health care</a>.</p>
+        </section>
+
+        <section class="fhi-stack" id="act" aria-labelledby="act-title">
+            <p class="dw-kicker">What you can do</p>
+            <h2 id="act-title">What to check, whoever the owner is</h2>
+            <p class="dw-answer">The owner type is a hint. How a provider staffs, how it scores and what it will cost you tell you more.</p>
+            {% include "partials/care_checklist.html" %}
+        </section>
+
+        <section class="fhi-stack" id="lookup" aria-labelledby="lookup-title">
+            <h2 id="lookup-title">Look up your provider</h2>
+            <p class="dw-answer">Public records are thin. Here is the best place to look for each kind of care.</p>
+            <div class="fhi-cards">
+                <div class="fhi-card" id="lookup-ours">
+                    <h3 class="fhi-card-title">Hospitals, hospices and home health agencies</h3>
+                    <p>Our lookup lists {{ pe_lookup.providers }} providers with a sign of private equity, or a past buyout. Each line says where it comes from and whether we checked it.</p>
+                    <p><a class="fhi-button fhi-button-primary" href="{% url 'private-equity' %}#lookup">Open the lookup</a></p>
+                    <p class="dw-note">Not on the list doesn't mean no private equity.</p>
+                </div>
+                <div class="fhi-card" id="lookup-nursing-homes">
+                    <h3 class="fhi-card-title">Nursing homes</h3>
+                    <p><a href="https://www.medicare.gov/care-compare/">Medicare's Care Compare</a> lists each home's owners, managers and chain. <a href="https://projects.propublica.org/nursing-homes/">ProPublica's Nursing Home Inspect</a> adds inspections and fines in plainer form.</p>
+                </div>
+                <div class="fhi-card" id="lookup-type">
+                    <h3 class="fhi-card-title">Any of the four: the owner type</h3>
+                    <p>Care Compare shows whether a provider is government, nonprofit or for-profit, beside its quality scores.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="fhi-stack" id="research" aria-labelledby="research-title">
+            <h2 id="research-title">What research found</h2>
+            <p class="dw-answer">Differences by owner type are real in some kinds of care and small in others. Every type has strong and weak providers.</p>
+            <p>These studies compare averages. Owner types serve different patients in different places, and studies adjust for that in different ways. None of this rates a single provider.</p>
+            <p class="dw-how"><a href="#method-research">Where each finding comes from<span class="fhi-visually-hidden">: What research found</span></a></p>
+            <div class="fhi-cards" id="research-by-type">
+                <div class="fhi-card" id="research-for-profit">
+                    <h3 class="fhi-card-title">For-profit</h3>
+                    <p>Compared with nonprofit ones, for-profit nursing homes had fewer nurse hours, and families rated for-profit hospices lower on average. For hospitals the gap in death rates was small, and a study of hospitals that became for-profit found no change in quality.</p>
+                </div>
+                <div class="fhi-card" id="research-nonprofit">
+                    <h3 class="fhi-card-title">Nonprofit</h3>
+                    <p>Compared with for-profit ones, nonprofit nursing homes, hospices and home health agencies scored somewhat better on the measures below. Nonprofit hospitals spent less of their budgets on charity care in 2018 than government or for-profit hospitals.</p>
+                </div>
+                <div class="fhi-card" id="research-government">
+                    <h3 class="fhi-card-title">Government</h3>
+                    <p>Less studied. Government hospitals spent the most of their budgets on charity care in 2018. We found little that compares government nursing homes, hospices or home health agencies with the rest.</p>
+                </div>
+            </div>
+            <p class="dw-note" id="research-pe">Private equity is one kind of for-profit owner. Its research is on the <a href="{% url 'private-equity' %}#research">private equity page</a> and isn't repeated here.</p>
+            <div class="fhi-cards" id="research-by-care">
+                <div class="fhi-card" id="research-nursing-homes">
+                    <h3 class="fhi-card-title">Nursing homes</h3>
+                    <ul class="dw-list">
+                        <li id="find-nh-hours"><b>Nurse hours.</b> In 2024, for-profit homes had a middle value of 0.5 registered nurse hours per resident a day. Nonprofit homes had 0.7. <span class="dw-note">Government report, MedPAC, 2026</span></li>
+                        <li id="find-nh-review"><b>Quality overall.</b> A review of 82 studies found nonprofit homes gave better care on average than for-profit ones, with more staff and fewer pressure sores. <span class="dw-note">Review, BMJ, 2009. Its data end in 2003.</span></li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="research-hospice">
+                    <h3 class="fhi-card-title">Hospice</h3>
+                    <ul class="dw-list">
+                        <li id="find-hospice-ratings"><b>Family ratings.</b> 31.1% of for-profit hospices scored well below the national average, against 12.5% of nonprofit ones. Ratings varied widely within both types. <span class="dw-note">Study, JAMA Internal Medicine, 2023</span></li>
+                        <li id="find-hospice-stays"><b>Length of stay.</b> Stays averaged 120 days at for-profit hospices and 71 at nonprofit ones in 2024. Very long stays are a pattern Medicare's advisers watch. <span class="dw-note">Government report, MedPAC, 2026</span></li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="research-home-health">
+                    <h3 class="fhi-card-title">Home health</h3>
+                    <ul class="dw-list">
+                        <li id="find-hh-quality"><b>Quality and cost.</b> For-profit agencies scored slightly lower on quality than nonprofit ones, 77.18% against 78.71%. Their cost per patient was higher, $4,827 against $4,075. <span class="dw-note">Study, Health Affairs, 2014</span></li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="research-hospitals">
+                    <h3 class="fhi-card-title">Hospitals</h3>
+                    <ul class="dw-list">
+                        <li id="find-hosp-deaths"><b>Deaths.</b> In 2024, 7.6% of Medicare patients at for-profit hospitals died during or soon after a stay, against 7.3% at nonprofit ones, after adjusting for how sick they were. <span class="dw-note">Government report, MedPAC, 2026</span></li>
+                        <li id="find-hosp-convert"><b>Becoming for-profit.</b> 237 hospitals that became for-profit showed no change in quality or death rates against similar hospitals. <span class="dw-note">Study, JAMA, 2014</span></li>
+                        <li id="find-hosp-charity"><b>Free care.</b> Per $100 of spending in 2018, nonprofit hospitals gave $2.30 in charity care, for-profit $3.80 and government $4.10. <span class="dw-note">Study, Health Affairs, 2021</span></li>
+                        <li id="find-hosp-services"><b>Which services exist.</b> For-profit hospitals were more likely than the others to offer services based on how profitable they are. <span class="dw-note">Study, Health Affairs, 2022</span></li>
+                        <li id="find-hosp-prices"><b>Prices.</b> Prices follow competition more than owner type. They rose over 6% when nearby hospitals merged. <span class="dw-note">Study, Quarterly Journal of Economics, 2019</span></li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="research-dialysis">
+                    <h3 class="fhi-card-title">Dialysis</h3>
+                    <ul class="dw-list">
+                        <li id="find-dialysis-deaths"><b>Deaths.</b> Two reviews, in 2002 and 2021, found death rates about 7% to 8% higher at for-profit centers than at nonprofit ones. <span class="dw-note">Reviews, JAMA, 2002, and International Journal of Health Services, 2021</span></li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="fhi-stack" id="limits" aria-labelledby="limits-title">
+            <p class="dw-kicker">How sure we are</p>
+            <h2 id="limits-title">What these records can't tell you</h2>
+            <ul class="dw-list">
+                <li id="limit-self"><b>Providers report their own type.</b> Medicare doesn't check each answer, and some leave it blank.</li>
+                <li id="limit-runs"><b>The owner on record may not run the place.</b> A public body can hold the license while a company manages the home. A nonprofit system can own a for-profit service.</li>
+                <li id="limit-signs"><b>Private equity signs are incomplete.</b> They miss owners that don't appear on the Medicare record, and some may be out of date.</li>
+                <li id="limit-quality"><b>Owner type isn't a quality score.</b> Check the provider's own staffing, ratings and inspection results.</li>
+                <li id="limit-missing"><b>Much of health care isn't in these files:</b> doctors' practices, emergency room staffing companies, dialysis centers and more.</li>
+            </ul>
+        </section>
+
+        <section class="fhi-stack" id="sources" aria-labelledby="sources-title">
+            <p class="dw-kicker">Where the numbers come from</p>
+            {# Closed until opened; js/denial_watch_charts.js opens it for a link to anything inside. #}
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="sources-details">
+                    <summary><h2 class="fhi-accordion-question" id="sources-title">Sources and method</h2></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <div class="dw-method" id="method-owners">
+                            <h3 class="fhi-card-title">Ownership by kind of care</h3>
+                            <ol class="dw-sources">
+                                <li><b>The files:</b> CMS's public enrollment files for <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/hospital-enrollments">hospitals</a>, <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/skilled-nursing-facility-enrollments">nursing homes</a>, <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/hospice-enrollments">hospices</a> and <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/home-health-agency-enrollments">home health agencies</a>. The counts are our math. We count the 50 states and D.C.</li>
+                                <li><b>Government:</b> a provider that gave "government" as its organization type, or picked "other" and wrote in a public body, such as a hospital district or county hospital. We read each written-in answer by hand.{% for kind in oc.kinds %} {{ kind.label }}: {{ kind.government_from_field }} from the type, {{ kind.government_from_text }} written in.{% endfor %} We count government first, because most public hospitals also mark themselves nonprofit.</li>
+                                <li><b>Nonprofit and for-profit:</b> the provider's own answer on the same record.</li>
+                                <li><b>Unclear or not given:</b> the type is blank, or the written-in answer sounds public but doesn't settle it.</li>
+                                <li><b>Private equity signs:</b> hospitals, hospices and home health agencies recorded as for-profit that also appear in <a href="{% url 'private-equity' %}#lookup">our lookup</a> with a sign of private equity today, matched on the same Medicare record. A few providers with a sign aren't recorded as for-profit; they are left out of the hatched part.</li>
+                                <li><b>How sure: medium.</b> The counts are exact, but the answers are self-reported and show the owner on record.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#owners">Back to Ownership by kind of care</a></p>
+                        </div>
+                        <div class="dw-method" id="method-research">
+                            <h3 class="fhi-card-title">What research found</h3>
+                            <p>We read each source and checked each number against it. We left out findings we couldn't check.</p>
+                            <ol class="dw-sources">
+                                <li><b>Nursing home nurse hours:</b> MedPAC, <a href="https://www.medpac.gov/wp-content/uploads/2026/03/Mar26_Ch7_MedPAC_Report_To_Congress_SEC.pdf">Report to the Congress, chapter 7</a>, March 2026. Hours are adjusted for how sick residents are.</li>
+                                <li><b>Nursing home review:</b> Comondore and others, <a href="https://pubmed.ncbi.nlm.nih.gov/19654184/">BMJ</a>, 2009. The authors note that many things affect any one home.</li>
+                                <li><b>Hospice family ratings:</b> Anhang Price and others, <a href="https://pubmed.ncbi.nlm.nih.gov/36848095/">JAMA Internal Medicine</a>, 2023: 653,208 family surveys, 2017 to 2019. "Well below" is 3 or more points under the national average.</li>
+                                <li><b>Hospice stays:</b> MedPAC, <a href="https://www.medpac.gov/wp-content/uploads/2026/03/Mar26_Ch10_MedPAC_Report_To_Congress_SEC.pdf">Report to the Congress, chapter 10</a>, March 2026. For-profit stays were longer for every kind of diagnosis.</li>
+                                <li><b>Home health:</b> Cabin and others, <a href="https://pubmed.ncbi.nlm.nih.gov/25092849/">Health Affairs</a>, 2014.</li>
+                                <li><b>Hospital deaths:</b> MedPAC, <a href="https://www.medpac.gov/wp-content/uploads/2026/03/Mar26_Ch3_MedPAC_Report_To_Congress_SEC.pdf">Report to the Congress, chapter 3</a>, March 2026. Deaths during a stay or within 30 days.</li>
+                                <li><b>Hospitals that became for-profit:</b> Joynt and others, <a href="https://pubmed.ncbi.nlm.nih.gov/25335146/">JAMA</a>, 2014: conversions from 2003 to 2010.</li>
+                                <li><b>Charity care:</b> Bai and others, <a href="https://pubmed.ncbi.nlm.nih.gov/33819096/">Health Affairs</a>, 2021. Charity care is one kind of community benefit, and it varies widely within every owner type.</li>
+                                <li><b>Services:</b> Horwitz and Nichols, <a href="https://pubmed.ncbi.nlm.nih.gov/35254929/">Health Affairs</a>, 2022.</li>
+                                <li><b>Prices:</b> Cooper and others, <a href="https://pubmed.ncbi.nlm.nih.gov/32981974/">Quarterly Journal of Economics</a>, 2019. It studies competition, not owner type.</li>
+                                <li><b>Dialysis:</b> Devereaux and others, <a href="https://pubmed.ncbi.nlm.nih.gov/12435258/">JAMA</a>, 2002, and Dickman and others, <a href="https://pubmed.ncbi.nlm.nih.gov/33323016/">International Journal of Health Services</a>, 2021.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#research">Back to What research found</a></p>
+                        </div>
+                        <p class="dw-note"><b>Please note:</b> This is general information, not legal, medical or financial advice. Ownership changes often, and an owner's type doesn't tell you how one provider will care for you.</p>
+                    </div>
+                </details>
+            </div>
+        </section>
+    </div>
+</div>
+{{ oc.by_place|json_script:"owner-types-data" }}
+<script src="{% versioned 'js/denial_watch_charts.js' %}" defer></script>
+{# The shared opener, so a link into the closed Sources and method opens it first. #}
+<script>document.addEventListener("DOMContentLoaded", () => { if (window.DWCharts) { window.DWCharts.foldLinks(); } });</script>
+<script src="{% versioned 'js/who_owns_care.js' %}" defer></script>
+{% endblock content %}

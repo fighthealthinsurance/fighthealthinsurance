@@ -1,0 +1,105 @@
+"""The Who owns your care page: its numbers come from static/owner_types.json."""
+
+import json
+import re
+from pathlib import Path
+
+from django.test import TestCase
+from django.urls import reverse
+
+from fighthealthinsurance.views import _owner_type_row, owner_types_numbers
+
+ROOT = Path(__file__).resolve().parents[2]
+BUNDLE = json.loads((ROOT / "fighthealthinsurance" / "static" / "owner_types.json").read_text())
+SCRIPT = (ROOT / "fighthealthinsurance" / "static" / "js" / "who_owns_care.js").read_text()
+
+
+class OwnerTypeRowTest(TestCase):
+    def test_shares_are_of_all_providers_and_the_sign_is_of_for_profit(self):
+        row = _owner_type_row({"providers": 200, "government": 20, "nonprofit": 80, "for_profit": 99, "unclear": 1, "not_given": 0, "for_profit_with_sign": 33, "other_with_sign": 2})
+        self.assertEqual([t["share"] for t in row["types"]], ["10%", "40%", "50%"])
+        self.assertEqual(row["other"]["share"], "under 1%")
+        self.assertEqual(row["sign"]["of_for_profit"], "33%")
+        self.assertEqual(row["sign"]["elsewhere"], "2")
+        self.assertEqual(row["top"]["key"], "for_profit")
+
+    def test_no_sign_count_means_not_assessed_and_an_empty_place_does_not_divide_by_zero(self):
+        row = _owner_type_row({"providers": 0, "government": 0, "nonprofit": 0, "for_profit": 0, "unclear": 0, "not_given": 0})
+        self.assertIsNone(row["sign"])
+        self.assertIsNone(row["top"])
+        self.assertEqual(row["types"][0]["share"], "0%")
+
+
+class WhoOwnsCarePageTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        response = cls.client_class().get(reverse("who-owns-care"))
+        cls.status = response.status_code
+        cls.html = response.content.decode()
+
+    def _section(self, section_id):
+        match = re.search(rf'<section[^>]*id="{section_id}".*?</section>', self.html, re.S)
+        self.assertIsNotNone(match, section_id)
+        return match.group(0)
+
+    def test_the_page_renders_at_its_address(self):
+        self.assertEqual(self.status, 200)
+        self.assertEqual(reverse("who-owns-care"), "/who-owns-your-care")
+
+    def test_sections_come_in_the_agreed_order_with_action_before_the_lookup(self):
+        order = [self.html.index(f'<section class="fhi-stack" id="{name}"') for name in ("owners", "act", "lookup", "research", "limits", "sources")]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_bill_rights_line_and_the_date_sit_above_the_first_numbers(self):
+        top = self.html[: self.html.index('id="oc-numbers"')]
+        self.assertIn("Your rights on bills don't depend on the owner.", top)
+        self.assertIn("Numbers and links checked December 22, 2026.", top)
+
+    def test_each_kind_of_care_shows_the_bundle_counts_for_the_country(self):
+        for s in BUNDLE["settings"]:
+            row = re.search(rf'<tr data-oc-kind="{s["key"]}">.*?</tr>', self.html, re.S).group(0)
+            for key in ("providers", "government", "nonprofit", "for_profit"):
+                self.assertIn(f"{s['us'][key]:,}", row, (s["key"], key))
+
+    def test_private_equity_is_a_share_of_for_profit_and_nursing_homes_say_not_assessed(self):
+        owners = self._section("owners")
+        for s in BUNDLE["settings"]:
+            note = re.search(rf'id="owners-{s["key"]}-sign">(.*?)</p>', owners, re.S).group(1)
+            if s["key"] == "nursing_homes":
+                self.assertIn("not assessed here", note)
+            else:
+                share = round(100 * s["us"]["for_profit_with_sign"] / s["us"]["for_profit"])
+                self.assertIn(f"Of the for-profit ones, <b data-oc=\"sign.of_for_profit\">{share}%</b>", note)
+        self.assertIn("no sign doesn't mean no private equity", owners)
+
+    def test_the_picker_lists_every_state_and_the_page_carries_each_states_rows(self):
+        self.assertEqual(self.html.count("<option value="), 52)
+        data = json.loads(re.search(r'<script id="owner-types-data" type="application/json">(.*?)</script>', self.html, re.S).group(1))
+        self.assertEqual(len(data), 52)
+        texas = next(s for s in BUNDLE["settings"] if s["key"] == "hospitals")["by_state"]["TX"]
+        self.assertEqual(data["TX"]["hospitals"]["providers"], f"{texas['providers']:,}")
+        self.assertEqual(data["US"], owner_types_numbers()["by_place"]["US"])
+
+    def test_the_script_reads_the_rows_the_page_carries_and_asks_for_nothing(self):
+        self.assertIn("owner-types-data", SCRIPT)
+        self.assertNotIn("fetch(", SCRIPT)
+
+    def test_research_names_no_single_verdict_and_every_finding_has_a_source_line(self):
+        research = self._section("research")
+        self.assertIn("None of this rates a single provider.", research)
+        findings = re.findall(r'<li id="find-[^"]+">.*?</li>', research, re.S)
+        self.assertGreaterEqual(len(findings), 10)
+        for finding in findings:
+            self.assertIn('<span class="dw-note">', finding)
+        for card in ("research-for-profit", "research-nonprofit", "research-government"):
+            self.assertIn(f'id="{card}"', research)
+
+    def test_the_checklist_is_the_one_the_private_equity_page_uses(self):
+        other = self.client.get(reverse("private-equity")).content.decode()
+        for marker in ('id="act-by-care"', 'id="act-bills"', 'id="act-ask"'):
+            self.assertEqual(self.html.count(marker), 1)
+            self.assertEqual(other.count(marker), 1)
+
+    def test_no_owner_or_firm_is_named(self):
+        for s in BUNDLE["settings"]:
+            self.assertEqual(set(s) - {"key", "label", "as_of", "government_read", "us", "by_state"}, set())

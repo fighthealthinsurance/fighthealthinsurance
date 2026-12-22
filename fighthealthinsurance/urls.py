@@ -453,6 +453,11 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
     ),
     # Who owns care: published estimates and Medicare's ownership files.
     path(
+        "who-owns-your-care",
+        views.WhoOwnsCareView.as_view(),
+        name="who-owns-care",
+    ),
+    path(
         "private-equity-in-health-care",
         views.PrivateEquityView.as_view(),
         name="private-equity",

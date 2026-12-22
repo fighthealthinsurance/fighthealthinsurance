@@ -823,6 +823,108 @@ class PrivateEquityView(StaticIshView):
         return context
 
 
+OWNER_TYPES = (
+    ("government", "Government"),
+    ("nonprofit", "Nonprofit"),
+    ("for_profit", "For-profit"),
+)
+
+
+def _owner_type_row(counts: dict[str, int]) -> dict[str, typing.Any]:
+    """One kind of care in one place: each owner type as a count and a share
+    of all providers there, with the for-profit part that shows a sign of
+    private equity when the bundle assesses one."""
+    n = counts["providers"]
+
+    def part(count: int) -> dict[str, typing.Any]:
+        share = 100 * count / n if n else 0
+        text = "0%" if not count else "under 1%" if share < 1 else f"{share:.0f}%"
+        return {"count": f"{count:,}", "share": text, "width": f"{share:.2f}"}
+
+    row: dict[str, typing.Any] = {
+        "providers": f"{n:,}",
+        "types": [
+            {"key": key, "label": label, **part(counts[key])}
+            for key, label in OWNER_TYPES
+        ],
+        "other": part(counts["unclear"] + counts["not_given"]),
+        "sign": None,
+    }
+    # The tile's headline: the largest owner type here.
+    row["top"] = max(row["types"], key=lambda kind: counts[kind["key"]]) if n else None
+    row["rest"] = ", ".join(
+        f"{k['label']} {k['share']}" for k in row["types"] if k is not row["top"]
+    )
+    if "for_profit_with_sign" in counts:
+        signed, for_profit = counts["for_profit_with_sign"], counts["for_profit"]
+        of_for_profit = 100 * signed / for_profit if for_profit else 0
+        row["sign"] = {
+            **part(signed),
+            "of_for_profit": (
+                "0%"
+                if not signed
+                else "under 1%" if of_for_profit < 1 else f"{of_for_profit:.0f}%"
+            ),
+            "elsewhere": f"{counts['other_with_sign']:,}",
+        }
+    return row
+
+
+@functools.lru_cache(maxsize=1)
+def owner_types_numbers() -> dict[str, typing.Any]:
+    """Government, nonprofit and for-profit providers by kind of care, for the
+    country and each state, from static/owner_types.json, ready to print."""
+    from fighthealthinsurance.state_help import get_state_help_by_abbreviation
+
+    text = read_static_text("owner_types.json")
+    if text is None:
+        raise ImproperlyConfigured("static/owner_types.json is missing")
+    settings_ = json.loads(text)["settings"]
+    names = {}
+    for abbreviation in settings_[0]["by_state"]:
+        state = get_state_help_by_abbreviation(abbreviation)
+        names[abbreviation] = state.name if state else abbreviation
+    states = sorted(names.items(), key=lambda kv: kv[1])
+    kinds = []
+    for s in settings_:
+        read = s["government_read"]
+        kinds.append(
+            {
+                "key": s["key"],
+                "label": s["label"],
+                "as_of": date.fromisoformat(s["as_of"]).strftime("%B %Y"),
+                "us": _owner_type_row(s["us"]),
+                "government_from_field": f"{read['from_field']:,}",
+                "government_from_text": f"{read['from_text']:,}",
+            }
+        )
+    return {
+        "kinds": kinds,
+        "states": [{"abbreviation": a, "name": n} for a, n in states],
+        # What the state picker redraws from: the same rows, one per state.
+        "by_place": {
+            "US": {s["key"]: _owner_type_row(s["us"]) for s in settings_},
+            **{
+                a: {s["key"]: _owner_type_row(s["by_state"][a]) for s in settings_}
+                for a, _ in states
+            },
+        },
+    }
+
+
+class WhoOwnsCareView(StaticIshView):
+    """Who owns care: government, nonprofit and for-profit providers by kind
+    of care and state, what research found, and what to check."""
+
+    template_name = "who_owns_care.html"
+
+    def get_context_data(self, **kwargs: typing.Any) -> dict[str, typing.Any]:
+        context = super().get_context_data(**kwargs)
+        context["oc"] = owner_types_numbers()
+        context["pe_lookup"] = private_equity_lookup_summary()
+        return context
+
+
 class Turning26View(StaticIshView):
     """SEO page for young adults aging off a parent's health insurance at 26."""
 
