@@ -153,25 +153,27 @@ class OwnerLookupFilesTest(SimpleTestCase):
     TYPE = {"G": "government", "N": "nonprofit", "P": "for_profit", "U": "unclear", "D": "not_given"}
 
     def test_each_states_file_adds_up_to_the_chart_and_holds_only_the_six_fields(self):
-        files = sorted(self.FOLDER.glob("*.json"))
+        files = sorted(self.FOLDER.glob("??.json"))
         self.assertEqual([f.stem for f in files], sorted(BUNDLE["settings"][0]["by_state"]))
         for f in files:
             data = json.loads(f.read_text())
             self.assertEqual(set(data), {"as_of", "providers"})
             counts, signs = {}, {}
             for row in data["providers"]:
-                kind, name, city, owner, sign, enrollments = row
+                kind, name, city, owner, sign, enrollments = row[:6]
+                self.assertLessEqual(len(row), 7)
                 self.assertIn(kind, "NHCA")
                 self.assertIn(owner, self.TYPE)
                 self.assertIn(sign, (0, 1))
                 self.assertTrue(name and isinstance(city, str) and enrollments >= 1)
                 counts[(kind, owner)] = counts.get((kind, owner), 0) + enrollments
-                signs[kind] = signs.get(kind, 0) + sign * enrollments
+                signs[(kind, owner == "P")] = signs.get((kind, owner == "P"), 0) + sign * enrollments
             for s in BUNDLE["settings"]:
                 place, kind = s["by_state"][f.stem], self.KIND[s["key"]]
                 for letter, name in self.TYPE.items():
                     self.assertEqual(counts.get((kind, letter), 0), place[name], (f.stem, s["key"], name))
-                self.assertEqual(signs.get(kind, 0), place.get("for_profit_with_sign", 0) + place.get("other_with_sign", 0), (f.stem, s["key"]))
+                self.assertEqual(signs.get((kind, True), 0), place.get("for_profit_with_sign", 0), (f.stem, s["key"]))
+                self.assertEqual(signs.get((kind, False), 0), place.get("other_with_sign", 0), (f.stem, s["key"]))
 
     def test_the_builder_matches_signs_by_enrollment_and_merges_repeats(self):
         import tempfile
@@ -192,6 +194,37 @@ class OwnerLookupFilesTest(SimpleTestCase):
                 writer.writerow(cols)
                 writer.writerows(rows)
             out = build.rows_by_state("hospitals", path, {}, {"E1"})
-        # Same name, city and type: the one with the sign stays apart from the two without.
-        self.assertEqual(dict(out["OH"]), {("H", "Blackwell Hospital", "Dayton", "P", 1): 1, ("H", "Blackwell Hospital", "Dayton", "P", 0): 2})
         self.assertNotIn("PR", out)
+        # Same name and city with different answers: each row keeps its provider number.
+        self.assertEqual(sorted(build.merge(out["OH"])), [["H", "Blackwell Hospital", "Dayton", "P", 0, 1, "100002"], ["H", "Blackwell Hospital", "Dayton", "P", 0, 1, "100003"], ["H", "Blackwell Hospital", "Dayton", "P", 1, 1, "100001"]])
+
+    def test_records_that_agree_merge_and_names_keep_their_abbreviations(self):
+        from collections import Counter
+
+        build = _module("build_owner_lookup")
+        same = Counter({("N", "Nightingale Home", "Akron", "G", 0, "365001"): 1, ("N", "Nightingale Home", "Akron", "G", 0, "365002"): 2})
+        self.assertEqual(build.merge(same), [["N", "Nightingale Home", "Akron", "G", 0, 3]])
+        self.assertEqual(build.tidy("BLACKWELL CHILDREN'S CARE LLC"), "Blackwell Children's Care LLC")
+
+    def test_every_sign_in_a_state_file_is_an_enrollment_the_private_equity_bundle_marks(self):
+        per_state = {}
+        for p in LOOKUP["providers"]:
+            if "w" in p:
+                self.assertTrue(p["i"])
+                per_state[(p["t"], p["s"])] = per_state.get((p["t"], p["s"]), 0) + 1
+        self.assertTrue(per_state)
+        for f in self.FOLDER.glob("??.json"):
+            got = {}
+            for row in json.loads(f.read_text())["providers"]:
+                got[row[0]] = got.get(row[0], 0) + row[4] * row[5]
+            for kind in "HCA":
+                self.assertEqual(got.get(kind, 0), per_state.get((kind, f.stem), 0), (f.stem, kind))
+
+    def test_the_version_file_changes_with_any_state_file(self):
+        import hashlib
+
+        digest = hashlib.sha256()
+        order = list(_module("build_bundle").STATES)
+        for f in sorted(self.FOLDER.glob("??.json"), key=lambda f: order.index(f.stem)):
+            digest.update(f.stem.encode() + f.read_bytes())
+        self.assertEqual(json.loads((self.FOLDER / "version.json").read_text()), {"version": digest.hexdigest()[:12]})

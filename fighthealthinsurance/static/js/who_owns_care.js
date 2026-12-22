@@ -60,9 +60,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const hits = data.providers.filter(([k, n, c]) => (!kind.value || k === kind.value) && words.every((w) => `${n} ${c}`.toLowerCase().includes(w)));
     if (!hits.length) { status.textContent = 'No match in Medicare\u2019s files for this state. Try fewer words, or the legal name.'; return; }
     status.textContent = hits.length > MAX ? `Showing ${MAX} of ${hits.length.toLocaleString()}. Add a name or city to narrow it.` : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}.`;
-    for (const [k, n, c, t, sign] of hits.slice(0, MAX)) {
+    for (const [k, n, c, t, sign, , ccn] of hits.slice(0, MAX)) {
       const li = el('li', 'oc-hit');
-      li.append(el('h4', '', n), el('p', 'dw-note', `${KINDS[k]}, ${c}, ${state.value}`));
+      // A provider number shows only where two records share this name and city.
+      li.append(el('h4', '', n), el('p', 'dw-note', `${KINDS[k]}, ${c}, ${state.value}${ccn ? `. Medicare provider number ${ccn}` : ''}`));
       const type = el('p', 'oc-type');
       type.append(el('i', TYPES[t][1]), el('span', '', t === 'U' || t === 'D' ? `Owner type: ${TYPES[t][0].toLowerCase()} on the record` : `${TYPES[t][0]} on its Medicare record`));
       li.append(type);
@@ -80,9 +81,15 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   const run = () => {
     if (!state.value) { out.replaceChildren(); status.textContent = 'Pick a state, then type a name or city.'; return; }
+    // Results for the last search go at once, so they never sit under a new state.
+    out.replaceChildren();
     status.textContent = 'Loading the list.';
     const st = state.value;
-    load(st).then((data) => { if (state.value === st) show(data); }, () => { files.delete(st); status.textContent = 'The list didn\u2019t load. Reload the page to try again.'; });
+    load(st).then((data) => { if (state.value === st) show(data); }, () => {
+      files.delete(st);
+      // An old state's failure must not write over the current state's results.
+      if (state.value === st) status.textContent = 'The list didn\u2019t load. Reload the page to try again.';
+    });
   };
   form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
   state.addEventListener('change', run);

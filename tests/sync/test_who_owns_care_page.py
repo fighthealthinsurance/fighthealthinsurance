@@ -106,7 +106,10 @@ class WhoOwnsCarePageTest(TestCase):
     def test_the_lookup_form_points_at_the_state_files_and_names_no_owner(self):
         form = re.search(r'<form class="oc-lookup" id="owner-form"[^>]*>.*?</form>', self.html, re.S).group(0)
         self.assertRegex(form, r'data-src="[^"]*owner_lookup/"')
-        self.assertRegex(form, r'data-version="[0-9a-f]{10}"')
+        version = json.loads((ROOT / "fighthealthinsurance" / "static" / "owner_lookup" / "version.json").read_text())["version"]
+        self.assertIn(f'data-version="{version}"', form)
+        # A late answer for another state, good or bad, must not write over this one.
+        self.assertEqual(SCRIPT.count("if (state.value === st)"), 2)
         self.assertIn(f'data-detail="{reverse("private-equity")}#lookup"', form)
         self.assertEqual(len(re.findall(r"<option value=", form)), 52 + 5)
         self.assertNotIn(" name=", form)
