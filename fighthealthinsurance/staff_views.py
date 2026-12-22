@@ -2423,11 +2423,13 @@ class FollowUpEmailSenderView(generic.FormView):
     def form_valid(self, form):
         s = FollowUpEmailSender()
         field = form.cleaned_data.get("email")
+        sent: int
         try:
             count = int(field)
-            sent = s.send_all(count=field)
         except ValueError:
             sent = s.dosend(email=field)
+        else:
+            sent = s.send_all(count=count)
         return HttpResponse(str(sent))
 
 

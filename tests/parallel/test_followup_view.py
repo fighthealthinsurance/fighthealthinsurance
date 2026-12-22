@@ -4,6 +4,7 @@ import datetime
 
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -470,3 +471,33 @@ class TestFollowUpHelper(TestCase):
             follow_up_again=True,
         )
         self.assertEqual(FollowUpSched.objects.filter(denial_id=self.denial).count(), 3)
+
+
+class TestStaffFollowUpSender(TestCase):
+    """The staff page that sends due follow-ups takes a count or an address."""
+
+    PATH = "/timbit/help/followup_sender_test"
+
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="staff", password="pw123", is_staff=True
+            )
+        )
+        for email in ("first@test-fhi.com", "second@test-fhi.com"):
+            schedule_follow_ups(email, _make_denial(email))
+        FollowUpSched.objects.filter(follow_up_type__name="followup_7day").update(
+            follow_up_date=datetime.date.today()
+        )
+
+    def _sent_to(self, typed: str) -> list[str]:
+        with patch("fighthealthinsurance.followup_emails.send_fallback_email") as send:
+            response = self.client.post(self.PATH, {"email": typed})
+        self.assertEqual(response.status_code, 200)
+        return [call.kwargs["to_email"] for call in send.call_args_list]
+
+    def test_a_count_sends_that_many(self):
+        self.assertEqual(len(self._sent_to("1")), 1)
+
+    def test_an_address_sends_to_that_address(self):
+        self.assertEqual(self._sent_to("second@test-fhi.com"), ["second@test-fhi.com"])
