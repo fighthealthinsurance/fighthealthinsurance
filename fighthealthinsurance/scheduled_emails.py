@@ -171,7 +171,8 @@ class ScheduledEmailSender(AsyncEmailSenderMixin):
             logger.warning(
                 f"Failed to send scheduled email {se.pk} to "
                 f"{mask_email_for_logging(se.to_email)} "
-                f"(attempt {se.attempts}): {describe_error_for_logging(e)}"
+                f"(attempt {se.attempts}): "
+                f"{describe_error_for_logging(e, se.to_email, *(se.cc or []))}"
             )
             return False
 

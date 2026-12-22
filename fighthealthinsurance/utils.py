@@ -472,23 +472,38 @@ def mask_email_for_logging(email: Optional[str]) -> str:
     return f"{masked_local}@{domain}"
 
 
-# Starts only where an address can, so a long unbroken string is read once.
-_EMAIL_IN_TEXT = re.compile(r"(?<![\w.+%-])[\w.+%-]+@[\w.-]+")
 MAX_LOGGED_ERROR_CHARS = 300
 
 
-def describe_error_for_logging(error: BaseException) -> str:
+def describe_error_for_logging(error: BaseException, *addresses: Optional[str]) -> str:
     """The error's type and message on one line, for a log message.
 
-    Email addresses are masked, since a mail server's refusal names the
-    recipient. Goes in the message itself: loguru prints the error at the very
-    end of a traceback, where a copied or cut-off log loses it.
+    Goes in the message itself: loguru prints the error at the very end of a
+    traceback, where a copied or cut-off log loses it. Email addresses are
+    masked. A mail server can also name the recipient by mailbox alone ("no
+    such user jane.doe"), so pass the ``addresses`` an email was going to and
+    those are masked too.
     """
     name = type(error).__name__
-    text = " ".join(str(error).split())
+    # An SMTP error shows the server's reply as bytes, line breaks escaped.
+    text = " ".join(re.sub(r"\\[rnt]", " ", str(error)).split())
     if not text:
         return name
-    text = _EMAIL_IN_TEXT.sub(lambda m: mask_email_for_logging(m.group()), text)
+    mailboxes = {a.rpartition("@")[0] for a in addresses if a}
+    mailboxes |= {mailbox.partition("+")[0] for mailbox in mailboxes}
+    personal = [r"[\w.+%-]+@[\w.-]+"] + [
+        re.escape(mailbox) + r"(?!\w)"
+        for mailbox in sorted(mailboxes, key=len, reverse=True)
+        if mailbox
+    ]
+    # Matches start only where an address can, so a long unbroken string is
+    # read once.
+    text = re.sub(
+        rf"(?<![\w.+%-])(?:{'|'.join(personal)})",
+        lambda m: (mask_email_for_logging(m[0]) if "@" in m[0] else f"{m[0][0]}*****"),
+        text,
+        flags=re.IGNORECASE,
+    )
     if len(text) > MAX_LOGGED_ERROR_CHARS:
         text = text[:MAX_LOGGED_ERROR_CHARS] + "..."
     return f"{name}: {text}"
@@ -665,7 +680,8 @@ def send_with_retries(msg: EmailMultiAlternatives, name: str) -> None:
             logger.warning(
                 f"Email '{name}' to {recipients} "
                 f"{'not sent' if final else 'will be retried'}, "
-                f"try {attempt} of {tries}: {describe_error_for_logging(e)}"
+                f"try {attempt} of {tries}: "
+                f"{describe_error_for_logging(e, *msg.recipients())}"
             )
             if final:
                 raise
@@ -728,7 +744,7 @@ def send_fallback_email(
     except Exception as e:
         logger.error(
             f"Error sending the staff copy of email '{template_name}': "
-            f"{describe_error_for_logging(e)}"
+            f"{describe_error_for_logging(e, to_email)}"
         )
 
 

@@ -25,7 +25,7 @@ from loguru import logger
 from fighthealthinsurance.email_utils import is_blocked_email
 from fighthealthinsurance.followup_emails import AsyncEmailSenderMixin
 from fighthealthinsurance.models import PlanDocumentsReminder, SharedPlanDocumentsDay
-from fighthealthinsurance.utils import build_fallback_email, describe_error_for_logging
+from fighthealthinsurance.utils import build_fallback_email
 
 REMINDER_DAYS = 30
 SUBJECT = "A reminder to share your plan documents"
@@ -124,9 +124,9 @@ class PlanDocumentsReminderSender(AsyncEmailSenderMixin):
                 SUBJECT, TEMPLATE, {"url": share_page_url()}, email
             ).send()
         except Exception as error:
+            # Only the error's type: a mail server's message can carry the address.
             logger.error(
-                "A plan documents reminder was not sent: "
-                f"{describe_error_for_logging(error)}"
+                f"A plan documents reminder was not sent: {type(error).__name__}"
             )
             return False
         logger.info("Sent a plan documents reminder")

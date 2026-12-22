@@ -5750,7 +5750,7 @@ class ProConnectorProcessView(View):
                 logger.opt(exception=True).error(
                     f"Failed to {action} pro-connector intro to "
                     f"{mask_email_for_logging(pro.email)}: "
-                    f"{describe_error_for_logging(e)}"
+                    f"{describe_error_for_logging(e, pro.email)}"
                 )
                 # Release the claim so staff can retry the record. Keep the
                 # exception detail in the logs (above) and show a generic message
@@ -5921,7 +5921,7 @@ class ProConnectorProcessView(View):
                 f"Failed to send pro-connector TEST intro for "
                 f"InterestedProfessional {pro.id} to "
                 f"{mask_email_for_logging(test_email)}: "
-                f"{describe_error_for_logging(e)}"
+                f"{describe_error_for_logging(e, test_email)}"
             )
             return self._render_record(
                 request,
@@ -6148,7 +6148,7 @@ class ProConnectorQuickIntroView(View):
             logger.opt(exception=True).error(
                 f"Failed to {action} quick pro-connector intro to "
                 f"{mask_email_for_logging(pro.email)}: "
-                f"{describe_error_for_logging(e)}"
+                f"{describe_error_for_logging(e, pro.email)}"
             )
             release_email_claim(pro.email)
             return self._render(

@@ -114,7 +114,7 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
         except Exception as e:
             logger.warning(
                 f"Failed to send thank you email to {mask_email_for_logging(email)}: "
-                f"{describe_error_for_logging(e)}"
+                f"{describe_error_for_logging(e, email)}"
             )
             return False
 
@@ -431,7 +431,7 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
             ).update(follow_up_sent=False, follow_up_sent_date=None)
             logger.warning(
                 f"Failed to send follow-up email to {mask_email_for_logging(email)}: "
-                f"{describe_error_for_logging(e)}"
+                f"{describe_error_for_logging(e, email)}"
             )
             return False
         follow_up_sched.follow_up_sent = True

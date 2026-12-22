@@ -399,7 +399,7 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
                 except Exception as e:
                     logger.error(
                         f"Failed to send welcome email to professional {mask_email_for_logging(email)}: "
-                        f"{describe_error_for_logging(e)}"
+                        f"{describe_error_for_logging(e, email)}"
                     )
                     # Don't raise here, still return success even if email fails
 

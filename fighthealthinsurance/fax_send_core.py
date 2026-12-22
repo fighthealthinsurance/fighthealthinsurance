@@ -485,7 +485,7 @@ def finalize_fax(
         logger.info("Fax follow-up email sent")
     except Exception as e:
         logger.opt(exception=True).error(
-            f"Error sending fax follow-up email: {describe_error_for_logging(e)}"
+            f"Error sending fax follow-up email: {describe_error_for_logging(e, email)}"
         )
     return True
 

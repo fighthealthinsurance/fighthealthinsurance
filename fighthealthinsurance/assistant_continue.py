@@ -95,7 +95,7 @@ def send(email: str, token: str) -> bool:
         return True
     except Exception as e:
         logger.warning(
-            f"assistant continue email failed: {describe_error_for_logging(e)}"
+            f"assistant continue email failed: {describe_error_for_logging(e, email)}"
         )
         return False
 

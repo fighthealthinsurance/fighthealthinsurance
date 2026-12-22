@@ -222,14 +222,14 @@ class MailingListActor:
                     masked_email = mask_email_for_logging(email)
                     logger.error(
                         f"SMTP error sending {audience} email to {masked_email}: "
-                        f"{describe_error_for_logging(e)}"
+                        f"{describe_error_for_logging(e, email)}"
                     )
                 except OSError as e:
                     failed_count += 1
                     masked_email = mask_email_for_logging(email)
                     logger.error(
                         f"Connection error sending {audience} email to {masked_email}: "
-                        f"{describe_error_for_logging(e)}"
+                        f"{describe_error_for_logging(e, email)}"
                     )
         finally:
             connection.close()

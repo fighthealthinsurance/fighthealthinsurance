@@ -328,7 +328,8 @@ def send_already_have_details_email(pro: InterestedProfessional) -> None:
     except Exception as e:
         logger.warning(
             "Error sending pro signup repeat reply to "
-            f"{mask_email_for_logging(pro.email)}: {describe_error_for_logging(e)}"
+            f"{mask_email_for_logging(pro.email)}: "
+            f"{describe_error_for_logging(e, pro.email)}"
         )
 
 

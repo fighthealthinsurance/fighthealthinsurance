@@ -1,5 +1,7 @@
 """Test the mailing list mail admin page functionality"""
 
+import smtplib
+
 from django.contrib.auth import get_user_model
 from django.test import Client, SimpleTestCase, TestCase
 from unittest.mock import patch, MagicMock
@@ -50,6 +52,16 @@ class TestDescribeErrorForLogging(SimpleTestCase):
         self.assertEqual(
             describe_error_for_logging(error),
             "ValueError: <j*****@gmail.com> refused, cc 'o*****@mail.example.org'",
+        )
+
+    def test_a_mailbox_named_without_its_domain_is_masked(self):
+        # A reply over two lines, which smtplib shows with an escaped break.
+        reply = b"no user Jane.Doe\njane.doe+fhi is unknown"
+        self.assertEqual(
+            describe_error_for_logging(
+                smtplib.SMTPDataError(550, reply), "jane.doe+fhi@gmail.com"
+            ),
+            "SMTPDataError: (550, b'no user J***** j***** is unknown')",
         )
 
     def test_a_message_over_several_lines_becomes_one(self):
