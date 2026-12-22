@@ -207,6 +207,24 @@ def pytest_report_to_serializable():
     return data
 
 
+def pytest_terminal_summary(terminalreporter):
+    """Show the first failure of each test that passed only on a retry.
+
+    tox retries once in some suites, and pytest-rerunfailures shows such a
+    test as an R and says no more, so a flaky one stays unseen. A test that
+    failed both times is in pytest's own list of failures.
+    """
+    stats = terminalreporter.stats
+    failed = {r.nodeid for key in ("failed", "error") for r in stats.get(key, ())}
+    retried = [r for r in stats.get("rerun", ()) if r.nodeid not in failed]
+    if not retried:
+        return
+    terminalreporter.section("passed only on a retry")
+    for report in retried:
+        terminalreporter.section(report.nodeid, sep="_")
+        terminalreporter.write_line(report.longreprtext)
+
+
 def pytest_runtest_setup(item):
     if item.get_closest_marker(STRIPE_E2E_MARKER) is not None:
         reason = _stripe_e2e_skip_reason_lazy()
