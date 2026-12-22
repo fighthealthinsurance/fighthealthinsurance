@@ -25,7 +25,7 @@ from fighthealthinsurance.models import (
 )
 from fighthealthinsurance.websockets import PriorAuthConsumer
 from fhi_users.models import ProfessionalDomainRelation
-from .mock_prior_auth_model import MockPriorAuthModel
+from tests.sync.mock_prior_auth_model import MockPriorAuthModel
 
 from asgiref.sync import sync_to_async
 

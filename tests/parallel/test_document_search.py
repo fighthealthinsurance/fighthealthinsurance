@@ -2,8 +2,8 @@
 
 The engine tests run on StoredDocument values (no database); the handler
 tests patch search_chat_documents. Database-backed searches are in
-tests/async/test_document_processing.py, and a whole chat turn that searches
-a long paste is in tests/async/test_chat_long_message.py.
+tests/integration/test_document_processing.py, and a whole chat turn that searches
+a long paste is in tests/integration/test_chat_long_message.py.
 """
 
 import asyncio

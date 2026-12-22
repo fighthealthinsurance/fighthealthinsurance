@@ -29,7 +29,7 @@ cd "$CLAUDE_PROJECT_DIR"
 # Envs pre-built for the suites used most (see CLAUDE.md). The selenium,
 # sync-actor, and temporal envs are skipped to keep session start fast; the
 # first `tox -e` on one of those pays a one-time env install instead.
-TOX_ENVS="py313-django52-sync,py313-django52-parallel,py313-django52-async,py313-django52-async-unit,py313-black,mypy"
+TOX_ENVS="py313-django52-sync,py313-django52-parallel,py313-django52-integration,py313-django52-async-unit,py313-black,mypy"
 
 # Everything the install work depends on, hashed into a stamp. A matching
 # stamp means the previous run's tox envs / node_modules are still valid, so
@@ -140,7 +140,7 @@ export PATH="$HOME/.local/bin:$PATH"
 mkdir -p .tox
 
 # 2. Install JS deps in the background while the tox envs build; the webpack
-#    build (scripts/test_setup.sh, run by the async/selenium/actor test envs
+#    build (scripts/test_setup.sh, run by the integration/selenium/actor test envs
 #    and for manual verification) needs them. Output goes to a log so it
 #    doesn't interleave with the parallel tox output.
 NPM_LOG=".tox/fhi-npm-install.log"
@@ -194,13 +194,13 @@ fi
 # 4. Warm the webpack + collectstatic/compress build using one of the tox
 #    envs built above (build_static.sh needs Django on PATH for manage.py).
 #    This fills the checksum caches build_static.sh keys off, so the
-#    async/selenium/actor test envs' scripts/test_setup.sh step and manual
+#    integration/selenium/actor test envs' scripts/test_setup.sh step and manual
 #    server runs skip the whole static build. Best-effort: a failure here
 #    leaves the static build to the first test run instead of blocking the
 #    session.
 STATIC_LOG=".tox/fhi-static-warm.log"
-if [ -x .tox/py313-django52-async/bin/python ]; then
-  if PATH="$PWD/.tox/py313-django52-async/bin:$PATH" ./scripts/build_static.sh \
+if [ -x .tox/py313-django52-integration/bin/python ]; then
+  if PATH="$PWD/.tox/py313-django52-integration/bin:$PATH" ./scripts/build_static.sh \
       > "$STATIC_LOG" 2>&1; then
     echo "Static build warmed (webpack + collectstatic cached for test runs)."
   else

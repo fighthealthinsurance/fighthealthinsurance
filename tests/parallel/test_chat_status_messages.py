@@ -17,7 +17,7 @@ from fighthealthinsurance.models import (
 )
 from fighthealthinsurance.websockets import OngoingChatConsumer
 from fighthealthinsurance.chat_interface import ChatInterface
-from .mock_chat_model import MockChatModel
+from tests.sync.mock_chat_model import MockChatModel
 
 from asgiref.sync import sync_to_async
 

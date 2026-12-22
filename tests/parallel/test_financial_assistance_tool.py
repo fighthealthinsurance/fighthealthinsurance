@@ -22,7 +22,7 @@ def _run(awaitable):
     """Run an async awaitable in a sync test.
 
     Project guidelines require asgiref.async_to_sync as the async/sync
-    bridge rather than asyncio.run (see tests/sync/test_prior_auth_api.py
+    bridge rather than asyncio.run (see tests/parallel/test_prior_auth_api.py
     and tests/parallel/test_insurance_company_plan.py for the same pattern).
     """
     return async_to_sync(_await)(awaitable)

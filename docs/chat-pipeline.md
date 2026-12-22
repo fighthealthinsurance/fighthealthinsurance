@@ -603,7 +603,7 @@ Explicit uploads take the same storage path under their own marker.
   already in the history -- quoting it labelled stale results as the
   user's and invited the model to act on them again.
   tests/async-unit/test_document_search_prompts.py pins these texts to what
-  the handler accepts; tests/async/test_chat_long_message.py drives whole
+  the handler accepts; tests/integration/test_chat_long_message.py drives whole
   turns over tests/policy_fixtures.py, a 46k-char policy whose rules sit
   past every preview, with a scripted agent that searches, retries, reads
   sections and answers.

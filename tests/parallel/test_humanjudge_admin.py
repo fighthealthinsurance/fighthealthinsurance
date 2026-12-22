@@ -1,7 +1,7 @@
 """The admin's HumanJudge controls: upload from the Chooser Task list (the
 action, and the "upload N unsent cases" button) and from a case's own page,
 upload again from the submissions, download and CSV export on the verdicts.
-chooser_humanjudge itself is tested in tests/async/test_chooser_humanjudge.py;
+chooser_humanjudge itself is tested in tests/integration/test_chooser_humanjudge.py;
 here its two calls are stood in for, so nothing reaches HumanJudge."""
 
 import csv

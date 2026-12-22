@@ -74,7 +74,7 @@ jobs:
           #    nothing but their own base class. tests/selenium/ itself and the
           #    shared files directly under tests/ (conftest.py, fixtures) stay
           #    live.
-          irrelevant='^(k8s/|charts/|docs/[^/]*\.md$|[^/]*\.md$|mypy\.ini$|\.gitignore$|tests/(sync|parallel|async|async-unit|sync-actor|temporal|js)/)'
+          irrelevant='^(k8s/|charts/|docs/[^/]*\.md$|[^/]*\.md$|mypy\.ini$|\.gitignore$|tests/(sync|parallel|integration|async-unit|sync-actor|temporal|js)/)'
           if echo "$files" | grep -qvE "$irrelevant"; then
             run_it
           fi
@@ -434,7 +434,7 @@ jobs:
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
 
-  tests-async:
+  tests-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -445,7 +445,7 @@ jobs:
             toxpy: '313'
             django: '52'
 
-    name: Run the async test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
+    name: Run the integration test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
       - uses: actions/checkout@v4
         with:
@@ -514,7 +514,7 @@ jobs:
           key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
 
       - name: Run tests
-        run: ENVIRONMENT=Test tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-async
+        run: ENVIRONMENT=Test tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-integration
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
           NOSTRIPE: true

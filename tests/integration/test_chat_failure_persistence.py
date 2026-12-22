@@ -22,7 +22,7 @@ from fighthealthinsurance.chat.chat_persistence import apersist_chat_turn
 from fighthealthinsurance.chat_interface import ChatInterface
 from fighthealthinsurance.models import ChatTurn, OngoingChat
 
-# Shared with the letter-fallback tests via chat_fixtures (tests/async is not
+# Shared with the letter-fallback tests via chat_fixtures (tests/integration is not
 # an importable package name, so the helpers cannot live in this module).
 from tests.chat_fixtures import (
     FrameRecorder as _FrameRecorder,

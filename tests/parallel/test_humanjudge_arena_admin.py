@@ -1,6 +1,6 @@
 """The admin's HumanJudge arena controls: the export action on the Chooser
 Task list and its setup page, and the arena verdicts' download and CSV.
-humanjudge_arena itself is tested in tests/async/test_humanjudge_arena.py;
+humanjudge_arena itself is tested in tests/integration/test_humanjudge_arena.py;
 here the router's models and the backfill are stood in for, so no model is
 asked for a letter."""
 

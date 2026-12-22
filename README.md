@@ -142,7 +142,7 @@ tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any
 | --- | --- | --- | --- | --- |
 | `py313-django52-sync` | `tests/sync/` | `TestSync` | One test at a time. Does not build the JS; see below. | `tests-sync` |
 | `py313-django52-parallel` | `tests/parallel/` | `TestSync` | `-n auto`. Does not build the JS; see below. | `tests-sync` |
-| `py313-django52-async` | `tests/async/` | `Test` | `-n auto` | `tests-async` |
+| `py313-django52-integration` | `tests/integration/` | `Test` | `-n auto` | `tests-integration` |
 | `py313-django52-async-unit` | `tests/async-unit/` | `Test` | `-n auto` | `tests-async-unit` |
 | `py313-django52-sync-actor` | `tests/sync-actor/` | `TestActor` | Ray actor tests | `tests-sync-actor` |
 | `py313-django52-selenium` | `tests/selenium/` | `TestSync` | Real browser, one test at a time; failed tests rerun once | `tests-selenium` |
@@ -170,7 +170,7 @@ tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any
   test only; a new env-configured model backend adds its variables to
   `_AMBIENT_BACKEND_ENV_VARS` in `tests/async-unit/conftest.py`. The full rule
   is in [AGENTS.md](AGENTS.md).
-- `good_to_go.sh` runs sync, parallel, async, async-unit, sync-actor, selenium, black,
+- `good_to_go.sh` runs sync, parallel, integration, async-unit, sync-actor, selenium, black,
   mypy and prettier. It does not run temporal.
 - Plain `tox` runs every env for every installed Python (3.11 to 3.13) plus the
   linters, which is slow. Pick the env for what you changed.
@@ -204,7 +204,7 @@ pull requests both added the next migration.
 | `types` | `tox -e mypy` on Python 3.13 |
 | `npm-build` | `./scripts/ci_npm_build.sh` |
 | `tests-sync` | `py313-django52-sync` and `py313-django52-parallel`, as two jobs |
-| `tests-async`, `tests-async-unit`, `tests-sync-actor`, `tests-temporal` | The matching `py313-django52-*` env |
+| `tests-integration`, `tests-async-unit`, `tests-sync-actor`, `tests-temporal` | The matching `py313-django52-*` env |
 | `tests-selenium` | `py313-django52-selenium`, skipped when a pull request only touches `k8s/`, `charts/`, `docs/*.md`, top-level `*.md`, `mypy.ini` or `.gitignore` |
 
 Not in CI: the `prettier` env, pyright, and Python 3.11/3.12
@@ -349,10 +349,10 @@ path: its model returns a `create_or_update_appeal` call, and `AppealTool`
   `fighthealthinsurance/microsites.py`, each a non-empty string. The tests also
   want at least one `common_denial_reasons` and one `evidence_snippets` entry,
   and reject any key missing from `ALL_VALID_MICROSITE_KEYS` in
-  `tests/async/test_microsites.py`.
+  `tests/integration/test_microsites.py`.
 - At runtime nothing is raised: an entry missing a required key is logged and
   skipped, and a JSON syntax error drops every microsite. Check the file with
-  `tox -e py313-django52-async -- -k microsite` and `tox -e prettier`.
+  `tox -e py313-django52-integration -- -k microsite` and `tox -e prettier`.
 - The server reads the collected copy in `static/` and keeps it for the life of
   the process (`_find_microsites_json` in `fighthealthinsurance/microsites.py`).
   To see an edit locally, restart `./scripts/run_local.sh` without `FAST`.
