@@ -296,6 +296,71 @@ class TestFollowUpViewSubmit(TestCase):
         )
 
 
+class TestFollowUpAnswers(TestCase):
+    """What the form asks first: did the appeal win, and with which letter."""
+
+    def setUp(self):
+        self.denial = _make_denial()
+        self.path = (
+            f"/v0/followup/{self.denial.uuid}/"
+            f"{self.denial.hashed_email}/{self.denial.follow_up_semi_sekret}"
+        )
+        self.ids = {
+            "uuid": str(self.denial.uuid),
+            "hashed_email": self.denial.hashed_email,
+            "follow_up_semi_sekret": self.denial.follow_up_semi_sekret,
+        }
+
+    def _initial_answer(self, query: str = ""):
+        return self.client.get(self.path + query).context["form"]["appeal_result"]
+
+    def test_no_letter_is_chosen_for_the_person(self):
+        letter = self.client.get(self.path).context["form"]["letter_sent"]
+        self.assertNotIn("checked", str(letter))
+
+    def test_no_answer_is_chosen_for_the_person(self):
+        """It used to open on "Do not wish to disclose", so a form sent for
+        its comments alone was stored as a refusal to answer."""
+        self.assertNotIn("checked", str(self._initial_answer()))
+
+    def test_an_email_answer_link_fills_the_answer_in(self):
+        for result, answer in (
+            ("won", "Yes"),
+            ("partial", "Partial"),
+            ("lost", "No"),
+            ("pending", "Do not know yet"),
+        ):
+            with self.subTest(result=result):
+                self.assertEqual(
+                    self._initial_answer(f"?result={result}").value(), answer
+                )
+
+    def test_an_answer_link_naming_no_answer_fills_in_nothing(self):
+        self.assertEqual(self._initial_answer("?result=<script>").value(), "")
+
+    def test_opening_an_answer_link_stores_nothing(self):
+        """Mail scanners open the links in an email."""
+        self.client.get(self.path + "?result=won")
+        self.denial.refresh_from_db()
+        self.assertIsNone(self.denial.appeal_outcome)
+        self.assertFalse(FollowUp.objects.exists())
+
+    def test_the_answer_sent_wins_over_the_one_in_the_link(self):
+        self.client.post(
+            self.path + "?result=won", data={**self.ids, "appeal_result": "No"}
+        )
+        self.denial.refresh_from_db()
+        self.assertEqual(self.denial.appeal_outcome, "lost")
+
+    def test_the_letter_sent_is_stored(self):
+        self.client.post(self.path, data={**self.ids, "letter_sent": "different"})
+        self.assertEqual(FollowUp.objects.get().letter_sent, "different")
+
+    def test_an_unanswered_letter_question_is_stored_as_null(self):
+        self.client.post(self.path, data={**self.ids, "letter_sent": ""})
+        self.assertIsNone(FollowUp.objects.get().letter_sent)
+
+
 class TestFollowUpHelper(TestCase):
     """Direct unit tests of the helper, independent of the view."""
 

@@ -36,11 +36,11 @@ from fighthealthinsurance.middleware.RequestThreadMiddleware import (
     REQUEST_THREAD_ATTR,
 )
 
-# Where the fax links live (urls.py). Their addresses carry a fax's (uuid,
-# hashed_email) pair, so an address under these that matches no route, such
+# Where the fax and follow-up links live (urls.py). Their addresses open a
+# person's fax or case, so an address under these that matches nothing, such
 # as a link with a ")" a mail client added at the end, gets the 404 the fax
 # views give a pair that matches no fax: no analytics tags, no referrer.
-FAX_LINK_PREFIXES = ("/v0/faxfollowup/", "/v0/sendfax/")
+EMAILED_LINK_PREFIXES = ("/v0/faxfollowup/", "/v0/sendfax/", "/v0/followup/")
 
 
 def on_the_request_thread(request) -> bool:
@@ -83,7 +83,7 @@ def cleaning_up_a_foreign_thread(render: Callable) -> Callable:
 
 
 def _page_not_found(request, exception, template_name=defaults.ERROR_404_TEMPLATE_NAME):
-    if request.path_info.startswith(FAX_LINK_PREFIXES):
+    if request.path_info.startswith(EMAILED_LINK_PREFIXES):
         return fax_link_not_found(request)
     return defaults.page_not_found(request, exception, template_name)
 

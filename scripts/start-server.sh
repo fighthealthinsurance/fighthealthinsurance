@@ -96,6 +96,10 @@ elif [ -n "$NORMALIZE_INSURANCE_COMPANIES" ]; then
   # daily): link rows to the company their insurer name means, and queue the
   # names it can't match for staff (docs/insurance-company-names.md).
   exec python manage.py normalize_insurance_companies --apply
+elif [ -n "$FIT_APPEAL_WORD_MODEL" ]; then
+  # Staff word model (k8s/appeal-word-model-cronjob.yaml, weekly): refit on
+  # the stored word counts for the Appeal Outcomes page.
+  exec python manage.py fit_appeal_word_model
 elif [ -n "$TEMPORAL_WORKER" ]; then
   # Long-running Temporal worker hosting SendFaxWorkflow + fax activities.
   # Unlike the Ray launchers above this stays in the foreground; exec so signals

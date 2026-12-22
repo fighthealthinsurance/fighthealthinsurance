@@ -249,6 +249,15 @@ class FollowUpView(generic.FormView):
 
     template_name = "followup.html"
     form_class = core_forms.FollowUpForm
+    # The address opens the case, so the page and its thank-you, shown at the
+    # same address, load no outside tags and pass it on to no other page.
+    extra_context = {"no_third_party_scripts": True}
+
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        # Not no-referrer: the form's POST would fail Django's CSRF check.
+        response["Referrer-Policy"] = "strict-origin"
+        return response
 
     def post(self, request, *args, **kwargs):
         # Counted before any file is checked.
@@ -275,11 +284,18 @@ class FollowUpView(generic.FormView):
             from django.http import Http404
 
             raise Http404("Could not find denial for follow-up link")
-        return self.kwargs
+        initial = dict(self.kwargs)
+        if self.request.method == "GET":
+            # The follow-up emails' answer links fill the answer in; only
+            # sending the form stores it, since mail scanners open links.
+            initial["appeal_result"] = models.AppealOutcome.followup_answer_for(
+                self.request.GET.get("result")
+            )
+        return initial
 
     def form_valid(self, form):
         common_view_logic.FollowUpHelper.store_follow_up_result(**form.cleaned_data)
-        return render(self.request, "followup_thankyou.html")
+        return render(self.request, "followup_thankyou.html", self.extra_context)
 
 
 def _pro_signup_redirect() -> HttpResponseRedirect:
@@ -2060,6 +2076,7 @@ class ChooseAppeal(View):
                 "user_email": form.cleaned_data["email"],
                 "denial_id": form.cleaned_data["denial_id"],
                 "semi_sekret": form.cleaned_data["semi_sekret"],
+                "follow_up_path": denial and denial.follow_up_path(),
                 "appeal_info_extract": appeal_info_extracted,
                 "fax_form": fax_form,
                 "current_step": 8,

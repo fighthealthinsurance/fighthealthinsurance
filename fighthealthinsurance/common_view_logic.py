@@ -115,6 +115,7 @@ from fighthealthinsurance.medical_code_extractor import (
 from fighthealthinsurance.ml import denial_triage, letter_quality, research_judging
 from fighthealthinsurance.ml import followup_questions, llm_usage, spend
 from fighthealthinsurance.ml.bad_output_utils import strip_boilerplate_service
+from fighthealthinsurance.ml.appeal_words import record_pick_safely
 from fighthealthinsurance.ml.serving_registry import aserving_id_for
 from fighthealthinsurance.reliability_events import capture_reliability_event
 from fighthealthinsurance.form_utils import *
@@ -1116,6 +1117,11 @@ def mark_proposal_chosen(
         serving_id=serving_id,
     )
     pa.save()
+    if not professional_pick:
+        # After the commit, so a failure cannot undo the pick. ``original`` is
+        # an earlier pick's copy on a re-pick, which is not a draft.
+        draft_id = original.pk if original and not original.chosen else None
+        transaction.on_commit(lambda: record_pick_safely(pa.pk, draft_id), robust=True)
     return pa
 
 
@@ -1404,6 +1410,7 @@ class FollowUpHelper:
         name_for_quote: Optional[str] = None,
         use_quote: bool = False,
         followup_documents=None,
+        letter_sent: Optional[str] = None,
     ):
         if followup_documents is None:
             followup_documents = []
@@ -1431,6 +1438,7 @@ class FollowUpHelper:
             user_comments=user_comments,
             appeal_result=appeal_result,
             appeal_outcome=outcome,
+            letter_sent=letter_sent or None,
         )
         # If they asked for additional follow up, schedule from today
         # so they get a fresh round of check-ins rather than re-using

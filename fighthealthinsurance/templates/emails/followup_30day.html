@@ -39,6 +39,7 @@ If you still need help with your denial, or your situation has changed, we're he
 <p>
 Please tell us how things are going. Your feedback helps us track outcomes and improve our service for everyone.
 </p>
+{% if selected_appeal or generated_proposals %}{% include "emails/partials/outcome_links.html" %}{% endif %}
 {% include "emails/partials/button.html" with href=followup_link label="Share an update" %}
 {% include "emails/partials/patients_union.html" %}
 {% include "emails/partials/how_to_help.html" %}

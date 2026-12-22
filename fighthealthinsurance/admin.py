@@ -534,10 +534,16 @@ class FollowUpAdmin(admin.ModelAdmin):
         "denial_id",
         "response_date",
         "appeal_outcome",
+        "letter_sent",
         "more_follow_up_requested",
     )
     search_fields = ("email", "appeal_result", "user_comments")
-    list_filter = ("response_date", "appeal_outcome", "more_follow_up_requested")
+    list_filter = (
+        "response_date",
+        "appeal_outcome",
+        "letter_sent",
+        "more_follow_up_requested",
+    )
     ordering = ("-response_date",)
 
 

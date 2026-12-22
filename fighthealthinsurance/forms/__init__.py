@@ -34,6 +34,7 @@ from fighthealthinsurance.models import (
     DenialTypes,
     InsuranceCompany,
     InsurancePlan,
+    LetterSent,
     OTHER_INSURANCE_NO,
     OTHER_INSURANCE_UNSURE,
     OTHER_INSURANCE_YES,
@@ -1099,25 +1100,41 @@ class FollowUpTestForm(forms.Form):
     email = forms.CharField(required=True)
 
 
-class FollowUpForm(forms.Form):
+class FollowUpForm(StyledWidgetsMixin, forms.Form):
     # Each answer is read as an AppealOutcome through
     # models._FOLLOWUP_ANSWER_OUTCOMES: add a new answer there too, or it is
     # stored as "other".
     Appeal_Result_Choices = [
-        ("Do not wish to disclose", "Do not wish to disclose"),
-        ("No Appeal Sent", "No Appeal Sent"),
-        ("Yes", "Yes"),
-        ("Partial", "Partial"),
-        ("No", "No"),
-        ("Do not know yet", "Do not know yet"),
-        ("Other", "Other -- see comments"),
+        ("Yes", "Yes, we won"),
+        ("Partial", "We won in part"),
+        ("No", "No, it was denied again"),
+        ("Do not know yet", "Still waiting for an answer"),
+        ("No Appeal Sent", "I haven't sent an appeal"),
+        ("Other", "Something else (please explain below)"),
+        ("Do not wish to disclose", "I'd rather not say"),
     ]
 
     uuid = forms.UUIDField(required=True, widget=forms.HiddenInput)
     follow_up_semi_sekret = forms.CharField(required=True, widget=forms.HiddenInput)
     hashed_email = forms.CharField(required=True, widget=forms.HiddenInput)
+    # Radio buttons with none picked, so a form sent without touching one says
+    # nothing rather than whichever answer happened to be listed first.
+    appeal_result = forms.ChoiceField(
+        choices=Appeal_Result_Choices,
+        required=False,
+        label="Did your appeal win?",
+        widget=RadioList,
+    )
+    letter_sent = forms.ChoiceField(
+        choices=LetterSent.choices,
+        required=False,
+        label="Which letter did you send?",
+        widget=RadioList,
+    )
     user_comments = forms.CharField(
-        required=False, widget=forms.Textarea(attrs={"cols": 80, "rows": 5})
+        required=False,
+        widget=forms.Textarea(attrs={"cols": 80, "rows": 5}),
+        label="Anything else you'd like to tell us?",
     )
     quote = forms.CharField(
         required=False,
@@ -1129,7 +1146,6 @@ class FollowUpForm(forms.Form):
     email = forms.CharField(
         required=False, label="Your email if we can follow-up with you more"
     )
-    appeal_result = forms.ChoiceField(choices=Appeal_Result_Choices, required=False)
     medicare_someone_to_help = forms.BooleanField(
         required=False,
         label="If you have a medicare plan, would you be interested in someone handling the appeal process for you?",
