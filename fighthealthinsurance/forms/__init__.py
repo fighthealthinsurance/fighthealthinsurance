@@ -1089,7 +1089,7 @@ class FollowUpTestForm(forms.Form):
     email = forms.CharField(required=True)
 
 
-class FollowUpForm(forms.Form):
+class FollowUpForm(StyledWidgetsMixin, forms.Form):
     # Each answer is read as an AppealOutcome through
     # models._FOLLOWUP_ANSWER_OUTCOMES: add a new answer there too, or it is
     # stored as "other".
@@ -1102,22 +1102,23 @@ class FollowUpForm(forms.Form):
         ("Other", "Something else (please explain below)"),
         ("Do not wish to disclose", "I'd rather not say"),
     ]
-    # First on both selects, so a form sent without touching one says nothing
-    # rather than whichever answer happened to be listed first.
-    No_Answer = ("", "Choose an answer")
 
     uuid = forms.UUIDField(required=True, widget=forms.HiddenInput)
     follow_up_semi_sekret = forms.CharField(required=True, widget=forms.HiddenInput)
     hashed_email = forms.CharField(required=True, widget=forms.HiddenInput)
+    # Radio buttons with none picked, so a form sent without touching one says
+    # nothing rather than whichever answer happened to be listed first.
     appeal_result = forms.ChoiceField(
-        choices=[No_Answer, *Appeal_Result_Choices],
+        choices=Appeal_Result_Choices,
         required=False,
         label="Did your appeal win?",
+        widget=RadioList,
     )
     letter_sent = forms.ChoiceField(
-        choices=[No_Answer, *LetterSent.choices],
+        choices=LetterSent.choices,
         required=False,
         label="Which letter did you send?",
+        widget=RadioList,
     )
     user_comments = forms.CharField(
         required=False,

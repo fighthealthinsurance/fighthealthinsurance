@@ -382,6 +382,7 @@ class FaxPaymentCancelledView(View):
                 "user_email": fax.email,
                 "denial_id": denial.denial_id,
                 "semi_sekret": denial.semi_sekret,
+                "follow_up_path": denial.follow_up_path(),
                 "fax_form": fax_form,
                 "fax_payment_cancelled": True,
                 "fax_status": fax_status,
@@ -579,6 +580,12 @@ class StageFaxView(generic.FormView):
                 )
                 ctx.setdefault("denial_id", self.request.POST.get("denial_id"))
                 ctx.setdefault("user_email", self.request.POST.get("email"))
+                denial = common_view_logic.get_denial_for_action(
+                    self.request.POST.get("denial_id"),
+                    self.request.POST.get("email", ""),
+                    self.request.POST.get("semi_sekret", ""),
+                )
+                ctx["follow_up_path"] = denial and denial.follow_up_path()
             return ctx
         except Exception as e:
             logger.exception(f"Failed to build template context for StageFaxView: {e}")

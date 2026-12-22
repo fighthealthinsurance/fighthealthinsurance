@@ -228,7 +228,7 @@ def test_every_email_renders_with_what_its_sender_passes(
         assert '<table role="presentation"' in html
 
 
-@pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
+@pytest.mark.parametrize("template", ["followup", "followup_30day", "followup_90day"])
 @pytest.mark.parametrize("picked", [True, False])
 def test_check_ins_offer_answer_links_to_people_who_had_a_letter(template, picked):
     parts = _render(
