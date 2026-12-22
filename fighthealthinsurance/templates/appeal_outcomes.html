@@ -57,7 +57,7 @@ same measure, a success rate.
     </select>
     <label for="days-select">Letter picked:</label>
     <select id="days-select" name="days" onchange="this.form.submit()">
-      {% for value, label in periods %}<option value="{{ value|default:'' }}"{% if value == days %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for value, label in periods %}<option value="{{ value }}"{% if value == days %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     {% for kind in kinds %}<input type="hidden" name="{{ kind.param }}" value="{{ kind.value }}">{% endfor %}
     <noscript><button type="submit">Show</button></noscript>

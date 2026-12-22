@@ -4180,9 +4180,6 @@ summary.fhi-nav-link::after {
     gap: var(--fhi-space-1);
 }
 .fhi-field-group > * { margin-block: 0; }
-/* A question with radio buttons: the browser's own box round it is dropped. */
-fieldset.fhi-field-group { border: 0; padding: 0; margin: 0; min-width: 0; }
-fieldset.fhi-field-group > legend { padding: 0; margin-bottom: var(--fhi-space-2); }
 .fhi-label { font-weight: 700; }
 /* A tick box, its label beside it, and any note under the label in the
    same column as the label's text. */

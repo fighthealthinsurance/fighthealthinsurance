@@ -17,10 +17,8 @@ import datetime
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
-from urllib.parse import urlencode
 
 from django.db.models import Q
-from django.urls import reverse
 from django.utils import timezone
 from django.views import generic
 
@@ -127,13 +125,11 @@ def _letter_sent(replies: List[Reply], outcome: Optional[str]) -> Optional[str]:
     reported = [i for i, reply in enumerate(replies) if reply[0] == outcome]
     # No reply reported it when a professional recorded it: all count.
     end = reported[-1] + 1 if reported else len(replies)
-    before = replies[:end]
-    if reported and outcome in AppealOutcome.decided():
-        before = [
-            reply
-            for reply in before
-            if reply[0] == outcome or reply[1] != LetterSent.NONE
-        ]
+    before = [
+        reply
+        for reply in replies[:end]
+        if reply[0] == outcome or reply[1] != LetterSent.NONE
+    ]
     later = [reply for reply in replies[end:] if reply[0] is None]
     for some in (before, later):
         for _, letter in reversed(some):
@@ -257,11 +253,7 @@ def decided_without_a_letter() -> int:
         Denial.objects.filter(appeal_outcome__in=AppealOutcome.decided())
         .filter(Q(flag_for_exclude=False) | Q(flag_for_exclude__isnull=True))
         .exclude(hashed_email__in=_excluded_hashed_emails())
-        .exclude(
-            pk__in=ProposedAppeal.objects.filter(
-                chosen=True, for_denial__isnull=False
-            ).values("for_denial_id")
-        )
+        .exclude(proposedappeal__chosen=True)
         .count()
     )
 
@@ -407,29 +399,29 @@ def wins_by_model(
     return {model: (wins[model], n) for model, n in decided.items()}
 
 
-BREAKDOWNS: Tuple[Tuple[str, Callable[[Case], str]], ...] = (
-    ("Model", lambda c: c.model),
-    ("Prompt version", lambda c: c.prompt_version),
-    ("Context level", lambda c: c.context_level),
+# Label, group, and for the kinds of case a query parameter: their rows open
+# the page for that kind alone, so letters are compared on like cases.
+BREAKDOWNS: Tuple[Tuple[str, Callable[[Case], str], str], ...] = (
+    ("Model", lambda c: c.model, ""),
+    ("Prompt version", lambda c: c.prompt_version, ""),
+    ("Context level", lambda c: c.context_level, ""),
     (
         "Edited before it was picked",
         lambda c: "Edited" if c.edited else "As generated",
+        "",
     ),
-    ("Insurer", lambda c: c.insurer),
-    ("Denial reason", lambda c: c.category),
-    ("Plan source", lambda c: c.plan_source),
+    ("Insurer", lambda c: c.insurer, "insurer"),
+    ("Denial reason", lambda c: c.category, "reason"),
+    ("Plan source", lambda c: c.plan_source, "plan"),
 )
 
-# The breakdowns by kind of case, whose rows narrow the page to that kind so
-# letters are compared on like cases: label -> (query parameter, Case field).
-NARROWS: Dict[str, Tuple[str, str]] = {
-    "Insurer": ("insurer", "insurer"),
-    "Denial reason": ("reason", "category"),
-    "Plan source": ("plan", "plan_source"),
-}
-
-# How far back the letters go, in days; None is all of them.
-PERIODS = ((None, "All time"), (365, "Last year"), (180, "180 days"), (90, "90 days"))
+# How many days back the letters were picked.
+PERIODS = (
+    ("", "All time"),
+    ("365", "Last year"),
+    ("180", "180 days"),
+    ("90", "90 days"),
+)
 
 
 BAG_LABELS = {
@@ -504,41 +496,32 @@ class AppealOutcomesView(generic.TemplateView):
 
     template_name = "appeal_outcomes.html"
 
-    def _narrowing(self, every: List[Case]) -> Dict[str, str]:
-        """The query parameters this page knows, with values it has."""
-        asked = self.request.GET
-        known = {
-            "source": {s for s, _ in SOURCES if s != "all"},
-            "days": {str(d) for d, _ in PERIODS if d},
-            **{
-                param: {getattr(c, field) for c in every if param in asked}
-                for param, field in NARROWS.values()
-            },
-        }
-        return {p: asked[p] for p, values in known.items() if asked.get(p) in values}
-
-    @staticmethod
-    def _url(query: Mapping[str, str]) -> str:
-        path = reverse("appeal_outcomes")
-        return f"{path}?{urlencode(query)}" if query else path
+    def _link(self, param: str, value: str = "") -> str:
+        """This page with ``param`` changed, or dropped with no value."""
+        query = self.request.GET.copy()
+        query.pop(param, None)
+        if value:
+            query[param] = value
+        return f"?{query.urlencode()}"
 
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         ctx = super().get_context_data(**kwargs)
         every = cases()
-        narrowing = self._narrowing(every)
-        source = narrowing.get("source", "all")
-        days = int(narrowing["days"]) if "days" in narrowing else None
-        since = timezone.now() - datetime.timedelta(days=days) if days else None
-        alike = [
-            c
-            for c in every
-            if (since is None or (c.picked_at is not None and c.picked_at >= since))
-            and all(
-                getattr(c, field) == narrowing[param]
-                for param, field in NARROWS.values()
-                if param in narrowing
-            )
+        source = self.request.GET.get("source")
+        if source not in dict(SOURCES):
+            source = "all"
+        days = self.request.GET.get("days", "")
+        if days not in dict(PERIODS):
+            days = ""
+        kinds = [
+            (label, key, param, self.request.GET[param])
+            for label, key, param in BREAKDOWNS
+            if self.request.GET.get(param)
         ]
+        alike = [c for c in every if all(key(c) == v for _, key, _, v in kinds)]
+        if days:
+            since = timezone.now() - datetime.timedelta(days=int(days))
+            alike = [c for c in alike if c.picked_at and c.picked_at >= since]
         selected = [c for c in alike if source in ("all", c.source)]
         # A case whose outcome is not about our letter leaves the breakdowns
         # as undecided would: its letter's result is unknown.
@@ -547,13 +530,11 @@ class AppealOutcomesView(generic.TemplateView):
             for c in selected
         ]
         breakdowns = []
-        for label, key in BREAKDOWNS:
+        for label, key, param in BREAKDOWNS:
             rows = breakdown(letters, key)
-            if label in NARROWS:
-                param = NARROWS[label][0]
-                for row in rows:
-                    if not row["small"]:
-                        row["href"] = self._url({**narrowing, param: row["label"]})
+            for row in rows:
+                if param and not row["small"]:
+                    row["href"] = self._link(param, row["label"])
             breakdowns.append({"label": label, "rows": rows})
         ctx.update(
             title="Appeal Outcomes",
@@ -578,13 +559,10 @@ class AppealOutcomesView(generic.TemplateView):
                 {
                     "label": label,
                     "param": param,
-                    "value": narrowing[param],
-                    "remove": self._url(
-                        {p: v for p, v in narrowing.items() if p != param}
-                    ),
+                    "value": value,
+                    "remove": self._link(param),
                 }
-                for label, (param, _) in NARROWS.items()
-                if param in narrowing
+                for label, _, param, value in kinds
             ],
             without_a_letter=decided_without_a_letter(),
             min_group=MIN_GROUP_DECIDED,

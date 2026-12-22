@@ -304,20 +304,16 @@ class FaxSentView(View):
             "fax_thankyou.html",
             {
                 "already_sent": result == "already_sent",
-                "follow_up_path": _report_result_path(request.session),
+                "follow_up_path": request.session.get(FAX_SENT_FOLLOW_UP_KEY)
+                and reverse("fax-report-result"),
             },
         )
 
 
-def _report_result_path(session) -> Optional[str]:
-    """The thank-you page's "Report your result" link, or None with no case to
-    open. The page holds no ids, so it goes through FaxReportResultView."""
-    return reverse("fax-report-result") if session.get(FAX_SENT_FOLLOW_UP_KEY) else None
-
-
 @method_decorator(never_cache, name="dispatch")
 class FaxReportResultView(View):
-    """Opens the follow-up page of the case this session faxed last."""
+    """Opens the follow-up page of the case this session faxed last, for the
+    fax thank-you page, which holds no ids."""
 
     def get(self, request):
         return redirect(request.session.get(FAX_SENT_FOLLOW_UP_KEY) or "fax-sent")
@@ -611,8 +607,7 @@ class StageFaxView(generic.FormView):
                     self.request.POST.get("email", ""),
                     self.request.POST.get("semi_sekret", ""),
                 )
-                if denial is not None:
-                    ctx.setdefault("follow_up_path", denial.follow_up_path())
+                ctx["follow_up_path"] = denial and denial.follow_up_path()
             return ctx
         except Exception as e:
             logger.exception(f"Failed to build template context for StageFaxView: {e}")
@@ -685,7 +680,7 @@ class StageFaxView(generic.FormView):
             return render(
                 self.request,
                 "fax_thankyou.html",
-                {"follow_up_path": _report_result_path(self.request.session)},
+                {"follow_up_path": reverse("fax-report-result")},
             )
 
         # Cancelling brings the person back to their letter, not the home

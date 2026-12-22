@@ -266,7 +266,7 @@ class TestPage(OutcomesCase):
         self.case("lost", insurance_company="Other")
         soup = BeautifulSoup(self.page().content, "html.parser")
         link = soup.find("a", string="Acme & Sons")
-        ctx = self.client.get(link["href"]).context
+        ctx = self.client.get(reverse("appeal_outcomes") + link["href"]).context
         self.assertEqual((ctx["overall"]["wins"], ctx["overall"]["lost"]), (5, 0))
 
     def test_changing_the_period_keeps_the_kind_of_case(self):
@@ -282,7 +282,7 @@ class TestPage(OutcomesCase):
 
     def test_filters_the_page_does_not_know_are_ignored(self):
         self.case("won")
-        ctx = self.page(days="abc", insurer="Nobody", source="x", plan="").context
+        ctx = self.page(days="abc", source="x", plan="", model="y").context
         self.assertEqual(ctx["overall"]["decided"], 1)
 
     def test_results_with_no_letter_picked_are_mentioned(self):

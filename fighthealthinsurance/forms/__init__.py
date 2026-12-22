@@ -1089,7 +1089,7 @@ class FollowUpTestForm(forms.Form):
     email = forms.CharField(required=True)
 
 
-class FollowUpForm(forms.Form):
+class FollowUpForm(StyledWidgetsMixin, forms.Form):
     # Each answer is read as an AppealOutcome through
     # models._FOLLOWUP_ANSWER_OUTCOMES: add a new answer there too, or it is
     # stored as "other".
@@ -1112,13 +1112,13 @@ class FollowUpForm(forms.Form):
         choices=Appeal_Result_Choices,
         required=False,
         label="Did your appeal win?",
-        widget=forms.RadioSelect(attrs={"class": "fhi-check"}),
+        widget=RadioList,
     )
     letter_sent = forms.ChoiceField(
         choices=LetterSent.choices,
         required=False,
         label="Which letter did you send?",
-        widget=forms.RadioSelect(attrs={"class": "fhi-check"}),
+        widget=RadioList,
     )
     user_comments = forms.CharField(
         required=False,

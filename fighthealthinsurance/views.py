@@ -2070,9 +2070,7 @@ class ChooseAppeal(View):
                 "user_email": form.cleaned_data["email"],
                 "denial_id": form.cleaned_data["denial_id"],
                 "semi_sekret": form.cleaned_data["semi_sekret"],
-                "follow_up_path": (
-                    denial.follow_up_path() if denial is not None else None
-                ),
+                "follow_up_path": denial and denial.follow_up_path(),
                 "appeal_info_extract": appeal_info_extracted,
                 "fax_form": fax_form,
                 "current_step": 8,

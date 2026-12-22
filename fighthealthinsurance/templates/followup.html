@@ -17,11 +17,17 @@ Follow Up On Your Health Insurance Appeal
     {% csrf_token %}
     {{ form.non_field_errors }}
     {% for field in form.hidden_fields %}{{ field }}{% endfor %}
-    {% include "partials/radio_question.html" with field=form.appeal_result %}
+    <div class="fhi-field-group">
+      <span class="fhi-label">{{ form.appeal_result.label }}</span>
+      {{ form.appeal_result.errors }}{{ form.appeal_result }}
+    </div>
     {% if request.method == "GET" and form.initial.appeal_result %}
     <p role="status" id="answer-filled-in">We've filled in the answer you picked. Press Save to send it to us.</p>
     {% endif %}
-    {% include "partials/radio_question.html" with field=form.letter_sent %}
+    <div class="fhi-field-group">
+      <span class="fhi-label">{{ form.letter_sent.label }}</span>
+      {{ form.letter_sent.errors }}{{ form.letter_sent }}
+    </div>
     <button type="submit" id="submit-result" class="fhi-button fhi-button-primary">Save</button>
 
     <h2>Tell us more (optional)</h2>
