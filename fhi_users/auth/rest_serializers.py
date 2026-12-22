@@ -20,6 +20,9 @@ from fhi_users.auth.auth_utils import (
     validate_password,
     generic_validate_phone_number,
 )
+
+# Shared with the rest of the API, and read from here by the auth views.
+from fighthealthinsurance.serializers.common import StatusResponseSerializer
 from typing import Any, TYPE_CHECKING
 import re
 
@@ -405,11 +408,6 @@ class PatientUserSerializer(serializers.ModelSerializer):
         if obj.user:
             return UserSerializer(obj.user).data
         return None
-
-
-class StatusResponseSerializer(serializers.Serializer):
-    status = serializers.CharField()
-    message = serializers.CharField(required=False, allow_blank=True)
 
 
 class EmptySerializer(serializers.Serializer):
