@@ -1306,20 +1306,33 @@ def unreadable_files() -> QuerySet[PolicyDocument]:
 
 def typed_employer_disagreements() -> int:
     """How many shared rows, not removed or spam, name a company the reading
-    or staff found that is not the employer the person typed: the typed
-    name is kept, for staff to compare."""
+    or staff found that is not the employer the person typed, under its own
+    name or another it goes by: the typed name is kept, for staff to
+    compare."""
+    from fighthealthinsurance.models import PlanSponsorOtherName
     from fighthealthinsurance.plan_sponsors import normalize_name
 
-    rows = (
+    rows = list(
         PolicyDocument.objects.filter(
             source__in=PolicyDocument.SHARED_SOURCES, plan_sponsor__isnull=False
         )
         .exclude(employer_name="")
         .exclude(plan_sponsor_source=SOURCE_PERSON)
         .exclude(processing_status__in=NOT_COUNTED)
-        .values_list("employer_name", "plan_sponsor__normalized_name")
+        .values_list(
+            "employer_name", "plan_sponsor_id", "plan_sponsor__normalized_name"
+        )
     )
-    return sum(1 for typed, found in rows if normalize_name(typed) != found)
+    other_names: dict[Any, set[str]] = {}
+    for company, name in PlanSponsorOtherName.objects.filter(
+        sponsor__in={company for _, company, _ in rows}
+    ).values_list("sponsor_id", "normalized_name"):
+        other_names.setdefault(company, set()).add(name)
+    return sum(
+        1
+        for typed, company, found in rows
+        if normalize_name(typed) not in {found, *other_names.get(company, ())}
+    )
 
 
 def unreadable_file_count(files: Optional[dict[Any, Any]] = None) -> int:

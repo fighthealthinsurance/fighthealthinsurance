@@ -5786,8 +5786,9 @@ class PlanSponsor(models.Model):
     """A company behind a shared plan document: the employer a plan through
     work names as its sponsor. The running list the share page's goal counts,
     each company once. Found from a document's own text (plan_sponsors), by
-    its Employer Identification Number first, then its name; staff can add
-    or fix one in the admin."""
+    its Employer Identification Number first, then its name, then another
+    name it goes by (PlanSponsorOtherName); staff can add or fix one in the
+    admin."""
 
     name = models.CharField(max_length=300)
     # The name to match on (plan_sponsors.normalize_name). Two employers
@@ -5822,6 +5823,61 @@ class PlanSponsor(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class PlanSponsorOtherName(models.Model):
+    """Another name a company goes by: the short name its plan documents
+    use, or the name it had before staff renamed it. A reading that gives
+    one finds its company (plan_sponsors.match_sponsor) instead of adding a
+    second. No two companies share one, and none is a company's own name
+    (plan_sponsors.other_name_problem)."""
+
+    sponsor = models.ForeignKey(
+        PlanSponsor, on_delete=models.CASCADE, related_name="other_names"
+    )
+    name = models.CharField(max_length=300)
+    # The name to match on (plan_sponsors.normalize_name), set at each save.
+    normalized_name = models.CharField(max_length=300, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "other name"
+
+    def __str__(self) -> str:
+        return self.name
+
+    def clean(self) -> None:
+        from django.core.exceptions import ObjectDoesNotExist, ValidationError
+
+        from fighthealthinsurance.plan_sponsors import (
+            normalize_name,
+            other_name_problem,
+        )
+
+        # No name is the field's own error. One stored and not changed was
+        # checked when it was added.
+        if not self.name or (
+            self.pk
+            and type(self)
+            .objects.filter(pk=self.pk, normalized_name=normalize_name(self.name))
+            .exists()
+        ):
+            return
+        # The company as this request leaves it, saved or not.
+        try:
+            company: typing.Optional[PlanSponsor] = self.sponsor
+        except ObjectDoesNotExist:
+            company = None
+        problem = other_name_problem(self.name, company, self.pk)
+        if problem:
+            raise ValidationError({"name": problem})
+
+    def save(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        from fighthealthinsurance.plan_sponsors import normalize_name
+
+        self.normalized_name = normalize_name(self.name)
+        super().save(*args, **kwargs)
 
 
 class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model):  # type: ignore
