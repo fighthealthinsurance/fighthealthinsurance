@@ -1041,6 +1041,9 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
     PubMed article selection, search, and appeal statistics (both relative and absolute).
     """
 
+    # Every action works on the signed-in user's own appeals.
+    permission_classes = [IsAuthenticated]
+
     appeal_assembly_helper = AppealAssemblyHelper()
 
     def get_serializer_class(self):
@@ -1094,7 +1097,7 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             404: serializers.ErrorSerializer,
         },
     )
-    @action(detail=False, methods=["post"], permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=["post"])
     def record_outcome(self, request: Request) -> Response:
         """Record the insurer's answer to an appeal: won, won in part, or lost.
 
@@ -1773,6 +1776,7 @@ class AppealAttachmentViewSet(viewsets.ViewSet):
     attachments. Files are encrypted at rest and decrypted on retrieval.
     """
 
+    permission_classes = [IsAuthenticated]
     serializer_class = serializers.AppealAttachmentSerializer
 
     @extend_schema(
@@ -1925,6 +1929,8 @@ class AppealAttachmentViewSet(viewsets.ViewSet):
 class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
     """ViewSet for managing prior authorization requests."""
 
+    permission_classes = [IsAuthenticated]
+
     def get_serializer_class(self):
         if self.action == "create":
             return serializers.PriorAuthCreateSerializer
@@ -1942,7 +1948,8 @@ class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
         request=serializers.ExtractPatientFieldsSerializer,
         responses={200: serializers.ExtractPatientFieldsResponseSerializer},
     )
-    @action(detail=False, methods=["post"])
+    # Answers a signed-out caller itself, with a 401.
+    @action(detail=False, methods=["post"], permission_classes=[AllowAny])
     @llm_usage.http_entry(llm_usage.PRO)
     def extract_patient_fields(self, request: Request) -> Response:
         """
@@ -2400,6 +2407,7 @@ class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
 class ProposedPriorAuthViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for viewing proposed prior authorizations."""
 
+    permission_classes = [IsAuthenticated]
     serializer_class = serializers.ProposedPriorAuthSerializer
 
     def get_queryset(self):
