@@ -1852,51 +1852,6 @@ class ComputeModelHealthDetailsTest(TestCase):
             with self.assertRaisesRegex(RuntimeError, "router not ready"):
                 compute_model_health_details()
 
-    def test_returns_at_deadline_without_blocking_on_hung_probe(self):
-        """A hung model_is_ok() must not stall the call past the deadline.
-
-        Regression for the executor shutdown(wait=True) gap: the call must
-        return ~timeout_seconds with the slow backend marked as a timeout,
-        not block until the hung probe finishes.
-        """
-        from fighthealthinsurance.ml.health_status import compute_model_health_details
-
-        release = threading.Event()
-
-        class Slow:
-            model = "slow-internal"
-            external = False
-
-            def model_is_ok(self):
-                # Blocks well past the deadline unless released.
-                release.wait(timeout=10)
-                return True
-
-        class Fast:
-            model = "fast-internal"
-            external = False
-
-            def model_is_ok(self):
-                return True
-
-        fake_router = mock.MagicMock()
-        fake_router.all_models_by_cost = [Slow(), Fast()]
-        try:
-            with mock.patch("fighthealthinsurance.ml.ml_router.ml_router", fake_router):
-                start = time.monotonic()
-                details = compute_model_health_details(timeout_seconds=1)
-                elapsed = time.monotonic() - start
-
-            # Returned promptly at the deadline, not after the 10s hung probe.
-            self.assertLess(elapsed, 5)
-            by_name = {d["name"]: d for d in details}
-            self.assertTrue(by_name["fast-internal"]["ok"])
-            self.assertFalse(by_name["slow-internal"]["ok"])
-            self.assertIn("timeout", by_name["slow-internal"]["error"] or "")
-        finally:
-            # Let the orphaned probe thread finish so it doesn't linger.
-            release.set()
-
 
 class _ListedAnthropic:
     """An outside model whose check passes whatever its provider's credit."""

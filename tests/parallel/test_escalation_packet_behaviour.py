@@ -1,6 +1,6 @@
 """What the escalation page actually shows, run rather than read.
 
-The source-text assertions in ``tests/async-unit/test_entity_extract_frames``
+The source-text assertions in ``tests/parallel-unit/test_entity_extract_frames``
 catch a rule being deleted and nothing more: a reviewer restored this branch's
 whole defect as ``loadingText.setAttribute('style', 'display:none')`` and all
 three still passed.

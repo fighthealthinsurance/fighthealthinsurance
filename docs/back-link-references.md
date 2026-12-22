@@ -92,7 +92,7 @@ test:
   shows the row is gone. When the purge runs, that a failure in it leaves
   the expired email clearing alone, and that the email work does not hold it
   up, is tested with the actor in
-  `tests/async-unit/test_expired_sessions_are_cleared.py`.
+  `tests/parallel-unit/test_expired_sessions_are_cleared.py`.
 - The purge search looks for a `clearsessions` invocation, a `clear_expired`
   call, any use of the `Session` model, and a raw `DELETE FROM django_session`,
   over every file `git ls-files --cached --others --exclude-standard` reports

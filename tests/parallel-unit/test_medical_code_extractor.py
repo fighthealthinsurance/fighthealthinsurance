@@ -1,7 +1,7 @@
 """Tests for fighthealthinsurance.medical_code_extractor.
 
 These are pure unit tests - no Django ORM access - so they live under
-``tests/async-unit/`` for fast, hermetic execution.
+``tests/parallel-unit/`` for fast, hermetic execution.
 """
 
 import pytest

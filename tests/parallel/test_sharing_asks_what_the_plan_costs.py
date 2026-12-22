@@ -19,7 +19,7 @@ from django.urls import reverse
 from fighthealthinsurance.chat_forms import SharePlanDocumentsForm
 from fighthealthinsurance.helpers.data_helpers import RemoveDataHelper
 from fighthealthinsurance.models import PolicyDocument
-from tests.sync.test_shared_plan_documents_are_stored_encrypted_and_kept import (
+from tests.parallel.test_shared_plan_documents_are_stored_encrypted_and_kept import (
     EMAIL,
     _ShareTestCase,
     pdf,

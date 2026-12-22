@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Run all tox test environments in parallel and report results.
+# Run all tox test environments and report results: all in parallel, except
+# sync, whose tests need the machine to themselves and so run once the rest end.
 # Usage: ./scripts/good_to_go.sh [--py 313] [-- extra tox args]
 #
-# Runs each tox environment as a background job, captures output to temp files,
+# Runs the tox environments as background jobs, captures output to temp files,
 # then prints a summary showing which passed and which failed (with output).
 
 set -euo pipefail
@@ -54,16 +55,17 @@ fi
 echo "Using Python version slug: py${PY_VERSION}"
 
 # Define the environments to run
+SYNC_ENV="py${PY_VERSION}-django52-sync"
 ENVS=(
-    "py${PY_VERSION}-django52-sync"
     "py${PY_VERSION}-django52-parallel"
     "py${PY_VERSION}-django52-integration"
-    "py${PY_VERSION}-django52-async-unit"
+    "py${PY_VERSION}-django52-parallel-unit"
     "py${PY_VERSION}-django52-sync-actor"
     "py${PY_VERSION}-django52-selenium"
     "py${PY_VERSION}-black"
     "py${PY_VERSION}-mypy"
     "prettier"
+    "$SYNC_ENV"
 )
 
 TMPDIR_BASE=$(mktemp -d)
@@ -71,10 +73,8 @@ TMPDIR_BASE=$(mktemp -d)
 declare -A PIDS
 declare -A LOGFILES
 
-echo "Starting ${#ENVS[@]} tox environments in parallel..."
-echo ""
-
-for env in "${ENVS[@]}"; do
+start_env() {
+    local env="$1" logfile
     logfile="${TMPDIR_BASE}/${env}.log"
     LOGFILES["$env"]="$logfile"
     if [[ ${#TOX_EXTRA_ARGS[@]} -gt 0 ]]; then
@@ -84,6 +84,13 @@ for env in "${ENVS[@]}"; do
     fi
     PIDS["$env"]=$!
     echo "  Started: $env (PID ${PIDS[$env]})"
+}
+
+echo "Starting $((${#ENVS[@]} - 1)) tox environments in parallel, then $SYNC_ENV..."
+echo ""
+
+for env in "${ENVS[@]}"; do
+    [[ "$env" == "$SYNC_ENV" ]] || start_env "$env"
 done
 
 echo ""
@@ -95,6 +102,8 @@ declare -A RESULTS
 FAILED_ENVS=()
 
 for env in "${ENVS[@]}"; do
+    # Last in ENVS, so everything else has finished by now.
+    [[ "$env" != "$SYNC_ENV" ]] || start_env "$env"
     pid="${PIDS[$env]}"
     if wait "$pid"; then
         RESULTS["$env"]=0

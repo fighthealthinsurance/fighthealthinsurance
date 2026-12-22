@@ -210,7 +210,7 @@ def _inner_pytest(tmp_path, *args):
 @pytest.mark.skipif(os.environ.get(_INNER_FLAG) == "1", reason="inner run")
 def test_a_real_pytest_session_over_unmarked_tests_never_reaches_the_network(tmp_path):
     """The whole lifecycle, with a key in the environment: still no connect."""
-    result = _inner_pytest(tmp_path, "tests/async-unit/test_worker_assets.py")
+    result = _inner_pytest(tmp_path, "tests/parallel-unit/test_worker_assets.py")
     out = result.stdout + result.stderr
     attempts = tmp_path / "attempts.log"
     # The record, not the exception: a probe that swallows the error is

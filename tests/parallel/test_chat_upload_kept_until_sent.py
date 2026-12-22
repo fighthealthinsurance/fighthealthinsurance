@@ -21,7 +21,7 @@ reply: the resend would wait for the turn in progress and then run it again.
 It tells the person we're still working instead.
 
 There is no harness that runs the React chat component, so these read the
-source, like ``tests/async-unit/test_appeal_sends_what_was_edited.py``.
+source, like ``tests/parallel-unit/test_appeal_sends_what_was_edited.py``.
 """
 
 import pathlib

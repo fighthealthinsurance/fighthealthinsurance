@@ -1,4 +1,4 @@
-"""Shared fixtures for async-unit tests of the ML backend transport layer."""
+"""Shared fixtures for parallel-unit tests of the ML backend transport layer."""
 
 import os
 

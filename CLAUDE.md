@@ -159,10 +159,10 @@ Tests are in `tests/` with subdirectories:
 - `integration/` - Views, websockets and chat flows, over a database
 - `parallel/` - Synchronous tests, on a worker per core. The default for a new one
 - `sync/` - Synchronous tests that run one at a time: those that flush the
-  database (`TransactionTestCase`, `transaction=True`), write to a storage folder
-  under the repository, start Ray, reach the network, or assert elapsed time
+  database (`TransactionTestCase`, `transaction=True`), start Ray, reach the
+  network, or assert elapsed time
 - `sync-actor/` - Ray actor tests
-- `async-unit/` - Unit tests
+- `parallel-unit/` - Unit tests, on a worker per core
 - `selenium/` - Sync selenium tests
 
 Fixtures live in `fighthealthinsurance/fixtures/` (initial, followup, plan_source, insurance_companies, known_non_fax_numbers, pa_requirements).
@@ -170,7 +170,7 @@ Fixtures live in `fighthealthinsurance/fixtures/` (initial, followup, plan_sourc
 ## Claude Code Web Sessions
 
 Remote (web) sessions run `.claude/hooks/session-start.sh` before the session
-starts. It pre-builds the tox envs for the sync, parallel, integration, async-unit, black, and
+starts. It pre-builds the tox envs for the sync, parallel, integration, parallel-unit, black, and
 mypy suites in parallel, installs the JS deps, apt-installs the system
 packages CI uses (texlive + lmodern, pandoc, tesseract-ocr, shellcheck), and
 warms the webpack + collectstatic build. What to know:
@@ -231,7 +231,7 @@ warms the webpack + collectstatic build. What to know:
   never hardcode one into a test. A test needing a credential uses
   `patch.dict(os.environ, ...)` scoped to that test — never a module-level
   `os.environ[...]` write or `setdefault`, which leaks into every later test
-  in the process (xdist workers included). The async-unit conftest scrubs the
+  in the process (xdist workers included). The parallel-unit conftest scrubs the
   ML provider env vars at collection start and
   `test_ml_router.py::TestRouterHermeticity` fails if a backend registers from
   the environment anyway; when adding a new env-configured backend to

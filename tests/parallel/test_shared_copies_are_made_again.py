@@ -29,7 +29,7 @@ from fighthealthinsurance.models import (
     SharedCopyRetry,
     SharedPlanDocumentsDay,
 )
-from tests.sync.test_sharing_is_offered_where_people_already_upload import (
+from tests.parallel.test_sharing_is_offered_where_people_already_upload import (
     EMAIL,
     PDF,
     SEMI_SEKRET,

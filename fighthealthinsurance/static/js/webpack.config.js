@@ -8,7 +8,7 @@ const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
 // /static/js/node_modules/, which stopped being published (collectstatic
 // ignore + nginx deny, PR #936) -- so they are copied into dist/workers/,
 // which ships with the bundles. Nothing at runtime may reference a
-// node_modules URL; tests/async-unit/test_worker_assets.py pins that.
+// node_modules URL; tests/parallel-unit/test_worker_assets.py pins that.
 // The ONNX runtime inside the on-device OCR library, resolved the way the
 // library resolves it (its own nested copy while npm keeps one, the hoisted
 // one otherwise) so the files always match the build inside the library.
@@ -41,7 +41,7 @@ const workerAssets = [
   // its "fake worker", which does the same import and failed the same way, so
   // every PDF a user attached on /scan was unreadable ("Setting up fake worker
   // failed"). Same bytes; only the extension decides the MIME type.
-  // tests/async-unit/test_worker_assets.py pins the extension.
+  // tests/parallel-unit/test_worker_assets.py pins the extension.
   { from: 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs', to: 'workers/pdf.worker.min.js' },
   { from: 'node_modules/tesseract.js/dist/worker.min.js', to: 'workers/tesseract.js/worker.min.js' },
   { from: 'node_modules/tesseract.js-core/*.{js,wasm}', to: 'workers/tesseract.js-core/[name][ext]' },

@@ -96,7 +96,7 @@ class TestRouterHermeticity(unittest.TestCase):
     variables so a unit-suite ``MLRouter()`` composes identically on every
     machine. If this fails, a backend was registered from the surrounding
     environment: some env var read in ml_models.py is missing from
-    ``_AMBIENT_BACKEND_ENV_VARS`` in tests/async-unit/conftest.py. Left
+    ``_AMBIENT_BACKEND_ENV_VARS`` in tests/parallel-unit/conftest.py. Left
     unfixed, routing tests assert against a machine-dependent model pool
     and a selected live backend turns unit tests into real provider calls.
     """
@@ -127,7 +127,7 @@ class TestRouterHermeticity(unittest.TestCase):
             },
             "MLRouter picked up backends from the environment inside the "
             "unit suite; extend _AMBIENT_BACKEND_ENV_VARS in "
-            "tests/async-unit/conftest.py to cover the env var(s) involved.",
+            "tests/parallel-unit/conftest.py to cover the env var(s) involved.",
         )
 
     def test_the_suite_points_the_dotenv_fallback_at_no_file(self):

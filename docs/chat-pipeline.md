@@ -602,7 +602,7 @@ Explicit uploads take the same storage path under their own marker.
   user's own message, not the earlier follow-up prompt, whose results are
   already in the history -- quoting it labelled stale results as the
   user's and invited the model to act on them again.
-  tests/async-unit/test_document_search_prompts.py pins these texts to what
+  tests/parallel-unit/test_document_search_prompts.py pins these texts to what
   the handler accepts; tests/integration/test_chat_long_message.py drives whole
   turns over tests/policy_fixtures.py, a 46k-char policy whose rules sit
   past every preview, with a scripted agent that searches, retries, reads
@@ -713,7 +713,7 @@ couldn't be checked). It uses fetch_doc's SSRF guard (`validate_url`) on the
 first URL and every redirect, reads at most the first 64 KB of a page, keeps
 nothing, and logs only the scheme, path size and verdict. Its prompt entry
 is in every chat, so the Medicaid prompt's token ceiling in
-tests/async-unit/test_chat_context_budget.py was raised for it.
+tests/parallel-unit/test_chat_context_budget.py was raised for it.
 
 A chat about networks, directories or surprise bills (keywords in
 avoiding_bills.NETWORK_KEYWORDS, matched against the message, the summary

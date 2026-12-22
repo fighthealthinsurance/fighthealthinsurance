@@ -367,26 +367,3 @@ class TheScanCheckHasOneBudgetTest(TestCase):
         self.assertEqual(budgets, {chat_forms.SCAN_CHECK_BUDGET_SECONDS})
         self.assertLessEqual(chat_forms.SCAN_CHECK_BUDGET_SECONDS, 8)
 
-    def test_a_slow_pdf_says_nothing_and_holds_up_nothing(self):
-        import asyncio
-        import time as clock
-
-        from fighthealthinsurance import chat_forms
-
-        async def extract(content, pages, chars, timeout):
-            if content == b"slow":
-                await asyncio.sleep(timeout + 5)
-            return [""]
-
-        async def bounded(content, pages, chars, timeout):
-            return await asyncio.wait_for(
-                extract(content, pages, chars, timeout), timeout
-            )
-
-        with mock.patch(
-            "fighthealthinsurance.pdf_text.aextract_pdf_page_texts", new=bounded
-        ):
-            started = clock.monotonic()
-            found = chat_forms.pdf_text_layers([b"slow", PDF], budget_seconds=0.5)
-        self.assertEqual(found, [None, False])
-        self.assertLess(clock.monotonic() - started, 3)

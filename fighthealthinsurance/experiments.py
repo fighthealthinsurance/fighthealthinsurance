@@ -8,7 +8,7 @@ but inert (a TypeSafe switch without TYPESAFE_API_KEY, say).
 
 scripts/run_local.sh keeps its own EXPERIMENTAL_FLAGS list for
 --all-experiments, since a shell script can't import this;
-tests/async-unit/test_run_local_experimental_flags.py fails when the two
+tests/parallel-unit/test_run_local_experimental_flags.py fails when the two
 disagree.
 """
 

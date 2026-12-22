@@ -2,7 +2,7 @@
 
 The step checks each file before anything is stored, as every plan document
 upload does (upload_limits.validate_uploads with validate_policy_document;
-tests/sync/test_large_file_handling.py pins the limits themselves). A refused
+tests/parallel/test_large_file_handling.py pins the limits themselves). A refused
 upload comes back to the page with nothing stored and each refused file
 named, under the box (one to a line) and in the list at the top, in the
 person's words rather than the field's name in the code. The box is
