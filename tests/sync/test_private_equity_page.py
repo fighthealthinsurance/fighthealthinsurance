@@ -623,7 +623,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
     def test_deal_rows_with_an_unknown_type_or_a_bad_year_stop_the_build(self):
         build = _lookup_builder()
         with tempfile.TemporaryDirectory() as tmp:
-            for bad in (_deal("010006", "2021", "Buyout", "Ongoing"), _deal("010006", "2021", "LBO", "Sold"), _deal("010006", "21", "LBO", "Ongoing"), _deal("010006", "2021", "LBO", "IPO", exit_date="soon"), _deal("010006", "2021", "LBO", "IPO", exit_date="40000")):
+            for bad in (_deal("010006", "2021", "Buyout", "Ongoing"), _deal("010006", "2021", "LBO", "Sold"), _deal("010006", "21", "LBO", "Ongoing"), _deal("010006", "2021", "LBO", "IPO", exit_date="soon"), _deal("010006", "2021", "LBO", "IPO", exit_date="40000"), _deal("010006", "2021", "LBO", "Ongoing", exit_date="40000"), _deal("010006", "2021", "LBO", "Ongoing", exit_date="45000")):
                 path = self._csv(Path(tmp) / "deals.csv", DEAL_COLS, [bad])
                 with self.assertRaises(SystemExit, msg=str(bad)):
                     build.hospital_history(path)
@@ -799,6 +799,8 @@ class PrivateEquityZipCheckTest(TestCase):
         self.assertIn("can't tell you which office", card)
         self.assertIn("isn't sent to us", card)
         self.assertIn("How sure: low", card)
+        # Without the script the form must not send the ZIP code to the server.
+        self.assertFalse(form.find("input").has_attr("name"))
 
     def test_the_script_speaks_of_records_never_of_your_practice(self):
         js = (ROOT / "fighthealthinsurance" / "static" / "js" / "private_equity.js").read_text()
@@ -887,8 +889,10 @@ class PrivateEquityByStateTest(TestCase):
 
     def test_the_headline_and_the_notes_call_it_a_floor(self):
         section = self.soup.find(id="by-state")
-        self.assertRegex(_text(section.select_one(".dw-answer")), r"at least \d+% of Medicare's hospitals")
-        self.assertIn("floors, not full counts", _text(section))
+        self.assertRegex(_text(section.select_one(".dw-answer")), r"\d+% of Medicare's hospitals, hospices and home health agencies show a sign")
+        self.assertIn("These count signs, not owners", _text(section))
+        self.assertIn("likely higher", _text(section))
+        self.assertNotIn("share a date", _text(section))
         self.assertIn("How sure: low", _text(self.soup.find(id="by-state-sure")))
 
     def test_practice_locations_are_beside_the_shares_and_never_added_in(self):

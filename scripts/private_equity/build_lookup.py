@@ -126,9 +126,11 @@ def hospital_history(path: Path) -> tuple[dict[str, list[dict]], dict]:
         if deal["t"] == "L":
             deal["xt"] = EXIT_TYPES[r["deal_exit_type"]]
             exit_year = _serial_year(r["deal_exit_date"], r)
-            if exit_year is not None and deal["xt"] not in ("", "O"):
-                if exit_year < year:
-                    raise SystemExit(f"hospital deals: exit before the deal ({r['hospital_name']}, {year})")
+            if exit_year is not None and exit_year < year:
+                raise SystemExit(f"hospital deals: exit before the deal ({r['hospital_name']}, {year})")
+            if exit_year is not None and deal["xt"] in ("", "O"):
+                raise SystemExit(f"hospital deals: an exit date with no exit type ({r['hospital_name']}, {year})")
+            if exit_year is not None:
                 deal["x"] = exit_year
             if _link(r["deal_exit_link"]) and deal["xt"] not in ("", "O"):
                 deal["xl"] = _link(r["deal_exit_link"])

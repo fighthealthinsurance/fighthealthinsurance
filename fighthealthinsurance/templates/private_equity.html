@@ -291,7 +291,7 @@
                     <p>See how many records Brown's data has for a ZIP code. It can't tell you which office, and it isn't a list of who owns an office today.</p>
                     <form class="pe-lookup" id="zip-form" data-src="{% versioned 'private_equity_practice_zips.json' %}">
                         <div class="fhi-field-group"><label class="fhi-label" for="zip-code">ZIP code</label>
-                            <input class="fhi-field" type="text" id="zip-code" name="zip" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+                            <input class="fhi-field" type="text" id="zip-code" inputmode="numeric" maxlength="5" autocomplete="off"></div>
                         <button class="fhi-button fhi-button-primary" type="submit">Check</button>
                     </form>
                     <p class="dw-note" id="zip-status" role="status" aria-live="polite">Type a five-digit ZIP code.</p>
@@ -384,8 +384,8 @@
 
         <section class="fhi-stack" id="by-state" aria-labelledby="by-state-section-title">
             <h2 id="by-state-section-title">State by state</h2>
-            <p class="dw-answer">Across the country, at least {{ pe_lookup.by_state.us.share }} of Medicare's hospitals, hospices and home health agencies show a sign of private equity ownership. In {{ pe_lookup.by_state.top.0.name }} it is at least {{ pe_lookup.by_state.top.0.all.share }}.</p>
-            <p>These are floors, not full counts. A sign is any line from <a href="#lookup-meaning">our lookup</a> about today's owner. Most private equity owners leave no sign in these records, so the real shares are higher.</p>
+            <p class="dw-answer">Across the country, {{ pe_lookup.by_state.us.share }} of Medicare's hospitals, hospices and home health agencies show a sign of private equity ownership. In {{ pe_lookup.by_state.top.0.name }} it is {{ pe_lookup.by_state.top.0.all.share }}.</p>
+            <p>These count signs, not owners. A sign is any line from <a href="#lookup-meaning">our lookup</a> about today's owner. Most private equity owners leave no sign in these records, so the real shares are likely higher. Some signs are unconfirmed and may be out of date.</p>
             <p class="dw-how"><a href="#method-by-state">How we got these numbers<span class="fhi-visually-hidden">: State by state</span></a></p>
             <div class="fhi-card" id="by-state-chart" role="group" aria-labelledby="by-state-chart-title">
                 <h3 class="fhi-card-title" id="by-state-chart-title">The ten states with the highest share showing a sign</h3>
@@ -399,7 +399,7 @@
             <div class="fhi-card" id="by-state-add">
                 <h3 class="fhi-card-title">What can be added together, and what can't</h3>
                 <ul class="dw-list">
-                    <li><b>The three Medicare columns can.</b> They come from the same files, count the same thing and share a date. So the table adds them into one share for each state.</li>
+                    <li><b>The three Medicare columns can.</b> They come from the same kind of Medicare file and count the same thing. So the table adds them into one share for each state. The hospital file is from November 2026 and the other two from September 2026.</li>
                     <li><b>The doctors' office column can't.</b> It counts locations in deals over nine years, not who owns an office today. Nobody publishes a count of all offices to divide by, so it has no share.</li>
                     <li><b>Hospital deals in the past aren't counted.</b> Only hospitals with a sign of private equity today are.</li>
                 </ul>
@@ -419,7 +419,7 @@
                                 </tbody>
                                 <tfoot>
                                     <tr id="sign-us"><th scope="row">United States</th>{% for c in pe_lookup.by_state.us_kinds %}<td class="dw-num">{{ c.n }} of {{ c.of }} ({{ c.share }})</td>{% endfor %}<td class="dw-num"><b>{{ pe_lookup.by_state.us.share }}</b> ({{ pe_lookup.by_state.us.n }} of {{ pe_lookup.by_state.us.of }})</td><td class="dw-num">{{ pe_practices.records }}</td></tr>
-                                    <tr><th scope="row">Label and how sure</th><td colspan="4"><span class="dw-note">FHI's count from Official records and a research list. Low: a floor</span></td><td><span class="dw-note">Tracker. Medium</span></td></tr>
+                                    <tr><th scope="row">Label and how sure</th><td colspan="4"><span class="dw-note">FHI's count from Official records and a research list. Low: signs, not owners</span></td><td><span class="dw-note">Tracker. Medium</span></td></tr>
                                 </tfoot>
                             </table>
                         </div>
@@ -667,8 +667,7 @@
                             <ol class="dw-sources">
                                 <li><b>What is counted:</b> hospitals, hospices and home health agencies on our lookup with at least one sign about today's owner: a named firm, an estimated match, a yes to Medicare's private equity question, or a buyout the research list shows as ongoing. A provider with two signs counts once.</li>
                                 <li><b>Out of:</b> every provider of that kind in the state in the same CMS enrollment files.</li>
-                                <li><b>Why "at least":</b> the signs miss owners that don't appear on a provider's Medicare record. They also include estimated matches we haven't confirmed, so a state's count can hold some that have since been sold.</li>
-                                <li><b>A check:</b> across the country our shares are {% for c in pe_lookup.by_state.us_kinds %}{{ c.share }} of {{ c.label|lower }}{% if forloop.revcounter == 2 %} and {% elif not forloop.last %}, {% endif %}{% endfor %}. Those sit close to the published estimates <a href="#how-much">above</a>, which use other methods. That is some comfort, not proof.</li>
+                                <li><b>Why it's rough:</b> the signs miss owners that don't appear on a provider's Medicare record. They also include estimated matches we haven't confirmed, so a state's count can hold some that have since been sold. The hospital file is dated November 12, 2026 and the hospice and home health files September 29, 2026.</li>
                                 <li><b>Doctors' offices:</b> Brown's count for the state, as in <a href="#practices">Doctors' offices</a>. It is shown beside the shares and never added to them.</li>
                             </ol>
                             <p class="dw-back"><a href="#by-state">Back to State by state</a></p>

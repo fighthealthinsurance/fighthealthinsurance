@@ -21,7 +21,7 @@ function line(li,bold,rest,href,linkText){
   li.append(p);
 }
 // One deal from the research list, in plain words. Exits are tracked for buyouts only.
-const EXITS={I:"its owner's shares began trading on the stock market. The list counts that as private equity leaving, though a firm may keep a stake",P:'sold to another private equity owner',M:'sold to or merged with another company',B:'its owner went into bankruptcy',C:'the hospital closed'};
+const EXITS={I:"its owner's shares began trading on the stock market. The list counts that as private equity leaving, though a firm may keep a stake",P:'sold to another private equity owner',M:'sold to or merged with another company',B:"the list records private equity ownership ending, after its owner's bankruptcy",C:'the hospital closed'};
 function deal(ul,d){
   const li=el('li');
   const bought=d.t==='L'?'bought in a private equity buyout':d.t==='P'?"a private equity firm bought shares in its owner, a company on the stock market. Not a buyout":'a private equity firm made a smaller investment in its owner. Not a buyout';
