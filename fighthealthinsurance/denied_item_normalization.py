@@ -51,12 +51,39 @@ def normalize_denied_text(raw: Optional[str]) -> Optional[str]:
     return term
 
 
+def _stored_key(model: Type[Model], column: str, raw: Optional[str]) -> Optional[str]:
+    """What the backfill stores in ``column`` for ``raw``."""
+    key = normalize_denied_text(raw)
+    # Lower-casing can lengthen a string.
+    width = getattr(model._meta.get_field(column), "max_length", None)
+    return key[:width] if key is not None else None
+
+
+def normalized_or_typed(
+    typed: Optional[str],
+    normalized: Optional[str],
+    candidate: Optional[str] = None,
+    cleared: bool = False,
+) -> Optional[str]:
+    """What to group or describe a denial's procedure or diagnosis by: the
+    normalized copy, else (a row the backfill hasn't reached, a non-answer, or
+    text edited since the copy was made) the text itself. A row with no text has
+    what extraction read (``candidate``), unless the person ``cleared`` the
+    field."""
+    if typed:
+        if normalized and normalized == _stored_key(
+            Denial, "normalized_procedure", typed  # The diagnosis is as wide.
+        ):
+            return normalized
+        return typed
+    return None if cleared else candidate
+
+
 def _backfill_model(
     model: Type[Model], columns: Tuple[Tuple[str, str], ...], batch_size: int
 ) -> Dict[str, int]:
     sources = [source for source, _ in columns]
     targets = [target for _, target in columns]
-    widths = {t: getattr(model._meta.get_field(t), "max_length", None) for t in targets}
     rows = model._default_manager.order_by("pk").values("pk", *sources, *targets)
     scanned = updated = 0
     last_pk: Any = None
@@ -70,10 +97,7 @@ def _backfill_model(
         for row in batch:
             changes = {}
             for source, target in columns:
-                value = normalize_denied_text(row[source])
-                if value is not None:
-                    # Lower-casing can lengthen a string.
-                    value = value[: widths[target]]
+                value = _stored_key(model, target, row[source])
                 if value != row[target]:
                     changes[target] = value
             if changes:

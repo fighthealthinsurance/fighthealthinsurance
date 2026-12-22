@@ -45,6 +45,7 @@ from fighthealthinsurance.models import (
     PaidReviewSession,
     DataSource,
     Denial,
+    DenialBullshitRating,
     DenialQA,
     DenialTypes,
     DenialTypesRelation,
@@ -365,6 +366,73 @@ class DenialAdmin(admin.ModelAdmin):
     autocomplete_fields = ["insurance_company_obj", "insurance_plan_obj"]
 
 
+class DenialBullshitRatingForm(forms.ModelForm):
+    """The person's answer is about one letter, so it is only taken for the
+    letter that was on the form, while that is still the denial's letter."""
+
+    rated_letter = forms.CharField(widget=forms.HiddenInput)
+
+    class Meta:
+        model = DenialBullshitRating
+        fields = ("share_permission",)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["rated_letter"].initial = self.instance.text_hash
+
+    def clean(self):
+        from fighthealthinsurance.ml.denial_triage import text_hash
+
+        super().clean()
+        cleaned = self.cleaned_data
+        # Locked until the save, so a new rating waits, then resets the answer.
+        rated = (
+            DenialBullshitRating.objects.select_for_update(of=("self",))
+            .filter(pk=self.instance.pk)
+            .values_list("text_hash", "denial__denial_text")
+            .first()
+        )
+        if rated is None or rated[0] != cleaned.get("rated_letter"):
+            raise forms.ValidationError(
+                "This denial's letter was replaced and rated again after you "
+                "opened this page. Reopen it, and ask about the new letter."
+            )
+        permission = DenialBullshitRating.SharePermission
+        if (
+            cleaned.get("share_permission", "")
+            in (permission.ASKED.value, permission.GRANTED.value)
+            and text_hash(rated[1]) != rated[0]
+        ):
+            raise forms.ValidationError(
+                "This rating is of a letter that has since been replaced. Run "
+                "rate_bullshit_denials to rate the new one first."
+            )
+        return cleaned
+
+
+@admin.register(DenialBullshitRating)
+class DenialBullshitRatingAdmin(admin.ModelAdmin):
+    """Ratings from rate_bullshit_denials; staff only edit whether the person
+    said their denial may be shared."""
+
+    form = DenialBullshitRatingForm
+    list_display = ("denial_id", "score", "kind", "share_permission", "rated_at")
+    list_filter = ("share_permission", "kind")
+    ordering = ("-score", "-rated_at")
+    readonly_fields = (
+        "denial",
+        "score",
+        "kind",
+        "reason",
+        "rubric_version",
+        "text_hash",
+        "rated_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+
 def _submissions_link(lead_id: int, count: int):
     url = reverse("admin:fighthealthinsurance_professionalinquiry_changelist")
     return format_html(
@@ -634,6 +702,21 @@ class InsuranceCompanyAdmin(admin.ModelAdmin):
                 "description": (
                     "Where appeals get sent. Used to populate "
                     "Denial.appeal_fax_number and to suggest portals/addresses."
+                ),
+            },
+        ),
+        (
+            "Size",
+            {
+                "fields": (
+                    "approx_members",
+                    "approx_members_year",
+                    "approx_members_source",
+                ),
+                "description": (
+                    "Normalizes the staff insurer scoreboard. Change these in "
+                    "the insurance_companies fixture: a deploy reloads it over "
+                    "whatever is typed here."
                 ),
             },
         ),
