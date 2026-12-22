@@ -148,3 +148,11 @@ reported to Medicare, read by `build_bundle.owner_type`:
   show a sign of private equity in the lookup bundle, joined on the same
   enrollment record. Nursing homes have no such count: we assess no signs
   for them.
+
+## The every-provider lookup
+
+`build_owner_lookup.py` writes `static/owner_lookup/<STATE>.json`, one file a
+state (run it last). Each row is one provider with its owner type and
+whether the same Medicare enrollment shows a sign of private equity in the
+lookup bundle. It names no owner. A state's rows add up to its counts in
+`owner_types.json`; a test checks every state.

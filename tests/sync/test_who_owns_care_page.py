@@ -98,9 +98,28 @@ class WhoOwnsCarePageTest(TestCase):
         self.assertEqual(data["TX"]["hospitals"]["providers"], f"{texas['providers']:,}")
         self.assertEqual(data["US"], owner_types_numbers()["by_place"]["US"])
 
-    def test_the_script_reads_the_rows_the_page_carries_and_asks_for_nothing(self):
-        self.assertIn("owner-types-data", SCRIPT)
-        self.assertNotIn("fetch(", SCRIPT)
+    def test_the_picker_reads_the_rows_the_page_carries(self):
+        picker = SCRIPT[: SCRIPT.index("// The provider lookup")]
+        self.assertIn("owner-types-data", picker)
+        self.assertNotIn("fetch(", picker)
+
+    def test_the_lookup_form_points_at_the_state_files_and_names_no_owner(self):
+        form = re.search(r'<form class="oc-lookup" id="owner-form"[^>]*>.*?</form>', self.html, re.S).group(0)
+        self.assertRegex(form, r'data-src="[^"]*owner_lookup/"')
+        self.assertRegex(form, r'data-version="[0-9a-f]{10}"')
+        self.assertIn(f'data-detail="{reverse("private-equity")}#lookup"', form)
+        self.assertEqual(len(re.findall(r"<option value=", form)), 52 + 5)
+        self.assertNotIn(" name=", form)
+        lookup = self._section("lookup")
+        self.assertIn("It names no owner.", lookup)
+        self.assertIn("No sign doesn't mean no private equity.", lookup)
+        self.assertIn("textContent", SCRIPT)
+        self.assertNotIn("innerHTML", SCRIPT)
+
+    def test_the_private_equity_lookup_stays_on_the_private_equity_page(self):
+        other = self.client.get(reverse("private-equity")).content.decode()
+        self.assertIn('id="lookup-form"', other)
+        self.assertNotIn('id="lookup-form"', self.html)
 
     def test_research_names_no_single_verdict_and_every_finding_has_a_source_line(self):
         research = self._section("research")

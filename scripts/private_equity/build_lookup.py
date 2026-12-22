@@ -306,6 +306,8 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
             if e in signs:
                 # Owner type on the same record, for the "for-profit, with a sign" count.
                 p["w"] = owner_type(r, government_text)
+                # Medicare's enrollment number, so other bundles can match this exact record.
+                p["i"] = e
             if r["DOING BUSINESS AS NAME"] and r["ORGANIZATION NAME"] != r["DOING BUSINESS AS NAME"]:
                 p["o"] = r["ORGANIZATION NAME"].title()
             if e in firms:

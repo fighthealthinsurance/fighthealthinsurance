@@ -35,3 +35,58 @@ document.addEventListener('DOMContentLoaded', () => {
   pick.disabled = false;
   draw();
 });
+
+// The provider lookup: one state's file at a time, from static/owner_lookup/.
+// Every string from a file goes in with textContent.
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('owner-form');
+  if (!form) return;
+  const $ = (id) => document.getElementById(id);
+  const state = $('owner-state'), kind = $('owner-kind'), name = $('owner-name'), status = $('owner-status'), out = $('owner-results');
+  const KINDS = { N: 'Nursing home', H: 'Hospital', C: 'Hospice', A: 'Home health agency' };
+  const TYPES = { G: ['Government', 'oc-g'], N: ['Nonprofit', 'oc-n'], P: ['For-profit', 'oc-f'], U: ['Unclear', 'oc-o'], D: ['Not given', 'oc-o'] };
+  const MAX = 40;
+  const files = new Map();
+  const load = (st) => {
+    if (!files.has(st)) {
+      files.set(st, fetch(`${form.dataset.src}${st}.json?v=${form.dataset.version}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }));
+    }
+    return files.get(st);
+  };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const show = (data) => {
+    out.replaceChildren();
+    const words = name.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = data.providers.filter(([k, n, c]) => (!kind.value || k === kind.value) && words.every((w) => `${n} ${c}`.toLowerCase().includes(w)));
+    if (!hits.length) { status.textContent = 'No match in Medicare\u2019s files for this state. Try fewer words, or the legal name.'; return; }
+    status.textContent = hits.length > MAX ? `Showing ${MAX} of ${hits.length.toLocaleString()}. Add a name or city to narrow it.` : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}.`;
+    for (const [k, n, c, t, sign] of hits.slice(0, MAX)) {
+      const li = el('li', 'oc-hit');
+      li.append(el('h4', '', n), el('p', 'dw-note', `${KINDS[k]}, ${c}, ${state.value}`));
+      const type = el('p', 'oc-type');
+      type.append(el('i', TYPES[t][1]), el('span', '', t === 'U' || t === 'D' ? `Owner type: ${TYPES[t][0].toLowerCase()} on the record` : `${TYPES[t][0]} on its Medicare record`));
+      li.append(type);
+      if (sign) {
+        const p = el('p', '', 'Shows a sign of private equity in our sources. ');
+        const a = el('a', '', 'See the detail');
+        a.href = form.dataset.detail;
+        p.append(a, '.');
+        li.append(p);
+      } else if (k === 'N') {
+        li.append(el('p', 'dw-note', 'Private equity signs: not assessed for nursing homes.'));
+      }
+      out.append(li);
+    }
+  };
+  const run = () => {
+    if (!state.value) { out.replaceChildren(); status.textContent = 'Pick a state, then type a name or city.'; return; }
+    status.textContent = 'Loading the list.';
+    const st = state.value;
+    load(st).then((data) => { if (state.value === st) show(data); }, () => { files.delete(st); status.textContent = 'The list didn\u2019t load. Reload the page to try again.'; });
+  };
+  form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  state.addEventListener('change', run);
+  kind.addEventListener('change', run);
+  let timer;
+  name.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+});

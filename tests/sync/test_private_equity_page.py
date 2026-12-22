@@ -383,13 +383,7 @@ class PrivateEquityLookupPageTest(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        # The lookup lives on Who owns your care; the private equity page links to it.
-        cls.soup = BeautifulSoup(Client().get(reverse("who-owns-care")).content.decode(), "html.parser")
-
-    def test_the_private_equity_page_points_at_the_lookup(self):
-        other = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
-        self.assertIsNone(other.find(id="lookup-form"))
-        self.assertEqual(other.select_one("#lookup a.fhi-button")["href"], reverse("who-owns-care") + "#lookup")
+        cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
 
     def test_the_form_points_at_the_bundle_and_lists_every_state(self):
         form = self.soup.find(id="lookup-form")
@@ -458,7 +452,7 @@ class PrivateEquityLookupBundleTest(TestCase):
 
     def test_every_provider_has_a_sign_and_only_the_expected_fields(self):
         for p in LOOKUP["providers"]:
-            self.assertLessEqual(set(p), {"t", "n", "c", "s", "o", "f", "e", "y", "k", "h", "w"})
+            self.assertLessEqual(set(p), {"t", "n", "c", "s", "o", "f", "e", "y", "k", "h", "w", "i"})
             self.assertTrue({"f", "e", "y", "k", "h"} & set(p), p["n"])
             self.assertIn(p["t"], "HCA")
 
@@ -631,7 +625,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
         self.assertEqual(by_name["Beta Care Llc"].get("e"), 1)
         self.assertEqual(by_name["Beta Care Llc"].get("y"), 1)
         self.assertNotIn("f", by_name["Beta Care Llc"])
-        self.assertEqual(by_name["Epsilon Hospice"], {"t": "C", "n": "Epsilon Hospice", "o": "Epsilon Care", "c": "Dayton", "s": "OH", "y": 1, "w": "P"})
+        self.assertEqual(by_name["Epsilon Hospice"], {"t": "C", "n": "Epsilon Hospice", "o": "Epsilon Care", "c": "Dayton", "s": "OH", "y": 1, "w": "P", "i": "E5"})
         self.assertEqual(by_name["River Medical Center"]["k"], "2021")
         self.assertNotIn("Ada Lovelace Capital", json.dumps(got))
         self.assertNotIn("Grace Hopper Equity", json.dumps(got))
@@ -957,8 +951,7 @@ class PrivateEquityTrendsTest(TestCase):
         self.assertIn(f"marks {deals['still_held_rows']} as ongoing and gives no outcome for {deals['no_next_rows']}.", card)
         self.assertIn("not proof a firm's influence ended", card)
         self.assertIn(f"{deals['other_rows']} records of other investments", card)
-        hub = BeautifulSoup(Client().get(reverse("who-owns-care")).content.decode(), "html.parser")
-        checked = _text(hub.find(id="lookup-checked"))
+        checked = _text(self.soup.find(id="lookup-checked"))
         self.assertIn(f"We read sources for {deals['checked_deals']} of the buyouts.", checked)
         self.assertIn(f"For {deals['checked_hospital_rows']} records the source names the hospital.", checked)
         self.assertIn("the hospital's place in it is from the list", checked)

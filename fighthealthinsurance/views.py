@@ -898,6 +898,8 @@ def owner_types_numbers() -> dict[str, typing.Any]:
     return {
         "kinds": kinds,
         "states": [{"abbreviation": a, "name": n} for a, n in states],
+        # Changes when the files do, so a browser fetches the new lookup files.
+        "lookup_version": hashlib.sha256(text.encode()).hexdigest()[:10],
         # What the state picker redraws from: the same rows, one per state.
         "by_place": {
             "US": {s["key"]: _owner_type_row(s["us"]) for s in settings_},

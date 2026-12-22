@@ -143,3 +143,55 @@ class OwnerTypesBuilderTest(SimpleTestCase):
     def test_one_enrollment_with_two_different_answers_stops_the_build(self):
         with self.assertRaises(SystemExit):
             self._count([["E1", "100001", "OH", "GOVERNMENT", "N", ""], ["E1", "100001", "TX", "GOVERNMENT", "N", ""]])
+
+
+class OwnerLookupFilesTest(SimpleTestCase):
+    """static/owner_lookup/<STATE>.json: every provider with its owner type."""
+
+    FOLDER = ROOT / "fighthealthinsurance" / "static" / "owner_lookup"
+    KIND = {"nursing_homes": "N", "hospitals": "H", "hospices": "C", "home_health": "A"}
+    TYPE = {"G": "government", "N": "nonprofit", "P": "for_profit", "U": "unclear", "D": "not_given"}
+
+    def test_each_states_file_adds_up_to_the_chart_and_holds_only_the_six_fields(self):
+        files = sorted(self.FOLDER.glob("*.json"))
+        self.assertEqual([f.stem for f in files], sorted(BUNDLE["settings"][0]["by_state"]))
+        for f in files:
+            data = json.loads(f.read_text())
+            self.assertEqual(set(data), {"as_of", "providers"})
+            counts, signs = {}, {}
+            for row in data["providers"]:
+                kind, name, city, owner, sign, enrollments = row
+                self.assertIn(kind, "NHCA")
+                self.assertIn(owner, self.TYPE)
+                self.assertIn(sign, (0, 1))
+                self.assertTrue(name and isinstance(city, str) and enrollments >= 1)
+                counts[(kind, owner)] = counts.get((kind, owner), 0) + enrollments
+                signs[kind] = signs.get(kind, 0) + sign * enrollments
+            for s in BUNDLE["settings"]:
+                place, kind = s["by_state"][f.stem], self.KIND[s["key"]]
+                for letter, name in self.TYPE.items():
+                    self.assertEqual(counts.get((kind, letter), 0), place[name], (f.stem, s["key"], name))
+                self.assertEqual(signs.get(kind, 0), place.get("for_profit_with_sign", 0) + place.get("other_with_sign", 0), (f.stem, s["key"]))
+
+    def test_the_builder_matches_signs_by_enrollment_and_merges_repeats(self):
+        import tempfile
+
+        build = _module("build_owner_lookup")
+        cols = ["ENROLLMENT ID", "CCN", "STATE", "CITY", "ORGANIZATION NAME", "DOING BUSINESS AS NAME", "ORGANIZATION TYPE STRUCTURE", "PROPRIETARY NONPROFIT", "ORGANIZATION OTHER TYPE TEXT"]
+        rows = [
+            ["E1", "100001", "OH", "DAYTON", "ELIZABETH BLACKWELL CARE LLC", "BLACKWELL HOSPITAL", "LLC", "P", ""],
+            ["E2", "100002", "OH", "DAYTON", "ELIZABETH BLACKWELL CARE LLC", "BLACKWELL HOSPITAL", "LLC", "P", ""],
+            ["E3", "100003", "OH", "DAYTON", "ELIZABETH BLACKWELL CARE LLC", "BLACKWELL HOSPITAL", "LLC", "P", ""],
+            ["E4", "100004", "PR", "PONCE", "NIGHTINGALE HEALTH", "", "GOVERNMENT", "N", ""],
+            ["E5", "10S005", "OH", "DAYTON", "A UNIT", "", "LLC", "P", ""],
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Hospital_Enrollments_2026.01.01.csv"
+            with path.open("w", newline="", encoding="latin-1") as f:
+                writer = csv.writer(f)
+                writer.writerow(cols)
+                writer.writerows(rows)
+            out = build.rows_by_state("hospitals", path, {}, {"E1"})
+        # Same name, city and type: the one with the sign stays apart from the two without.
+        self.assertEqual(dict(out["OH"]), {("H", "Blackwell Hospital", "Dayton", "P", 1): 1, ("H", "Blackwell Hospital", "Dayton", "P", 0): 2})
+        self.assertNotIn("PR", out)
