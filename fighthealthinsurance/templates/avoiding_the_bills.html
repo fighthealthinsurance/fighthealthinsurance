@@ -54,10 +54,11 @@ phases land and the page has been reviewed.
     <div class="item item-first fhi-hero-short">
         <div class="caption">
             <div class="hero-inner" style="max-width: 900px;">
+                <p class="fhi-notice fhi-notice-danger bills-hero-911"><strong>Emergency?</strong> <a href="tel:911">Call 911</a></p>
                 <div class="hero-badge">
                     <span class="fhi-badge fhi-badge-warning wip-badge">Very early work in progress</span>
                 </div>
-                <p class="hero-tagline">Help with your insurance, not medical advice. In an emergency, <a href="tel:911">call 911</a>.</p>
+                <p class="hero-tagline">Help with your insurance, not medical advice</p>
                 <h1 class="hero-headline">Avoiding the Bills</h1>
                 <p class="hero-subcopy">Navigating your health insurance: how to check that your care is in network before you get it, the rules that protect you when a network fails you, and free letters to send your plan.</p>
                 <div class="hero-cta-group">
@@ -373,6 +374,12 @@ phases land and the page has been reviewed.
         padding-inline: 2rem;
         border-radius: 14px;
     }
+    .bills-hero-911 {
+        width: fit-content;
+        margin-inline: auto;
+        padding-block: 0.5rem;
+        font-size: 1.15rem;
+    }
     .wip-badge {
         display: inline-block;
         font-weight: 700;
@@ -389,11 +396,6 @@ phases land and the page has been reviewed.
     }
     #emergency h2 {
         font-size: 1.6rem;
-    }
-    #avoiding-bills-hero .hero-tagline a {
-        color: inherit;
-        font-weight: 700;
-        text-decoration: underline;
     }
     .bills-notice > ul + p {
         margin-top: 0.75rem;
