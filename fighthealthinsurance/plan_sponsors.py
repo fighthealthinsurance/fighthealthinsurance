@@ -12,8 +12,10 @@ insurer, not an employer, and an insurer named as the sponsor is left out
 
 link_sponsor finds the company on the running list (PlanSponsor) by its
 EIN, then by its name with the punctuation and "LLC", "Inc." and the like
-taken off (never one with a different EIN), and adds it when it isn't
-there. The share page's goal counts the
+taken off, then by another name it goes by (PlanSponsorOtherName: the short
+name its documents use, or the one it had before staff renamed it), never
+one with a different EIN, and adds it when it isn't there. The share page's
+goal counts the
 companies on the list, each once (shared_plan_documents.plan_shares).
 Sharers never have to name a company: a document that names none stays
 unlinked, and staff can link it in the admin. An employer the person types
@@ -29,7 +31,12 @@ from typing import NamedTuple, Optional, Sequence, Union
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 
-from fighthealthinsurance.models import InsuranceCompany, PlanSponsor, PolicyDocument
+from fighthealthinsurance.models import (
+    InsuranceCompany,
+    PlanSponsor,
+    PlanSponsorOtherName,
+    PolicyDocument,
+)
 
 #: How much of a document is looked at: the sponsor and its EIN come in the
 #: first pages, or in the plan information section near the end.
@@ -242,20 +249,77 @@ def identify_sponsor(text: str) -> Optional[Sponsor]:
 
 def match_sponsor(sponsor: Sponsor) -> Optional[PlanSponsor]:
     """The company already on the list for ``sponsor``, changing nothing:
-    the one with its EIN; failing that one with its name, but never one
-    whose EIN is a different number. Two employers can share a name; their
-    EINs tell them apart."""
+    the one with its EIN; failing that one with its name, then one it is
+    another name for (PlanSponsorOtherName), but never one whose EIN is a
+    different number. Two employers can share a name; their EINs tell them
+    apart."""
     normalized = normalize_name(sponsor.name)
+    companies = PlanSponsor.objects.all()
     if sponsor.ein:
-        company = PlanSponsor.objects.filter(ein=sponsor.ein).first()
+        company = companies.filter(ein=sponsor.ein).first()
         if company is not None:
             return company
+        companies = companies.filter(ein__isnull=True)
+    named = companies.filter(normalized_name=normalized).order_by("pk").first()
+    if named is not None or not normalized:
+        return named
+    return (
+        companies.filter(other_names__normalized_name=normalized).order_by("pk").first()
+    )
+
+
+def other_name_problem(
+    name: str, company: Optional[PlanSponsor], row_id: Optional[int] = None
+) -> str:
+    """Why ``name`` can't be another name for ``company``, in words staff
+    can act on, or "" when it can. No two companies share one, and none is
+    a company's own name: match_sponsor would never reach it. ``company`` is
+    read as given, saved or not (None: not known yet); ``row_id`` is the
+    other name's own row, when it is being changed."""
+    normalized = normalize_name(name or "")
+    if not normalized:
+        return "Give the other name."
+    if company is not None and normalized == normalize_name(company.name or ""):
+        return "That is this company's own name."
+    others = PlanSponsorOtherName.objects.filter(normalized_name=normalized)
+    if row_id is not None:
+        others = others.exclude(pk=row_id)
+    taken = others.select_related("sponsor").first()
+    if taken is not None:
+        if company is not None and taken.sponsor_id == company.pk:
+            return "This company already has that name."
         return (
-            PlanSponsor.objects.filter(normalized_name=normalized, ein__isnull=True)
-            .order_by("pk")
-            .first()
+            f"{taken.sponsor} already has that name. Remove it there first, "
+            "or use that company."
         )
-    return PlanSponsor.objects.filter(normalized_name=normalized).order_by("pk").first()
+    listed = PlanSponsor.objects.filter(normalized_name=normalized)
+    if company is not None and company.pk:
+        # Its own name as stored is checked above, as this request leaves it.
+        listed = listed.exclude(pk=company.pk)
+    first = listed.order_by("pk").first()
+    if first is not None:
+        return (
+            f"{first} is already a company on the list. If it is this company, "
+            "link its documents to this one and delete it, then add the name."
+        )
+    return ""
+
+
+def keep_old_name(
+    company: PlanSponsor, old_name: str
+) -> Optional[PlanSponsorOtherName]:
+    """After staff rename ``company`` from ``old_name``: keep the old name
+    as another name for it, so a file that still uses it finds this company
+    instead of adding a second, and drop an other name that is now its own.
+    None when the old name is not kept: it matches the new one, or another
+    company has it (other_name_problem)."""
+    with transaction.atomic():
+        company.other_names.filter(
+            normalized_name=normalize_name(company.name)
+        ).delete()
+        if other_name_problem(old_name, company):
+            return None
+        return PlanSponsorOtherName.objects.create(sponsor=company, name=old_name)
 
 
 def link_typed_employer(
