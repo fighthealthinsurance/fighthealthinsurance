@@ -1,0 +1,68 @@
+# Insurance company names
+
+Denials and shared plan documents hold the insurer as text, with a link to an
+`InsuranceCompany` beside it (`insurance_company_obj`). The link is what finds
+the company's policies, prior authorization rules and appeal addresses.
+
+`python manage.py normalize_insurance_companies` fills missing links. It is a
+dry run unless you pass `--apply`. A CronJob
+(`k8s/normalize-insurance-companies-cronjob.yaml`) applies it daily at 09:37
+UTC. It prints counts and our own company names, never what a person typed.
+
+## What gets linked
+
+A name is linked when it means exactly one company, tried in this order:
+
+1. a company's exact name, ignoring case
+2. what staff decided for that name
+3. a company's name, ignoring punctuation and how "Blue Cross Blue Shield" is
+   written
+4. a company's alt name, the same way
+5. a company's `regex`, when only one company's pattern fits
+
+Left alone:
+
+- links that are already set, and the text itself
+- a company the person cleared on the review page
+- plan documents whose insurer staff set, or that was copied from an appeal and
+  not yet checked against the file
+- rows whose plan belongs to a different company
+- names staff ignored, or whose decision they undid
+
+### "BCBS" or "Blue Cross" on its own
+
+Many separate companies share the brand, so the name alone says nothing. For
+those rows the job reads the denial letter:
+
+- the letter names one Blue Cross or Blue Shield company on our list: linked
+- it names one we don't have, such as "Blue Cross of Idaho": that name waits
+  for staff, and the decision links these rows too
+- it names none, or several: left alone, and counted in the job's output
+
+Plan documents have no denial letter, so theirs are left alone.
+
+## Names we can't match
+
+These wait at `/timbit/help/insurance_companies` (staff dashboard, "Insurance
+Company Names"), most rows first. Staff can match a name to a company, add a
+new company, or ignore it. The rows are linked at once, and later rows with the
+same name are linked by the next run. Undo is on the same page: the name
+then waits until staff decide again. A company added by mistake stays on the
+list until it is deleted in Django admin.
+
+A name, waiting or decided, is deleted on the next run once no row gives it, for
+example after a data removal request. If someone gives it again, staff are asked
+again. The exception is a decided Blue Cross or Blue Shield name of the kind read
+from letters, such as "Blue Cross of Idaho": it holds nothing a person typed, and
+the rows it came from may say only "BCBS".
+
+## Companies staff add
+
+They get ids from 10000 up. Each deploy reloads
+`fixtures/insurance_companies.yaml` by id, so a company on a low id could be
+overwritten by a later fixture entry. For the same reason a match is stored in
+`InsuranceCompanyNameReview`, not as an alt name on the company.
+
+To move a staff-added company into the fixture, keep its id and add the id to
+`PROMOTED_IDS` in `tests/parallel/test_insurance_company_names.py`. The same name
+under a new id breaks the unique name and fails the deploy's `loaddata`.

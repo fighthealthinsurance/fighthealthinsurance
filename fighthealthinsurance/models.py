@@ -1008,6 +1008,83 @@ class InsuranceCompany(models.Model):
         return destinations
 
 
+class InsuranceCompanyNameReview(models.Model):
+    """An insurer name people gave that the catalog (InsuranceCompany) does
+    not resolve to one company, and what staff decided about it.
+
+    ``normalize_insurance_companies`` files the names and staff decide them at
+    /timbit/help/insurance_companies: match the name to a company, add a new
+    company, or mark it as not an insurer. A match is kept here, and not as an
+    alt name on the company, because each deploy loads the
+    insurance_companies fixture over its rows, alt names included.
+
+    A name with no company that is not ignored is waiting for staff, so one
+    whose company is deleted waits again.
+    """
+
+    KEY_LENGTH = 300
+
+    # What names are matched on (key_for), so one entry covers each spelling.
+    name_key = models.CharField(max_length=KEY_LENGTH, unique=True)
+    # The spelling most rows use.
+    name = models.CharField(max_length=300)
+    # Unlinked rows giving this name when the job last saw it waiting.
+    row_count = models.PositiveIntegerField(default=0)
+    company = models.ForeignKey(
+        InsuranceCompany,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="matched_names",
+    )
+    ignored = models.BooleanField(default=False)
+    # Staff took a decision back: the job must not link this name by itself,
+    # even to a company of that very name, until they decide again.
+    undone = models.BooleanField(default=False)
+    decided_by = models.CharField(max_length=150, blank=True, default="")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-row_count", "name_key"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @staticmethod
+    def plain(text: typing.Optional[str]) -> str:
+        """``text`` without case, punctuation or extra spaces, and with "BCBS"
+        and "BlueCross" written out. Nothing else is dropped:
+        "Blue Cross of CO" must not become "Blue Cross of"."""
+        words = re.sub(r"[\W_]+", " ", (text or "").casefold().replace("&", " and "))
+        words = re.sub(r"\bblue(?=(?:cross|shield)\b)", "blue ", words)
+        return re.sub(r"\bbcbs\b", "blue cross blue shield", words)
+
+    @classmethod
+    def key_for(cls, name: typing.Optional[str]) -> str:
+        """What a name is matched on: its ``plain`` form, with "Blue Cross and
+        Blue Shield" the same as "Blue Cross Blue Shield"."""
+        key = cls.plain(name).replace(
+            "blue cross and blue shield", "blue cross blue shield"
+        )
+        return key.strip()[: cls.KEY_LENGTH]
+
+    @classmethod
+    def matched_company(
+        cls, name: typing.Optional[str]
+    ) -> typing.Optional[InsuranceCompany]:
+        """The company staff matched ``name`` to, or None."""
+        key = cls.key_for(name)
+        if not key:
+            return None
+        entry = (
+            cls.objects.filter(name_key=key, company__isnull=False)
+            .select_related("company")
+            .first()
+        )
+        return entry.company if entry is not None else None
+
+
 class PayerPolicyEntry(models.Model):
     """
     A single medical-policy document parsed out of a payer's public

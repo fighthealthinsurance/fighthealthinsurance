@@ -21,6 +21,7 @@ from typing import (
 )
 
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db import connection
 from django.db.models import (
@@ -64,6 +65,7 @@ from urllib3.exceptions import ReadTimeoutError
 from fighthealthinsurance import appeal_outcomes
 from fighthealthinsurance import common_view_logic, forms as core_forms
 from fighthealthinsurance import experiments
+from fighthealthinsurance import insurance_company_names
 from fighthealthinsurance import letter_review, letter_review_highlight
 from fighthealthinsurance import storage_health
 from fighthealthinsurance import subscriber_hygiene
@@ -73,7 +75,7 @@ from fighthealthinsurance.followup_emails import (
     FollowUpEmailSender,
     ThankyouEmailSender,
 )
-from fighthealthinsurance.forms import FollowUpTestForm
+from fighthealthinsurance.forms import FollowUpTestForm, NewInsuranceCompanyForm
 from fighthealthinsurance.helpers.fax_helpers import (
     REQUESTED_SEND_GRACE,
     STAFF_RESEND_AFTER,
@@ -105,6 +107,7 @@ from fighthealthinsurance.models import (
     ChooserVote,
     Denial,
     FollowUpSched,
+    InsuranceCompany,
     InterestedProfessional,
     LetterReviewItem,
     LetterReviewLabel,
@@ -6245,6 +6248,98 @@ class ProSignupActionView(View):
         if pro is None:
             return redirect("proconnector_process")
         return self._render(request, pro, action, notice=notice)
+
+
+class InsuranceCompanyNamesView(View):
+    """Insurer names we could not match to one company, for staff to match to
+    a company, add as a new one, or mark as not an insurer
+    (insurance_company_names; ``normalize_insurance_companies`` fills it)."""
+
+    template_name = "insurance_company_names.html"
+    page_size = 25
+
+    def get(self, request) -> HttpResponse:
+        page = Paginator(
+            insurance_company_names.waiting_names(), self.page_size
+        ).get_page(request.GET.get("page"))
+        decided = Paginator(
+            insurance_company_names.decided_names().order_by("-decided_at", "pk"),
+            self.page_size,
+        ).get_page(request.GET.get("decided"))
+        matcher = insurance_company_names.CompanyMatcher()
+        return render(
+            request,
+            self.template_name,
+            {
+                "title": "Insurance Company Names",
+                "page": page,
+                "rows": [
+                    {"entry": entry, "suggestions": matcher.suggestions(entry.name)}
+                    for entry in page.object_list
+                ],
+                "companies": matcher.companies.values(),
+                "decided": decided,
+            },
+        )
+
+    def post(self, request) -> HttpResponse:
+        try:
+            done = self._act(request)
+        except insurance_company_names.NameDecisionError as e:
+            messages.error(request, str(e))
+        else:
+            messages.success(request, done)
+        return redirect(request.get_full_path())
+
+    @staticmethod
+    def _act(request) -> str:
+        """Do what the form asks and say what was done. Logs who did it and to
+        which row, never the name, which a person typed."""
+        refused = insurance_company_names.NameDecisionError
+        action = request.POST.get("action")
+        actor = request.user.get_username()
+        try:
+            entry_id = int(request.POST.get("entry", ""))
+        except ValueError:
+            raise refused("Pick a name first.")
+
+        if action == "match":
+            company_id = request.POST.get("company", "")
+            company = (
+                InsuranceCompany.objects.filter(pk=company_id).first()
+                if company_id.isdecimal()
+                else None
+            )
+            if company is None:
+                raise refused("Choose a company to match the name to.")
+            linked = insurance_company_names.match_to_company(entry_id, company, actor)
+            done = f"Matched to {company.name}; {linked} row(s) linked."
+        elif action == "add":
+            form = NewInsuranceCompanyForm(request.POST)
+            if not form.is_valid():
+                raise refused(
+                    "The company was not added. "
+                    + " ".join(
+                        f"{form.fields[field].label}: {' '.join(map(str, errors))}"
+                        for field, errors in form.errors.items()
+                    )
+                )
+            company, linked = insurance_company_names.add_company(
+                entry_id, actor, **form.cleaned_data
+            )
+            done = f"Added {company.name}; {linked} row(s) linked."
+        elif action == "ignore":
+            insurance_company_names.ignore_name(entry_id, actor)
+            done = "Marked as not an insurer."
+        elif action == "undo":
+            unlinked = insurance_company_names.undo_decision(
+                entry_id, request.POST.get("decided_at", "")
+            )
+            done = f"Decision undone; {unlinked} row(s) unlinked."
+        else:
+            raise refused("Unknown action.")
+        logger.info(f"Staff user {actor}: insurer name {entry_id}, {action}")
+        return done
 
 
 class SubscriberCleanupView(View):
