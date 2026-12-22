@@ -66,6 +66,35 @@ def read(path: Path):
         yield from csv.DictReader(f)
 
 
+GOVERNMENT_TEXT = Path(__file__).resolve().parent / "government_text.csv"
+
+
+def load_government_text(path: Path = GOVERNMENT_TEXT) -> dict[str, str]:
+    """Our reviewed reading of the free text a provider gave for an "other"
+    organization type: the exact text to "government" or "unclear"."""
+    out = {}
+    for r in csv.DictReader(path.open(newline="")):
+        if r["text"] in out or r["answer"] not in ("government", "unclear") or r["text"] != " ".join(r["text"].upper().split()):
+            raise SystemExit(f"{path.name}: bad or repeated row {r['text']!r}")
+        out[r["text"]] = r["answer"]
+    return out
+
+
+def owner_type(row: dict, government_text: dict[str, str]) -> str:
+    """G government, P for-profit, N nonprofit, U a public-sounding body we
+    could not settle, D not given. Government is read first: most public
+    hospitals also report themselves as nonprofit."""
+    structure = row.get("ORGANIZATION TYPE STRUCTURE", "")
+    flag = row.get("PROPRIETARY NONPROFIT") or row.get("PROPRIETARY_NONPROFIT") or ""
+    if structure == "GOVERNMENT":
+        return "G"
+    if structure == "OTHER":
+        answer = government_text.get(" ".join(row.get("ORGANIZATION OTHER TYPE TEXT", "").upper().split()))
+        if answer:
+            return "G" if answer == "government" else "U"
+    return flag if flag in ("P", "N") else "D"
+
+
 def tally(key: str, owners: Path, enrollments: Path) -> dict:
     providers = {}
     for r in read(enrollments):

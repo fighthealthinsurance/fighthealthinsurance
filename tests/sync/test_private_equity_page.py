@@ -452,7 +452,7 @@ class PrivateEquityLookupBundleTest(TestCase):
 
     def test_every_provider_has_a_sign_and_only_the_expected_fields(self):
         for p in LOOKUP["providers"]:
-            self.assertLessEqual(set(p), {"t", "n", "c", "s", "o", "f", "e", "y", "k", "h"})
+            self.assertLessEqual(set(p), {"t", "n", "c", "s", "o", "f", "e", "y", "k", "h", "w"})
             self.assertTrue({"f", "e", "y", "k", "h"} & set(p), p["n"])
             self.assertIn(p["t"], "HCA")
 
@@ -625,7 +625,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
         self.assertEqual(by_name["Beta Care Llc"].get("e"), 1)
         self.assertEqual(by_name["Beta Care Llc"].get("y"), 1)
         self.assertNotIn("f", by_name["Beta Care Llc"])
-        self.assertEqual(by_name["Epsilon Hospice"], {"t": "C", "n": "Epsilon Hospice", "o": "Epsilon Care", "c": "Dayton", "s": "OH", "y": 1})
+        self.assertEqual(by_name["Epsilon Hospice"], {"t": "C", "n": "Epsilon Hospice", "o": "Epsilon Care", "c": "Dayton", "s": "OH", "y": 1, "w": "P"})
         self.assertEqual(by_name["River Medical Center"]["k"], "2021")
         self.assertNotIn("Ada Lovelace Capital", json.dumps(got))
         self.assertNotIn("Grace Hopper Equity", json.dumps(got))

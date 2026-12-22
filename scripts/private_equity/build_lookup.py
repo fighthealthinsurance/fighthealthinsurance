@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # so `python -I` finds build_bundle beside this file
 
-from build_bundle import PE, SETTINGS, file_date, newest, read  # noqa: E402
+from build_bundle import PE, SETTINGS, file_date, load_government_text, newest, owner_type, read  # noqa: E402
 
 OUT = HERE.parents[1] / "fighthealthinsurance" / "static" / "private_equity_lookup.json"
 CONFIRMED = HERE / "confirmed_firms.csv"
@@ -262,6 +262,7 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
     history = history or {}
     deals: list[dict] = []
     order = {pair: i for i, pair in enumerate(sorted(confirmed))}
+    government_text = load_government_text()
     for key, label, owners_prefix, enroll_prefix in LOOKUP_SETTINGS:
         owners, enrollments = newest(raw, owners_prefix), newest(raw, enroll_prefix)
         if file_date(owners) != file_date(enrollments):
@@ -302,6 +303,9 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
                 "c": r["CITY"].title(),
                 "s": r["STATE"],
             }
+            if e in signs:
+                # Owner type on the same record, for the "for-profit, with a sign" count.
+                p["w"] = owner_type(r, government_text)
             if r["DOING BUSINESS AS NAME"] and r["ORGANIZATION NAME"] != r["DOING BUSINESS AS NAME"]:
                 p["o"] = r["ORGANIZATION NAME"].title()
             if e in firms:

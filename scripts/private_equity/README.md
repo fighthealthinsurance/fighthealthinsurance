@@ -124,3 +124,27 @@ sheet, so they are padded back to five digits.
 The state table on the page is worked out in `views.py` from the bundles:
 providers with a sign today, out of all providers of that kind in the same
 CMS files. Brown's counts sit beside those shares and are never added in.
+
+## Owner types: government, nonprofit, for-profit
+
+`build_owner_types.py` writes `static/owner_types.json` (run `build_lookup.py`
+first). For each kind of provider and each state it counts what the provider
+reported to Medicare, read by `build_bundle.owner_type`:
+
+- Government first: the organization type is `GOVERNMENT`, or it is `OTHER`
+  and its free text is in `government_text.csv` as `government`. Most public
+  hospitals also report themselves as nonprofit, so the nonprofit flag alone
+  hides them.
+- `government_text.csv` (here) is a hand-reviewed list of exact free-text
+  values. `unclear` means the text sounds public but does not settle it
+  ("STATE", "PUBLIC"); those providers are counted as unclear. Text that is
+  not in the file keeps the provider's proprietary or nonprofit flag.
+  California-style "public benefit corporation" is a private nonprofit and
+  is left out on purpose.
+- This is the owner of record, not who runs the place. In Texas and Indiana
+  most nursing homes are enrolled under a public hospital district or county
+  hospital while a company operates them.
+- `for_profit_with_sign` counts providers recorded as for-profit that also
+  show a sign of private equity in the lookup bundle, joined on the same
+  enrollment record. Nursing homes have no such count: we assess no signs
+  for them.
