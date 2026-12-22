@@ -18,7 +18,9 @@ import json
 import re
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[2] / "fighthealthinsurance" / "static" / "private_equity_practices.json"
+STATIC = Path(__file__).resolve().parents[2] / "fighthealthinsurance" / "static"
+OUT = STATIC / "private_equity_practices.json"
+ZIPS_OUT = STATIC / "private_equity_practice_zips.json"
 # The sheet's spelling, then ours.
 SPECIALTIES = {
     "Physical Therapy": "Physical therapy",
@@ -32,6 +34,8 @@ SPECIALTIES = {
     "Oncology": "Cancer care",
 }
 YEAR = re.compile(r"(19|20)\d\d(\.0)?")
+# The sheet stores ZIP codes as numbers, so a leading zero is lost.
+ZIP = re.compile(r"\d{3,5}(\.0)?")
 STATES = frozenset(
     "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|District of Columbia|Florida|Georgia|"
     "Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|"
@@ -42,7 +46,7 @@ STATES = frozenset(
 COLUMNS = ("State", "Segment of Practice", "Specialty", "Zip", "Financing Year")
 
 
-def build(path: Path) -> dict:
+def build(path: Path) -> tuple[dict, dict]:
     with path.open(newline="") as f:
         rows = list(csv.DictReader(f))
     missing = [c for c in COLUMNS if c not in rows[0]]
@@ -61,7 +65,11 @@ def build(path: Path) -> dict:
     unknown = sorted({r["Specialty"] for r in rows} - set(SPECIALTIES))
     if unknown:
         raise SystemExit(f"{path}: specialties we have no name for: {unknown}")
+    bad_zips = sorted({r["Zip"] for r in rows if not ZIP.fullmatch(r["Zip"])})
+    if bad_zips:
+        raise SystemExit(f"{path}: not a ZIP code: {bad_zips}")
     years = [int(float(r["Financing Year"])) for r in rows]
+    by_year = collections.Counter(years)
     by_state: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for r in rows:
         by_state[r["State"]][SPECIALTIES[r["Specialty"]]] += 1
@@ -69,26 +77,41 @@ def build(path: Path) -> dict:
     for counts in by_state.values():
         total.update(counts)
     order = [name for name, _ in total.most_common()]
+    # ZIP to [kind of care, year, records], for the ZIP search. Repeated rows
+    # are kept as the sheet has them: it has no way to tell two offices apart.
+    by_zip: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for r, year in zip(rows, years):
+        by_zip[str(int(float(r["Zip"]))).zfill(5)][(order.index(SPECIALTIES[r["Specialty"]]), year)] += 1
+    zips = {
+        "first_year": min(years),
+        "last_year": max(years),
+        "kinds": order,
+        "zips": {z: [[k, y, n] for (k, y), n in sorted(c.items())] for z, c in sorted(by_zip.items())},
+    }
     return {
         "first_year": min(years),
         "last_year": max(years),
         "records": len(rows),
+        "years": [{"year": y, "records": by_year[y]} for y in range(min(years), max(years) + 1)],
         "specialties": [{"name": name, "records": total[name]} for name in order],
         "states": [
             {"name": state, "records": sum(counts.values()), "by_specialty": [counts[name] for name in order]}
             for state, counts in sorted(by_state.items())
         ],
-    }
+    }, zips
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--zips-out", type=Path, default=ZIPS_OUT)
     args = ap.parse_args(argv)
-    bundle = build(args.data)
+    bundle, zips = build(args.data)
     args.out.write_text(json.dumps(bundle, separators=(",", ":")) + "\n")
+    args.zips_out.write_text(json.dumps(zips, separators=(",", ":")) + "\n")
     print(f"{bundle['records']:,} records, {len(bundle['states'])} states, wrote {args.out}")
+    print(f"{len(zips['zips']):,} ZIP codes, wrote {args.zips_out} ({args.zips_out.stat().st_size:,} bytes)")
 
 
 if __name__ == "__main__":

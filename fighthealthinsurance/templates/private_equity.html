@@ -36,6 +36,14 @@
   .pe-hits { display: grid; gap: var(--fhi-space-3); margin: 0; padding: 0; list-style: none; }
   .pe-hit { display: grid; gap: var(--fhi-space-1); padding-top: var(--fhi-space-3); border-top: 1px solid var(--fhi-line); }
   .pe-hit h4, .pe-hit p { margin: 0; }
+  /* Columns by year: a value above the tallest, a year under some. */
+  .pe-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: 12rem; }
+  .pe-col { display: grid; grid-template-rows: minmax(0, 1fr) 1.4rem; min-width: 0; text-align: center; font-size: var(--fhi-text-small); }
+  .pe-col-plot { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: 0; border-bottom: 1px solid var(--fhi-line); }
+  /* Zero width, so a wide value can't push its column wider than the rest. */
+  .pe-col-plot b { display: flex; justify-content: center; width: 0; line-height: 1.3; white-space: nowrap; }
+  .pe-col-plot i { display: block; width: 100%; min-height: 1px; border-radius: 4px 4px 0 0; background-color: var(--dw-deny); }
+  .pe-col span { display: flex; justify-content: center; width: 0; margin: 0 auto; color: var(--fhi-muted); white-space: nowrap; }
   @media (min-width: 48em) {
     .dw-bars.pe-wide .dw-bar { grid-template-columns: minmax(11rem, 19rem) minmax(0, 1fr) 4.5rem; grid-template-areas: "nm tr val"; align-items: center; }
   }
@@ -76,6 +84,7 @@
                     <ul class="dw-list">
                         <li><a href="#act">What to check, by kind of care</a></li>
                         <li><a href="#lookup">Look up a hospital, hospice or home health agency</a></li>
+                        <li><a href="#by-state">See your state</a></li>
                         <li><a href="#act-ask">Three questions to ask any provider</a></li>
                         <li><a href="#act-bills">Your rights on bills</a></li>
                     </ul>
@@ -162,6 +171,33 @@
                     <li><b>Who made them.</b> The tracker's maker is an advocacy group critical of private equity. A private equity trade group partly funded the study. Both say they likely miss some hospitals.</li>
                 </ul>
             </div>
+            <div class="fhi-card" id="hospital-deals-chart">
+                <h3 class="fhi-card-title" id="hospital-deals-title">Hospital buyouts came in waves</h3>
+                <p>The study's list has {{ pe_lookup.history.hospitals }} general hospitals in private equity deals from {{ pe_lookup.history.first_year }} to {{ pe_lookup.history.last_year }}. Most of those deals have ended. Of the {{ pe_lookup.history.buyout_rows }} buyouts on it, {{ pe_lookup.history.still_held_rows }} show no later sale, stock listing, bankruptcy or closure.</p>
+                <div class="pe-cols" role="img" aria-label="Hospitals bought in private equity buyouts, by year of the deal, {{ pe_lookup.history.first_year }} to {{ pe_lookup.history.last_year }}. The most were {{ pe_lookup.history.top_years.0.value }} in {{ pe_lookup.history.top_years.0.year }} and {{ pe_lookup.history.top_years.1.value }} in {{ pe_lookup.history.top_years.1.year }}. The table below has every year.">
+                    {% for c in pe_lookup.history.years %}<div class="pe-col" title="{{ c.year }}: {{ c.value }}"><div class="pe-col-plot">{% if c.show %}<b class="dw-num">{{ c.value }}</b>{% endif %}<i style="height:{{ c.height }}%"></i></div><span>{{ c.tick }}</span></div>
+                    {% endfor %}
+                </div>
+                <p class="dw-note">Each column counts hospitals bought in buyouts that year. A hospital bought twice is counted in both years. One sale of a large hospital chain makes a tall column. The list also has {{ pe_lookup.history.other_rows }} smaller investments that aren't buyouts; they aren't drawn. <span id="hospital-deals-sure">(Study, Kim and others, 2026. How sure: medium. It counts sales, not who owns a hospital now)</span></p>
+<div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="hospital-deals-details">
+                    <summary><h4 class="fhi-accordion-question">The count for each year</h4></summary>
+                    <div class="fhi-accordion-body">
+                        <div class="dw-table-wrap">
+                            <table class="dw-table" id="hospital-deals-table">
+                                <caption class="fhi-visually-hidden">Hospitals bought in private equity buyouts, by year of the deal</caption>
+                                <thead><tr><th scope="col">Year</th><th scope="col">Hospitals bought in buyouts</th></tr></thead>
+                                <tbody>
+                                    {% for c in pe_lookup.history.years %}<tr><th scope="row">{{ c.year }}</th><td class="dw-num">{{ c.value }}</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </details>
+                </div>
+                <p class="dw-note">To see one hospital's deals, <a href="#lookup">look it up</a>.</p>
+            </div>
         </section>
 
         <section class="fhi-stack" id="medicare-files" aria-labelledby="medicare-files-title">
@@ -241,6 +277,29 @@
                 </div>
                 <p class="dw-note">Each count is a practice location for one kind of care. Bigger states have more offices, so a higher count doesn't mean a higher share. <span id="practices-sure">(Tracker, Brown University, 2026. How sure: medium. Deal databases miss small sales)</span></p>
             </div>
+            <div class="dw-two">
+                <div class="fhi-card" id="practices-years">
+                    <h3 class="fhi-card-title" id="practices-years-title">Practice locations by year of the deal</h3>
+                    <div class="pe-cols" role="img" aria-label="Practice locations bought through private equity deals, by year: {% for c in pe_practices.years %}{{ c.year }}, {{ c.value }}{% if not forloop.last %}; {% endif %}{% endfor %}.">
+                        {% for c in pe_practices.years %}<div class="pe-col"><div class="pe-col-plot"><b class="dw-num">{{ c.value }}</b><i style="height:{{ c.height }}%"></i></div><span>{{ c.tick }}</span></div>
+                        {% endfor %}
+                    </div>
+                    <p class="dw-note">The most were in {{ pe_practices.peak_year }}. These are locations in the year of each deal, not a running total of what private equity owns. <span>(Tracker, Brown University, 2026. How sure: medium)</span></p>
+                </div>
+                <div class="fhi-card" id="practices-zip">
+                    <h3 class="fhi-card-title">Check a ZIP code</h3>
+                    <p>See how many records Brown's data has for a ZIP code. It can't tell you which office, and it isn't a list of who owns an office today.</p>
+                    <form class="pe-lookup" id="zip-form" data-src="{% versioned 'private_equity_practice_zips.json' %}">
+                        <div class="fhi-field-group"><label class="fhi-label" for="zip-code">ZIP code</label>
+                            <input class="fhi-field" type="text" id="zip-code" name="zip" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+                        <button class="fhi-button fhi-button-primary" type="submit">Check</button>
+                    </form>
+                    <p class="dw-note" id="zip-status" role="status" aria-live="polite">Type a five-digit ZIP code.</p>
+                    <ul class="dw-list" id="zip-results"></ul>
+                    <p class="dw-note" id="zip-private">The check runs in your browser. The ZIP code you type isn't sent to us. <span>(Tracker, Brown University, 2026. How sure: low for one ZIP code. A record is one location for one kind of care in the year of a deal)</span></p>
+                    <noscript><p class="dw-note">The check needs JavaScript. The state table below works without it.</p></noscript>
+                </div>
+            </div>
             <div class="fhi-accordion">
                 <details class="fhi-accordion-item" id="practices-details">
                     <summary><h3 class="fhi-accordion-question" id="practices-table-title">The counts for each state</h3></summary>
@@ -288,6 +347,7 @@
                         <li id="lookup-estimated"><b>Estimated private equity-owned.</b> An owner on the record has a private equity fund's name, but we haven't confirmed the firm or that it still owns the company. No firm is named. <span class="dw-note">(FHI's match from Official records. How sure: low)</span></li>
                         <li id="lookup-said-yes"><b>Told Medicare it has a private equity owner.</b> The provider marked an owner that way on its enrollment form. <span class="dw-note">(Self-reported. How sure: low)</span></li>
                         <li id="lookup-research-list"><b>On a research list.</b> For general hospitals: a published list of private equity purchases shows this hospital was bought and shows no later sale. <span class="dw-note">(Study, Kim and others, 2026. How sure: medium)</span></li>
+                        <li id="lookup-history"><b>In private equity deals in the past.</b> For general hospitals: the same list records every deal it found for the hospital since {{ pe_lookup.history.first_year }}, and what came next. A past deal doesn't show who owns it today. <span class="dw-note">(Study, Kim and others, 2026. How sure: medium for the deal, none for today's owner)</span></li>
                         <li id="lookup-none"><b>Not on the list.</b> We could not verify private equity ownership from these sources. Most private equity owners don't show up in them.</li>
                     </ul>
                 </div>
@@ -296,14 +356,14 @@
                     <div class="dw-table-wrap">
                         <table class="dw-table" id="lookup-table">
                             <caption class="fhi-visually-hidden">Providers on the lookup list, by kind of provider and kind of sign</caption>
-                            <thead><tr><th scope="col">Kind of provider</th><th scope="col">On the list</th><th scope="col">Firm named</th><th scope="col">Estimated</th><th scope="col">Told Medicare yes</th><th scope="col">On the research list</th></tr></thead>
+                            <thead><tr><th scope="col">Kind of provider</th><th scope="col">On the list</th><th scope="col">Firm named</th><th scope="col">Estimated</th><th scope="col">Told Medicare yes</th><th scope="col">On the research list</th><th scope="col">Past deals only</th></tr></thead>
                             <tbody>
-                                {% for c in pe_lookup.counts %}<tr id="lookup-{{ c.key }}"><th scope="row">{{ c.label }}</th><td class="dw-num"><b>{{ c.listed }}</b></td><td class="dw-num">{{ c.named }}</td><td class="dw-num">{{ c.estimated }}</td><td class="dw-num">{{ c.said_yes }}</td><td class="dw-num">{{ c.on_list }}</td></tr>
+                                {% for c in pe_lookup.counts %}<tr id="lookup-{{ c.key }}"><th scope="row">{{ c.label }}</th><td class="dw-num"><b>{{ c.listed }}</b></td><td class="dw-num">{{ c.named }}</td><td class="dw-num">{{ c.estimated }}</td><td class="dw-num">{{ c.said_yes }}</td><td class="dw-num">{{ c.on_list }}</td><td class="dw-num">{{ c.history_only|default:"Not tracked" }}</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>
                     </div>
-                    <p class="dw-note">A provider can have more than one sign. Nursing homes aren't in the list, because fund names rarely appear on their records. For a nursing home, <a href="#act-nursing-home">see its owners on Care Compare</a>.</p>
+                    <p class="dw-note">A provider can have more than one sign. "Past deals only" are hospitals with a past deal on the research list and no sign of private equity today. Nursing homes aren't in the list, because fund names rarely appear on their records. For a nursing home, <a href="#act-nursing-home">see its owners on Care Compare</a>.</p>
                     <p class="dw-note" id="lookup-correct">See a mistake? <a href="{% url 'contact' %}">Tell us</a> and we'll check it.</p>
                 </div>
             </div>
@@ -320,6 +380,53 @@
                 </details>
             </div>
             {% endif %}
+        </section>
+
+        <section class="fhi-stack" id="by-state" aria-labelledby="by-state-section-title">
+            <h2 id="by-state-section-title">State by state</h2>
+            <p class="dw-answer">Across the country, at least {{ pe_lookup.by_state.us.share }} of Medicare's hospitals, hospices and home health agencies show a sign of private equity ownership. In {{ pe_lookup.by_state.top.0.name }} it is at least {{ pe_lookup.by_state.top.0.all.share }}.</p>
+            <p>These are floors, not full counts. A sign is any line from <a href="#lookup-meaning">our lookup</a> about today's owner. Most private equity owners leave no sign in these records, so the real shares are higher.</p>
+            <p class="dw-how"><a href="#method-by-state">How we got these numbers<span class="fhi-visually-hidden">: State by state</span></a></p>
+            <div class="fhi-card" id="by-state-chart" role="group" aria-labelledby="by-state-chart-title">
+                <h3 class="fhi-card-title" id="by-state-chart-title">The ten states with the highest share showing a sign</h3>
+                <p class="dw-note">Hospitals, hospices and home health agencies together. Under each name: how many show a sign, out of all in the state.</p>
+                <div class="dw-bars pe-wide pe-low">
+                    {% for st in pe_lookup.by_state.top %}<div class="dw-bar"><div class="dw-bar-name">{{ st.name }}<span class="dw-bar-tag">{{ st.all.n }} of {{ st.all.of }}</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:{{ st.width }}%"></div></div><div class="dw-bar-value dw-num">{{ st.all.share }}</div></div>
+                    {% endfor %}
+                </div>
+                <p class="dw-note" id="by-state-sure">A state can rank high because its providers report owners more fully, not only because more are private equity-owned. A small state's share moves a lot with a few providers. <span>(FHI's count from Official records and a research list. How sure: low)</span></p>
+            </div>
+            <div class="fhi-card" id="by-state-add">
+                <h3 class="fhi-card-title">What can be added together, and what can't</h3>
+                <ul class="dw-list">
+                    <li><b>The three Medicare columns can.</b> They come from the same files, count the same thing and share a date. So the table adds them into one share for each state.</li>
+                    <li><b>The doctors' office column can't.</b> It counts locations in deals over nine years, not who owns an office today. Nobody publishes a count of all offices to divide by, so it has no share.</li>
+                    <li><b>Hospital deals in the past aren't counted.</b> Only hospitals with a sign of private equity today are.</li>
+                </ul>
+            </div>
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="by-state-all-details">
+                    <summary><h3 class="fhi-accordion-question" id="by-state-all-title">Every state</h3></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <p>For each kind of provider: how many show a sign of private equity today, out of all in the state. The last column is Brown's count of practice locations in deals from {{ pe_practices.first_year }} to {{ pe_practices.last_year }}.</p>
+                        <div class="dw-table-wrap">
+                            <table class="dw-table" id="by-state-all-table">
+                                <caption class="fhi-visually-hidden">Providers showing a sign of private equity ownership, by state, beside practice locations in private equity deals</caption>
+                                <thead><tr><th scope="col">State</th>{% for label in pe_lookup.by_state.labels %}<th scope="col">{{ label }}</th>{% endfor %}<th scope="col">All three</th><th scope="col">Doctors' office locations in deals</th></tr></thead>
+                                <tbody>
+                                    {% for st in pe_lookup.by_state.rows %}<tr id="sign-{{ st.abbr }}"><th scope="row">{{ st.name }}</th>{% for c in st.cells %}<td class="dw-num">{{ c.n }} of {{ c.of }}</td>{% endfor %}<td class="dw-num"><b>{{ st.all.share }}</b> ({{ st.all.n }} of {{ st.all.of }})</td><td class="dw-num">{{ st.practices }}</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                                <tfoot>
+                                    <tr id="sign-us"><th scope="row">United States</th>{% for c in pe_lookup.by_state.us_kinds %}<td class="dw-num">{{ c.n }} of {{ c.of }} ({{ c.share }})</td>{% endfor %}<td class="dw-num"><b>{{ pe_lookup.by_state.us.share }}</b> ({{ pe_lookup.by_state.us.n }} of {{ pe_lookup.by_state.us.of }})</td><td class="dw-num">{{ pe_practices.records }}</td></tr>
+                                    <tr><th scope="row">Label and how sure</th><td colspan="4"><span class="dw-note">FHI's count from Official records and a research list. Low: a floor</span></td><td><span class="dw-note">Tracker. Medium</span></td></tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                        <p class="dw-note">The United States row includes providers in U.S. territories. A zero for doctors' offices means none in Brown's data, not none at all.</p>
+                    </div>
+                </details>
+            </div>
         </section>
 
         <section class="fhi-stack" id="research" aria-labelledby="research-title">
@@ -487,8 +594,8 @@
             <h2 id="more-data-title">Where to find more data like this</h2>
             <ul class="fhi-list">
                 <li><h3 class="fhi-card-title"><a href="https://pestakeholder.org/pesp-private-equity-hospital-tracker/">Private Equity Hospital Tracker</a></h3><p>A named list and map of hospitals the Private Equity Stakeholder Project counts as private equity-owned. An advocacy group's count, updated twice in 2026.</p></li>
-                <li><h3 class="fhi-card-title"><a href="https://cahpr.sph.brown.edu/private-equity-state-tracker">Brown University's Private Equity State Tracker</a></h3><p>Private equity deals for doctors' practices and hospitals by state, 2015 to 2023. It doesn't track later sales, and says its counts are underestimates. <a href="#practices">Our state counts from it</a>.</p></li>
-                <li><h3 class="fhi-card-title"><a href="https://github.com/sungilkim94/Kim-PE-Data">Hospital deal list from Kim and others</a></h3><p>Each short-term acute care hospital bought by private equity from 2000 to 2023, with sale dates. The data behind the 3.5% figure.</p></li>
+                <li><h3 class="fhi-card-title"><a href="https://cahpr.sph.brown.edu/private-equity-state-tracker">Brown University's Private Equity State Tracker</a></h3><p>Private equity deals for doctors' practices and hospitals by state, 2015 to 2023. It doesn't track later sales, and says its counts are underestimates. <a href="#practices">Our state counts and ZIP code check from it</a>.</p></li>
+                <li><h3 class="fhi-card-title"><a href="https://github.com/sungilkim94/Kim-PE-Data">Hospital deal list from Kim and others</a></h3><p>Each short-term acute care hospital bought by private equity from 2000 to 2023, with sale dates. The data behind the 3.5% figure, <a href="#hospital-deals-chart">our chart of buyouts by year</a> and the past deals in <a href="#lookup">our lookup</a>.</p></li>
                 <li><h3 class="fhi-card-title"><a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/skilled-nursing-facility-all-owners">CMS ownership files</a></h3><p>Every owner each Medicare nursing home, hospital, hospice and home health agency reported. Free to download. No ads.</p></li>
             </ul>
             <p class="fhi-notice fhi-notice-info" id="join-forces-pe">Know a public data source we should include? Send it our way. <a href="{% url 'contact' %}">Get in touch</a>.</p>
@@ -537,6 +644,7 @@
                                 <li><b>Source:</b> Singh and others, <a href="https://doi.org/10.26300/xfj4-s836">Private Equity State Tracker</a>, Brown University School of Public Health, 2026. We downloaded its data on December 21, 2026.</li>
                                 <li><b>How they built it:</b> from the PitchBook deal database and Medicare's records of where clinicians practice, checked by hand against industry reports, press releases and company sites.</li>
                                 <li><b>What we count:</b> each row of their data, which they describe as a private equity-affiliated practice location: a state, a kind of care, a ZIP code and the year of the deal. We add the rows up by state. We leave out their hospital rows, which come from the list our lookup already uses.</li>
+                                <li><b>ZIP codes:</b> the check counts their rows for a ZIP code, by kind of care and year. We keep every row as they have it, so two rows that look alike count as two. One row can't be tied to a named office.</li>
                                 <li><b>Limits:</b> nine kinds of care only. Deals from {{ pe_practices.first_year }} to {{ pe_practices.last_year }} only. No practice names, and nothing on later sales or closures.</li>
                             </ol>
                             <p class="dw-back"><a href="#practices">Back to Doctors' offices</a></p>
@@ -549,9 +657,21 @@
                                 <li><b>Naming a firm:</b> we name a firm only after reading a page that shows it owns the provider's parent company and finding no later sale: the firm's or company's own site, a securities filing, or a news report that the sale closed. A firm that only holds shares of a publicly traded company isn't named.</li>
                                 <li><b>Estimated:</b> everything we matched but haven't confirmed that way. We keep those firm names off this page.</li>
                                 <li><b>Research list:</b> Kim and others, <a href="https://doi.org/10.1093/haschl/qxag071">"A Practitioner's Guide to Using Data on Private Equity Hospital Acquisitions"</a>, Health Affairs Scholar, 2026, and its <a href="https://github.com/sungilkim94/Kim-PE-Data">public data</a>, version 1.4.1 of November 6, 2026. We list hospitals from buyouts the data marks as ongoing, matched by Medicare number. It covers general hospitals for short stays, with sales through 2023. The same data underlies the 3.5% estimate above, whose authors disclose partial support from the American Investment Council.</li>
+                                <li><b>Past deals:</b> from the same data, every deal it records for a hospital that is in Medicare's enrollment file today, matched by Medicare number: buyouts, smaller investments, and for buyouts what came next. The links are the researchers' own sources. We name no firm or hospital chain from it. Hospitals on the list that aren't in today's file, such as ones that closed, aren't shown.</li>
                                 <li><b>Limits:</b> a match can be out of date, since Medicare's records lag sales. The list can't show owners that don't appear on a provider's record at all.</li>
                             </ol>
                             <p class="dw-back"><a href="#lookup">Back to Look up a provider</a></p>
+                        </div>
+                        <div class="dw-method" id="method-by-state">
+                            <h3 class="fhi-card-title">State by state</h3>
+                            <ol class="dw-sources">
+                                <li><b>What is counted:</b> hospitals, hospices and home health agencies on our lookup with at least one sign about today's owner: a named firm, an estimated match, a yes to Medicare's private equity question, or a buyout the research list shows as ongoing. A provider with two signs counts once.</li>
+                                <li><b>Out of:</b> every provider of that kind in the state in the same CMS enrollment files.</li>
+                                <li><b>Why "at least":</b> the signs miss owners that don't appear on a provider's Medicare record. They also include estimated matches we haven't confirmed, so a state's count can hold some that have since been sold.</li>
+                                <li><b>A check:</b> across the country our shares are {% for c in pe_lookup.by_state.us_kinds %}{{ c.share }} of {{ c.label|lower }}{% if forloop.revcounter == 2 %} and {% elif not forloop.last %}, {% endif %}{% endfor %}. Those sit close to the published estimates <a href="#how-much">above</a>, which use other methods. That is some comfort, not proof.</li>
+                                <li><b>Doctors' offices:</b> Brown's count for the state, as in <a href="#practices">Doctors' offices</a>. It is shown beside the shares and never added to them.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#by-state">Back to State by state</a></p>
                         </div>
                         <div class="dw-method" id="method-research">
                             <h3 class="fhi-card-title">What research found</h3>

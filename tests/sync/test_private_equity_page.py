@@ -398,7 +398,7 @@ class PrivateEquityLookupPageTest(TestCase):
         self.assertEqual(self.soup.find(id="lookup-status")["aria-live"], "polite")
 
     def test_each_kind_of_sign_is_explained_with_how_sure(self):
-        for item in ("lookup-named", "lookup-estimated", "lookup-said-yes", "lookup-research-list"):
+        for item in ("lookup-named", "lookup-estimated", "lookup-said-yes", "lookup-research-list", "lookup-history"):
             self.assertRegex(_text(self.soup.find(id=item)), r"How sure: (medium|low)", item)
         self.assertIn("No firm is named", _text(self.soup.find(id="lookup-estimated")))
         self.assertIn("could not verify", _text(self.soup.find(id="lookup-none")))
@@ -408,9 +408,15 @@ class PrivateEquityLookupPageTest(TestCase):
             row = self.soup.find(id=f"lookup-{key}")
             self.assertEqual(
                 [_text(cell) for cell in row.find_all("td")],
-                [f"{c[k]:,}" for k in ("listed", "named", "estimated", "said_yes", "on_list")],
+                [f"{c[k]:,}" for k in ("listed", "named", "estimated", "said_yes", "on_list")]
+                + [f"{c['history_only']:,}" if "history_only" in c else "Not tracked"],
                 key,
             )
+
+    def test_a_past_deal_is_never_called_todays_owner(self):
+        self.assertIn("doesn't show who owns it today", _text(self.soup.find(id="lookup-history")))
+        js = (ROOT / "fighthealthinsurance" / "static" / "js" / "private_equity.js").read_text()
+        self.assertIn("A past deal doesn't show who owns it today.", js)
 
     def test_every_named_firm_shows_its_source(self):
         shown = self.soup.select("#lookup-firms li")
@@ -434,9 +440,43 @@ class PrivateEquityLookupBundleTest(TestCase):
 
     def test_every_provider_has_a_sign_and_only_the_expected_fields(self):
         for p in LOOKUP["providers"]:
-            self.assertLessEqual(set(p), {"t", "n", "c", "s", "o", "f", "e", "y", "k"})
-            self.assertTrue({"f", "e", "y", "k"} & set(p), p["n"])
+            self.assertLessEqual(set(p), {"t", "n", "c", "s", "o", "f", "e", "y", "k", "h"})
+            self.assertTrue({"f", "e", "y", "k", "h"} & set(p), p["n"])
             self.assertIn(p["t"], "HCA")
+
+    def test_past_deals_are_for_hospitals_only_and_point_at_real_deals(self):
+        for p in LOOKUP["providers"]:
+            if "h" in p:
+                self.assertEqual(p["t"], "H", p["n"])
+                self.assertTrue(p["h"], p["n"])
+                years = [LOOKUP["deals"][i]["y"] for i in p["h"]]
+                self.assertEqual(years, sorted(years), p["n"])
+            # Held today on the research list means a buyout it shows as ongoing.
+            if "k" in p:
+                self.assertTrue(any(LOOKUP["deals"][i]["t"] == "L" and LOOKUP["deals"][i]["xt"] == "O" for i in p["h"]), p["n"])
+
+    def test_a_deal_holds_years_types_and_https_links_only(self):
+        for d in LOOKUP["deals"]:
+            self.assertLessEqual(set(d), {"y", "t", "x", "xt", "a", "xl", "u"})
+            self.assertIn(d["t"], "LGP")
+            for link in (d.get("a"), d.get("xl")):
+                self.assertTrue(link is None or link.startswith("https://"), d)
+            if d["t"] != "L":
+                # Exits are tracked for buyouts only.
+                self.assertFalse({"x", "xt", "xl"} & set(d), d)
+            elif "x" in d:
+                self.assertGreaterEqual(d["x"], d["y"])
+                self.assertIn(d["xt"], "IPMBC")
+
+    def test_the_counts_split_signs_today_from_past_deals(self):
+        hospitals = [p for p in LOOKUP["providers"] if p["t"] == "H"]
+        c = LOOKUP["counts"]["hospitals"]
+        today = [p for p in hospitals if {"f", "e", "y", "k"} & set(p)]
+        self.assertEqual(c["signs"], len(today))
+        self.assertEqual(c["history_only"], len(hospitals) - len(today))
+        self.assertEqual(c["history"], sum("h" in p for p in hospitals))
+        for key in ("hospices", "home_health"):
+            self.assertEqual(LOOKUP["counts"][key]["signs"], LOOKUP["counts"][key]["listed"])
 
     def test_no_nursing_homes_and_counts_add_up(self):
         self.assertNotIn("nursing_homes", LOOKUP["counts"])
@@ -447,6 +487,14 @@ class PrivateEquityLookupBundleTest(TestCase):
         with (ROOT / "scripts" / "private_equity" / "confirmed_firms.csv").open(newline="") as f:
             ok = {(r["firm"], r["portfolio_company"], r["source_url"]) for r in csv.DictReader(f) if r["status"] == "CONFIRMED_CURRENT" and r["read_directly"] == "yes" and r["source_url"].startswith("https://") and r["quote"]}
         self.assertEqual({(x["firm"], x["company"], x["url"]) for x in LOOKUP["firms"]}, ok)
+
+
+DEAL_COLS = ["hospital_id", "hospital_cms_id", "deal_year", "hospital_name", "deal_type", "deal_announcement_link", "deal_closing_link", "deal_exit_type", "deal_exit_date", "deal_exit_link", "lbo_ambigious_flag"]
+
+
+def _deal(ccn, year, kind, exit_type, bought="", exit_date="", exit_link=""):
+    """One row of the research list, as its spreadsheet has it."""
+    return ["H-" + ccn, ccn, year, "Hospital " + ccn, kind, "", bought, exit_type, exit_date, exit_link, "0"]
 
 
 class PrivateEquityLookupBuilderTest(TestCase):
@@ -498,7 +546,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
             self._csv(
                 raw / "Hospital_Enrollments_2026.01.01.csv",
                 enroll,
-                [["H1", "AL", "010006", "P", "RIVER LLC", "RIVER MEDICAL CENTER", "FLORENCE", "AL"], ["H2", "AL", "01S006", "P", "RIVER LLC", "RIVER UNIT", "FLORENCE", "AL"]],
+                [["H1", "AL", "010006", "P", "RIVER LLC", "RIVER MEDICAL CENTER", "FLORENCE", "AL"], ["H2", "AL", "01S006", "P", "RIVER LLC", "RIVER UNIT", "FLORENCE", "AL"], ["H3", "OH", "010007", "P", "LAKE MEDICAL CENTER", "LAKE MEDICAL CENTER", "AKRON", "OH"]],
             )
             reviewed = self._csv(
                 raw / "reviewed.csv",
@@ -512,15 +560,23 @@ class PrivateEquityLookupBuilderTest(TestCase):
             )
             deals = self._csv(
                 raw / "deals.csv",
-                ["hospital_cms_id", "deal_year", "deal_type", "deal_exit_type"],
-                [["010006", "2021", "LBO", "Ongoing"], ["019999", "2018", "LBO", "IPO"], ["010007", "2018", "PIPE", ""]],
+                DEAL_COLS,
+                [
+                    _deal("010006", "2021", "LBO", "Ongoing", bought="https://example.com/bought"),
+                    _deal("010006", "2010", "LBO", "PE-to-PE", exit_date="44348", exit_link="https://example.com/sold"),
+                    _deal("019999", "2018", "LBO", "IPO", exit_date="43800"),
+                    _deal("010007", "2018", "PIPE", "", bought="not a link"),
+                ],
             )
-            return build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals))
+            history, summary = build.hospital_history(deals)
+            got = build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals), history)
+            got["hospital_deals"] = summary
+            return got
 
     def test_who_is_named_estimated_or_left_out(self):
         got = self._build()
         by_name = {p["n"]: p for p in got["providers"]}
-        self.assertEqual(set(by_name), {"Alpha Hospice", "Beta Care Llc", "Epsilon Hospice", "Eta Hospice", "River Medical Center"})
+        self.assertEqual(set(by_name) - {"Lake Medical Center"}, {"Alpha Hospice", "Beta Care Llc", "Epsilon Hospice", "Eta Hospice", "River Medical Center"})
         self.assertEqual(got["firms"], [{"firm": "Marie Curie Partners", "company": "Alpha Care", "url": "https://example.com/alpha"}])
         self.assertEqual(by_name["Alpha Hospice"]["f"], [0])
         self.assertEqual(by_name["Eta Hospice"].get("e"), 1)
@@ -534,7 +590,43 @@ class PrivateEquityLookupBuilderTest(TestCase):
         self.assertEqual(by_name["River Medical Center"]["k"], "2021")
         self.assertNotIn("Ada Lovelace Capital", json.dumps(got))
         self.assertNotIn("Grace Hopper Equity", json.dumps(got))
-        self.assertEqual(got["counts"]["hospices"], {"label": "Hospices", "as_of": "2026-01-01", "listed": 4, "named": 1, "estimated": 2, "said_yes": 2, "on_list": 0})
+        self.assertEqual(got["counts"]["hospices"], {"label": "Hospices", "as_of": "2026-01-01", "listed": 4, "named": 1, "estimated": 2, "said_yes": 2, "on_list": 0, "signs": 4})
+
+    def test_a_hospitals_deals_are_listed_oldest_first_with_what_came_next(self):
+        got = self._build()
+        river = next(p for p in got["providers"] if p["n"] == "River Medical Center")
+        self.assertEqual(
+            [got["deals"][i] for i in river["h"]],
+            [
+                {"y": 2010, "t": "L", "xt": "P", "x": 2021, "xl": "https://example.com/sold"},
+                {"y": 2021, "t": "L", "xt": "O", "a": "https://example.com/bought"},
+            ],
+        )
+        self.assertEqual(river["k"], "2021")
+
+    def test_a_hospital_with_only_a_smaller_investment_is_listed_as_past_only(self):
+        got = self._build()
+        lake = next(p for p in got["providers"] if p["n"] == "Lake Medical Center")
+        # No sign about today's owner, no exit fields, and a non-https link is dropped.
+        self.assertEqual(lake, {"t": "H", "n": "Lake Medical Center", "c": "Akron", "s": "OH", "h": lake["h"]})
+        self.assertEqual([got["deals"][i] for i in lake["h"]], [{"y": 2018, "t": "P"}])
+        self.assertEqual({k: got["counts"]["hospitals"][k] for k in ("signs", "history", "history_only")}, {"signs": 1, "history": 2, "history_only": 1})
+
+    def test_the_summary_counts_the_whole_list_by_year(self):
+        summary = self._build()["hospital_deals"]
+        self.assertEqual((summary["rows"], summary["buyout_rows"], summary["other_rows"], summary["still_held_rows"]), (4, 3, 1, 1))
+        self.assertEqual(summary["years"][0], [2010, 1, 0])
+        self.assertEqual(summary["years"][-1], [2021, 1, 0])
+        self.assertEqual(dict((y, (b, o)) for y, b, o in summary["years"])[2018], (1, 1))
+        self.assertEqual(len(summary["years"]), 12)
+
+    def test_deal_rows_with_an_unknown_type_or_a_bad_year_stop_the_build(self):
+        build = _lookup_builder()
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad in (_deal("010006", "2021", "Buyout", "Ongoing"), _deal("010006", "2021", "LBO", "Sold"), _deal("010006", "21", "LBO", "Ongoing"), _deal("010006", "2021", "LBO", "IPO", exit_date="soon"), _deal("010006", "2021", "LBO", "IPO", exit_date="40000")):
+                path = self._csv(Path(tmp) / "deals.csv", DEAL_COLS, [bad])
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    build.hospital_history(path)
 
 
 PRACTICES = json.loads((ROOT / "fighthealthinsurance" / "static" / "private_equity_practices.json").read_text())
@@ -596,8 +688,11 @@ class PrivateEquityPracticesBuilderTest(TestCase):
             path = Path(tmp) / "data.csv"
             with path.open("w", newline="") as f:
                 csv.writer(f).writerows([cols] + rows)
-            got = build.build(path)
+            got, zips = build.build(path)
             self.assertEqual((got["records"], got["first_year"], got["last_year"]), (4, 2016, 2023))
+            self.assertEqual([y["records"] for y in got["years"]], [1, 0, 0, 1, 0, 1, 0, 1])
+            self.assertEqual(zips["kinds"], ["Skin care", "Cancer care"])
+            self.assertEqual(zips["zips"], {"44101": [[0, 2016, 1], [1, 2021, 1]], "44102": [[0, 2019, 1]], "50301": [[0, 2023, 1]]})
             self.assertEqual(got["specialties"], [{"name": "Skin care", "records": 3}, {"name": "Cancer care", "records": 1}])
             self.assertEqual(got["states"], [{"name": "Iowa", "records": 1, "by_specialty": [1, 0]}, {"name": "Ohio", "records": 3, "by_specialty": [2, 1]}])
             with path.open("a", newline="") as f:
@@ -655,12 +750,151 @@ class PrivateEquityBuildersRefuseBadInputTest(TestCase):
         cols = ["State", "Segment of Practice", "Specialty", "Zip", "Financing Year"]
         good = ["Ohio", "Physician Practice", "Dermatology", "44101.0", "2016.0"]
         with tempfile.TemporaryDirectory() as tmp:
-            for bad in (["Ohio", "Physician Practise", "Dermatology", "44101.0", "2016.0"], ["Ohoi", *good[1:]], ["", *good[1:]], [*good[:4], "2016.5"], [*good[:4], ""]):
+            for bad in (["Ohio", "Physician Practise", "Dermatology", "44101.0", "2016.0"], ["Ohoi", *good[1:]], ["", *good[1:]], [*good[:4], "2016.5"], [*good[:4], ""], [*good[:3], "", "2016.0"], [*good[:3], "441011", "2016.0"], [*good[:3], "4410A", "2016.0"]):
                 path = self._write(Path(tmp) / "d.csv", [cols, good, bad])
                 with self.assertRaises(SystemExit, msg=str(bad)):
                     build.build(path)
 
     def test_the_page_script_links_only_https_sources(self):
         js = (ROOT / "fighthealthinsurance" / "static" / "js" / "private_equity.js").read_text()
-        self.assertIn("href.startsWith('https://')", js)
+        self.assertEqual(js.count(".href="), js.count("href.startsWith('https://')"))
         self.assertNotIn("innerHTML", js)
+
+    def test_a_zip_code_keeps_its_leading_zero_and_repeated_rows(self):
+        spec = importlib.util.spec_from_file_location("pe_build_practices", ROOT / "scripts" / "private_equity" / "build_practices.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        cols = ["State", "Segment of Practice", "Specialty", "Zip", "Financing Year"]
+        row = ["Massachusetts", "Physician Practice", "Dermatology", "2139.0", "2016.0"]
+        with tempfile.TemporaryDirectory() as tmp:
+            _, zips = build.build(self._write(Path(tmp) / "d.csv", [cols, row, row]))
+        self.assertEqual(zips["zips"], {"02139": [[0, 2016, 2]]})
+
+
+ZIPS = json.loads((ROOT / "fighthealthinsurance" / "static" / "private_equity_practice_zips.json").read_text())
+
+
+class PrivateEquityZipCheckTest(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
+
+    def test_the_zip_bundle_holds_every_practice_record_and_nothing_else(self):
+        self.assertEqual(sum(n for rows in ZIPS["zips"].values() for _, _, n in rows), PRACTICES["records"])
+        self.assertEqual(ZIPS["kinds"], [s["name"] for s in PRACTICES["specialties"]])
+        for code, rows in ZIPS["zips"].items():
+            self.assertRegex(code, r"^\d{5}$")
+            for kind, year, n in rows:
+                self.assertIn(kind, range(len(ZIPS["kinds"])))
+                self.assertIn(year, range(PRACTICES["first_year"], PRACTICES["last_year"] + 1))
+                self.assertGreater(n, 0)
+
+    def test_the_form_is_labelled_and_says_what_a_record_is_not(self):
+        form = self.soup.find(id="zip-form")
+        self.assertIn("private_equity_practice_zips.json", form["data-src"])
+        self.assertIsNotNone(self.soup.find("label", attrs={"for": "zip-code"}))
+        self.assertEqual(self.soup.find(id="zip-status")["aria-live"], "polite")
+        card = _text(self.soup.find(id="practices-zip"))
+        self.assertIn("can't tell you which office", card)
+        self.assertIn("isn't sent to us", card)
+        self.assertIn("How sure: low", card)
+
+    def test_the_script_speaks_of_records_never_of_your_practice(self):
+        js = (ROOT / "fighthealthinsurance" / "static" / "js" / "private_equity.js").read_text()
+        self.assertIn("in ZIP code ${zip}", js)
+        self.assertIn("That isn't proof there were no sales there", js)
+        self.assertNotRegex(js, r"your (practice|office|doctor)")
+
+
+class PrivateEquityTrendsTest(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
+
+    def test_practice_locations_by_year_match_the_bundle(self):
+        cols = self.soup.select("#practices-years .pe-col")
+        self.assertEqual(
+            [(_text(c.find("span")), _text(c.find("b"))) for c in cols],
+            [(str(y["year"]), f"{y['records']:,}") for y in PRACTICES["years"]],
+        )
+        self.assertIn("not a running total", _text(self.soup.find(id="practices-years")))
+
+    def test_hospital_buyouts_by_year_match_the_bundle(self):
+        deals = LOOKUP["hospital_deals"]
+        rows = self.soup.select("#hospital-deals-table tbody tr")
+        self.assertEqual(
+            [(_text(r.find("th")), _text(r.find("td"))) for r in rows],
+            [(str(year), f"{bought:,}") for year, bought, _ in deals["years"]],
+        )
+        self.assertEqual(len(self.soup.select("#hospital-deals-chart .pe-col")), len(deals["years"]))
+        card = _text(self.soup.find(id="hospital-deals-chart"))
+        self.assertIn(f"{deals['hospitals']:,} general hospitals", card)
+        self.assertIn(f"Of the {deals['buyout_rows']} buyouts on it, {deals['still_held_rows']} show no later sale", card)
+        self.assertIn("How sure: medium", _text(self.soup.find(id="hospital-deals-sure")))
+
+    def test_the_two_series_are_separate_charts(self):
+        # Brown counts locations and the study counts hospitals: never one chart.
+        self.assertIsNone(self.soup.select_one("#practices #hospital-deals-chart"))
+        self.assertIsNone(self.soup.select_one("#how-much #practices-years"))
+
+    def test_every_column_chart_has_a_text_alternative(self):
+        for chart in self.soup.select(".pe-cols"):
+            self.assertEqual(chart["role"], "img")
+            self.assertGreater(len(chart["aria-label"]), 40)
+
+
+class PrivateEquityByStateTest(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.soup = BeautifulSoup(Client().get(reverse("private-equity")).content.decode(), "html.parser")
+        cls.kinds = [("hospitals", "H"), ("hospices", "C"), ("home_health", "A")]
+        cls.by_key = {s["key"]: s for s in BUNDLE["settings"]}
+
+    def _signs(self, state: str, letter: str) -> int:
+        return sum(1 for p in LOOKUP["providers"] if p["s"] == state and p["t"] == letter and {"f", "e", "y", "k"} & set(p))
+
+    def test_every_state_row_matches_the_bundles(self):
+        practices = {s["name"]: f"{s['records']:,}" for s in PRACTICES["states"]}
+        rows = self.soup.select("#by-state-all-table tbody tr")
+        self.assertEqual(len(rows), 51)
+        for row in rows:
+            abbr = row["id"].removeprefix("sign-")
+            pairs = [(self._signs(abbr, letter), self.by_key[key]["by_state"][abbr]["providers"]) for key, letter in self.kinds]
+            n, of = sum(a for a, _ in pairs), sum(b for _, b in pairs)
+            self.assertEqual(
+                [_text(c) for c in row.find_all("td")],
+                [f"{a:,} of {b:,}" for a, b in pairs] + [f"{_pct(n, of)} ({n:,} of {of:,})", practices.get(_text(row.find("th")), "0")],
+                abbr,
+            )
+
+    def test_a_past_hospital_deal_is_not_counted_as_a_sign(self):
+        past_only = sum(1 for p in LOOKUP["providers"] if set(p) & {"h"} and not {"f", "e", "y", "k"} & set(p))
+        self.assertGreater(past_only, 0)
+        us = _text(self.soup.select_one("#sign-us td"))
+        self.assertTrue(us.startswith(f"{LOOKUP['counts']['hospitals']['signs']:,} of "), us)
+
+    def test_the_chart_is_the_ten_highest_shares(self):
+        shares = []
+        for abbr in self.by_key["hospitals"]["by_state"]:
+            n = sum(self._signs(abbr, letter) for _, letter in self.kinds)
+            of = sum(self.by_key[key]["by_state"][abbr]["providers"] for key, _ in self.kinds)
+            shares.append((n / of, f"{n:,} of {of:,}"))
+        top = [tag for _, tag in sorted(shares, key=lambda s: -s[0])[:10]]
+        self.assertEqual([_text(b.select_one(".dw-bar-tag")) for b in self.soup.select("#by-state-chart .dw-bar")], top)
+
+    def test_the_headline_and_the_notes_call_it_a_floor(self):
+        section = self.soup.find(id="by-state")
+        self.assertRegex(_text(section.select_one(".dw-answer")), r"at least \d+% of Medicare's hospitals")
+        self.assertIn("floors, not full counts", _text(section))
+        self.assertIn("How sure: low", _text(self.soup.find(id="by-state-sure")))
+
+    def test_practice_locations_are_beside_the_shares_and_never_added_in(self):
+        self.assertIn("The doctors' office column can't", _text(self.soup.find(id="by-state-add")))
+        self.assertIn("never added to them", _text(self.soup.find(id="method-by-state")))
+        us = self.soup.find(id="sign-us").find_all("td")
+        total = sum(LOOKUP["counts"][key]["signs"] for key, _ in self.kinds)
+        self.assertIn(f"({total:,} of ", _text(us[3]))
+        self.assertEqual(_text(us[4]), f"{PRACTICES['records']:,}")

@@ -7,6 +7,7 @@ import math
 import os
 import random
 import re
+import collections
 import functools
 import secrets
 import time
@@ -648,6 +649,25 @@ def private_equity_numbers() -> dict[str, typing.Any]:
     return {"settings": settings_, "states": states}
 
 
+def _year_columns(
+    pairs: list[tuple[int, int]], label_top: int, tick_every: int
+) -> list[dict[str, typing.Any]]:
+    """Columns for a by-year chart: heights leave room above for a value,
+    shown on the ``label_top`` tallest; a year tick every ``tick_every``."""
+    peak = max(n for _, n in pairs) or 1
+    labelled = sorted((n for _, n in pairs), reverse=True)[:label_top]
+    return [
+        {
+            "year": year,
+            "value": f"{n:,}",
+            "height": round(85 * n / peak, 1),
+            "show": n > 0 and n >= labelled[-1],
+            "tick": year if year % tick_every == 0 else "",
+        }
+        for year, n in pairs
+    ]
+
+
 @functools.lru_cache(maxsize=1)
 def private_equity_practices() -> dict[str, typing.Any]:
     """Private equity deals for doctors' practices by state and kind of care,
@@ -655,12 +675,15 @@ def private_equity_practices() -> dict[str, typing.Any]:
     text = read_static_text("private_equity_practices.json")
     if text is None:
         raise ImproperlyConfigured("static/private_equity_practices.json is missing")
-    bundle = json.loads(text)
+    bundle: dict[str, typing.Any] = json.loads(text)
     top = bundle["specialties"][0]["records"]
     for s in bundle["specialties"]:
         s["width"] = round(100 * s["records"] / top, 1)
         s["records"] = f"{s['records']:,}"
     bundle["top_states"] = sorted(bundle["states"], key=lambda s: -s["records"])[:3]
+    years = [(y["year"], y["records"]) for y in bundle["years"]]
+    bundle["years"] = _year_columns(years, len(years), 1)
+    bundle["peak_year"] = max(years, key=lambda y: y[1])[0]
     for st in bundle["states"]:
         st["records"] = f"{st['records']:,}"
     bundle["records"] = f"{bundle['records']:,}"
@@ -683,7 +706,99 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
         {"name": f["firm"], "company": f["company"], "url": f["url"]}
         for f in bundle["firms"]
     ]
-    return {"counts": counts, "firms": firms}
+    deals = bundle["hospital_deals"]
+    buyouts = [(year, bought) for year, bought, _ in deals["years"]]
+    history = {
+        "hospitals": f"{deals['hospitals']:,}",
+        "buyout_rows": f"{deals['buyout_rows']:,}",
+        "other_rows": f"{deals['other_rows']:,}",
+        "still_held_rows": f"{deals['still_held_rows']:,}",
+        "first_year": deals["first_year"],
+        "last_year": deals["last_year"],
+        "years": _year_columns(buyouts, 4, 5),
+        "top_years": [
+            {"year": year, "value": f"{n:,}"}
+            for year, n in sorted(buyouts, key=lambda b: -b[1])[:2]
+        ],
+    }
+    return {
+        "counts": counts,
+        "firms": firms,
+        "history": history,
+        "by_state": _private_equity_by_state(bundle),
+    }
+
+
+def _private_equity_by_state(lookup: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """For each state: providers on the lookup with a sign of private equity
+    today, out of all Medicare providers of that kind (static/private_equity.json),
+    beside Brown's practice records. The two are never added together."""
+    from fighthealthinsurance.state_help import get_state_help_by_abbreviation
+
+    text = read_static_text("private_equity.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity.json is missing")
+    kinds = [
+        (s["key"], letter, s)
+        for s in json.loads(text)["settings"]
+        for key, letter in (("hospitals", "H"), ("hospices", "C"), ("home_health", "A"))
+        if s["key"] == key
+    ]
+    signs: collections.Counter = collections.Counter(
+        (p["s"], p["t"])
+        for p in lookup["providers"]
+        if any(k in p for k in ("f", "e", "y", "k"))
+    )
+    practices = {s["name"]: s["records"] for s in private_equity_practices()["states"]}
+
+    def cell(n: int, of: int) -> dict[str, typing.Any]:
+        share = 100 * n / of if of else 0
+        return {
+            "n": f"{n:,}",
+            "of": f"{of:,}",
+            "share": f"{round(share)}%" if of else "",
+            "share_value": share,
+        }
+
+    rows = []
+    for abbr in kinds[0][2]["by_state"]:
+        help_ = get_state_help_by_abbreviation(abbr)
+        name = help_.name if help_ else abbr
+        counts = [
+            (signs[(abbr, letter)], s["by_state"][abbr]["providers"])
+            for _, letter, s in kinds
+        ]
+        rows.append(
+            {
+                "abbr": abbr,
+                "name": name,
+                "cells": [cell(n, of) for n, of in counts],
+                "all": cell(sum(n for n, _ in counts), sum(of for _, of in counts)),
+                "practices": practices.get(name, "0"),
+            }
+        )
+    rows.sort(key=lambda r: r["name"])
+    top = sorted(rows, key=lambda r: -r["all"]["share_value"])[:10]
+    peak = top[0]["all"]["share_value"] or 1
+    us = cell(
+        sum(lookup["counts"][key]["signs"] for key, _, _ in kinds),
+        sum(s["us"]["providers"] for _, _, s in kinds),
+    )
+    return {
+        "labels": [s["label"] for _, _, s in kinds],
+        "rows": rows,
+        "top": [
+            {**r, "width": round(100 * r["all"]["share_value"] / peak, 1)} for r in top
+        ],
+        "us": us,
+        "us_kinds": [
+            {
+                "label": s["label"],
+                **cell(lookup["counts"][key]["signs"], s["us"]["providers"]),
+            }
+            for key, _, s in kinds
+        ],
+    }
 
 
 class PrivateEquityView(StaticIshView):

@@ -1,10 +1,11 @@
 // Private equity page (templates/private_equity.html). Plain script, no build
-// step: the provider lookup, over static/private_equity_lookup.json. Every
-// string from the bundle goes in with textContent.
+// step: the provider lookup, over static/private_equity_lookup.json, and the
+// ZIP search, over static/private_equity_practice_zips.json. Every string
+// from a bundle goes in with textContent.
 (function(){
-const ROOT=document.getElementById('lookup-form');
-if(!ROOT)return;
 const $=id=>document.getElementById(id);
+const ROOT=$('lookup-form');
+if(!ROOT)return;
 const OUT=$('lookup-results'),STATUS=$('lookup-status'),STATE=$('lookup-state'),KIND=$('lookup-kind'),NAME=$('lookup-name');
 const KINDS={H:'Hospital',C:'Hospice',A:'Home health agency'};
 const MAX=40;
@@ -18,6 +19,21 @@ function line(li,bold,rest,href,linkText){
   const p=el('p');p.append(el('b','',bold));if(rest)p.append(' '+rest);
   if(href&&href.startsWith('https://')){const a=el('a','',linkText);a.href=href;p.append(' ',a,'.');}
   li.append(p);
+}
+// One deal from the research list, in plain words. Exits are tracked for buyouts only.
+const EXITS={I:"its owner's shares began trading on the stock market. The list counts that as private equity leaving, though a firm may keep a stake",P:'sold to another private equity owner',M:'sold to or merged with another company',B:'its owner went into bankruptcy',C:'the hospital closed'};
+function deal(ul,d){
+  const li=el('li');
+  const bought=d.t==='L'?'bought in a private equity buyout':d.t==='P'?"a private equity firm bought shares in its owner, a company on the stock market. Not a buyout":'a private equity firm made a smaller investment in its owner. Not a buyout';
+  li.append(`${d.y}: ${bought}.`);
+  if(d.u)li.append(' The researchers mark this deal as unclear.');
+  if(d.t==='L'){
+    if(d.xt==='O')li.append(' The list shows no later sale.');
+    else if(EXITS[d.xt])li.append(` ${d.x?d.x+': ':'Later: '}${EXITS[d.xt]}.`);
+    else li.append(" The list doesn't say what happened next.");
+  }
+  for(const [href,text] of [[d.a,'Source for the deal'],[d.xl,'Source for what came next']])if(href&&href.startsWith('https://')){const a=el('a','',text);a.href=href;li.append(' ',a,'.');}
+  ul.append(li);
 }
 function show(){
   OUT.replaceChildren();
@@ -34,6 +50,11 @@ function show(){
     if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record looks like a private equity fund. We haven't confirmed the firm, so we don't name it.");
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
     if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list shows no later sale.`);
+    if(p.h){
+      if(!p.k)line(li,'In private equity deals in the past, on a research list.',"A past deal doesn't show who owns it today.");
+      const ul=el('ul','dw-list');for(const i of p.h)deal(ul,DATA.deals[i]);
+      li.append(el('p','dw-note','What the research list records for this hospital:'),ul);
+    }
     OUT.append(li);
   }
 }
@@ -41,4 +62,35 @@ function run(){STATUS.textContent='Loading the list.';load().then(show,()=>{STAT
 ROOT.addEventListener('submit',e=>{e.preventDefault();run();});
 STATE.addEventListener('change',run);KIND.addEventListener('change',()=>{if(STATE.value)run();});
 let t;NAME.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>{if(STATE.value)run();},250);});
+})();
+(function(){
+const $=id=>document.getElementById(id);
+const FORM=$('zip-form');
+if(!FORM)return;
+const IN=$('zip-code'),STATUS=$('zip-status'),OUT=$('zip-results');
+let DATA=null,loading=null;
+function load(){
+  if(!loading)loading=fetch(FORM.dataset.src).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>{DATA=d;});
+  return loading;
+}
+function show(zip){
+  OUT.replaceChildren();
+  const rows=DATA.zips[zip],span=`${DATA.first_year} to ${DATA.last_year}`;
+  if(!rows){STATUS.textContent=`Brown's data has no records in ZIP code ${zip} for ${span}. That isn't proof there were no sales there: deal databases miss small ones.`;return;}
+  const kinds=new Map();let total=0;
+  for(const [k,y,n] of rows){const e=kinds.get(k)||{n:0,years:[]};e.n+=n;e.years.push(y);kinds.set(k,e);total+=n;}
+  STATUS.textContent=`Brown's data has ${total} ${total===1?'record':'records'} in ZIP code ${zip} for ${span}. It doesn't name the offices, and an office may have been sold or closed since.`;
+  for(const [k,e] of kinds){
+    const li=document.createElement('li');
+    li.textContent=`${DATA.kinds[k]}: ${e.n} ${e.n===1?'record':'records'}, from ${e.years.length===1?'a deal in':'deals in'} ${e.years.join(', ')}.`;
+    OUT.append(li);
+  }
+}
+FORM.addEventListener('submit',e=>{
+  e.preventDefault();OUT.replaceChildren();
+  const zip=IN.value.trim();
+  if(!/^\d{5}$/.test(zip)){STATUS.textContent='Type a five-digit ZIP code.';return;}
+  STATUS.textContent='Loading the data.';
+  load().then(()=>show(zip),()=>{STATUS.textContent="The data didn't load. Reload the page to try again.";});
+});
 })();

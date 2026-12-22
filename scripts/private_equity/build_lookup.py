@@ -10,9 +10,10 @@ has a source for that firm and the company it owns. See README.md.
 
 import argparse
 import csv
+import datetime
 import json
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -30,6 +31,11 @@ PE_KINDS = ("buyout", "growth")
 # Nursing homes are left out: fund names on their records find almost none.
 LOOKUP_SETTINGS = [s for s in SETTINGS if s[0] != "nursing_homes"]
 LETTER = {"hospitals": "H", "hospices": "C", "home_health": "A"}
+# The research list's deal and exit types, as one letter each in the bundle.
+# Exits are tracked for buyouts only; "" is an exit the list doesn't give.
+DEAL_TYPES = {"LBO": "L", "Growth Equity": "G", "PIPE": "P"}
+EXIT_TYPES = {"Ongoing": "O", "IPO": "I", "PE-to-PE": "P", "M&A": "M", "Bankruptcy": "B", "Closure": "C", "": ""}
+YEARS = range(1990, 2100)
 
 
 def load_confirmed(path: Path) -> dict[tuple[str, str], str]:
@@ -82,8 +88,80 @@ def held_hospitals(path: Path) -> dict[str, str]:
     return out
 
 
-def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict) -> dict:
+def _year(text: str, what: str, row: dict) -> int:
+    if not text.isdigit() or int(text) not in YEARS:
+        raise SystemExit(f"hospital deals: {what} {text!r} is not a year ({row['hospital_name']})")
+    return int(text)
+
+
+def _serial_year(text: str, row: dict) -> int | None:
+    """The year of a spreadsheet date (days since 1899-12-30), or None if blank."""
+    if not text:
+        return None
+    try:
+        day = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(text)))
+    except (ValueError, OverflowError):
+        raise SystemExit(f"hospital deals: exit date {text!r} is not a date ({row['hospital_name']})") from None
+    return _year(str(day.year), "exit year", row)
+
+
+def _link(text: str) -> str:
+    """A source link, or "" for anything that is not a plain https address."""
+    url = text.strip()
+    return url if url.startswith("https://") and not any(ch.isspace() for ch in url) else ""
+
+
+def hospital_history(path: Path) -> tuple[dict[str, list[dict]], dict]:
+    """CCN to every deal the research list records for that hospital, oldest
+    first, and a summary of the whole list (hospitals with no CCN match too)."""
+    by_ccn: dict[str, list[dict]] = defaultdict(list)
+    rows = list(csv.DictReader(path.open(newline="")))
+    buyouts, others, no_link = Counter(), Counter(), 0
+    for r in rows:
+        if r["deal_type"] not in DEAL_TYPES or r["deal_exit_type"] not in EXIT_TYPES:
+            raise SystemExit(f"hospital deals: unknown type {r['deal_type']!r} / {r['deal_exit_type']!r} ({r['hospital_name']})")
+        year = _year(r["deal_year"], "deal year", r)
+        deal = {"y": year, "t": DEAL_TYPES[r["deal_type"]]}
+        (buyouts if deal["t"] == "L" else others)[year] += 1
+        if deal["t"] == "L":
+            deal["xt"] = EXIT_TYPES[r["deal_exit_type"]]
+            exit_year = _serial_year(r["deal_exit_date"], r)
+            if exit_year is not None and deal["xt"] not in ("", "O"):
+                if exit_year < year:
+                    raise SystemExit(f"hospital deals: exit before the deal ({r['hospital_name']}, {year})")
+                deal["x"] = exit_year
+            if _link(r["deal_exit_link"]) and deal["xt"] not in ("", "O"):
+                deal["xl"] = _link(r["deal_exit_link"])
+        bought = _link(r["deal_closing_link"]) or _link(r["deal_announcement_link"])
+        if bought:
+            deal["a"] = bought
+        else:
+            no_link += 1
+        if r.get("lbo_ambigious_flag") == "1":
+            deal["u"] = 1
+        if deal not in by_ccn[r["hospital_cms_id"]]:
+            by_ccn[r["hospital_cms_id"]].append(deal)
+    for deals in by_ccn.values():
+        deals.sort(key=lambda d: (d["y"], d["t"], d.get("x", 0)))
+    years = sorted(set(buyouts) | set(others))
+    summary = {
+        "hospitals": len({r["hospital_id"] for r in rows}),
+        "rows": len(rows),
+        "buyout_rows": sum(buyouts.values()),
+        "other_rows": sum(others.values()),
+        "still_held_rows": sum(1 for r in rows if r["deal_type"] == "LBO" and r["deal_exit_type"] == "Ongoing"),
+        "no_purchase_link": no_link,
+        "first_year": years[0],
+        "last_year": years[-1],
+        "years": [[y, buyouts[y], others[y]] for y in range(years[0], years[-1] + 1)],
+    }
+    return dict(by_ccn), summary
+
+
+def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, history: dict | None = None) -> dict:
     providers, counts = [], {}
+    history = history or {}
+    deals: list[dict] = []
     order = {pair: i for i, pair in enumerate(sorted(confirmed))}
     for key, label, owners_prefix, enroll_prefix in LOOKUP_SETTINGS:
         owners, enrollments = newest(raw, owners_prefix), newest(raw, enroll_prefix)
@@ -112,8 +190,12 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict) -
             else:
                 unnamed.add(e)
         on_list = {e for e, r in info.items() if key == "hospitals" and r["CCN"] in held}
-        tally = {"named": 0, "estimated": 0, "said_yes": len(said_yes), "on_list": len(on_list)}
-        for e in sorted(set(firms) | unnamed | said_yes | on_list, key=lambda e: (info[e]["STATE"], info[e]["DOING BUSINESS AS NAME"] or info[e]["ORGANIZATION NAME"], info[e]["CITY"], e)):
+        past = {e for e, r in info.items() if key == "hospitals" and r["CCN"] in history}
+        signs = set(firms) | unnamed | said_yes | on_list
+        tally = {"named": 0, "estimated": 0, "said_yes": len(said_yes), "on_list": len(on_list), "signs": len(signs)}
+        if key == "hospitals":
+            tally.update(history=len(past), history_only=len(past - signs))
+        for e in sorted(signs | past, key=lambda e: (info[e]["STATE"], info[e]["DOING BUSINESS AS NAME"] or info[e]["ORGANIZATION NAME"], info[e]["CITY"], e)):
             r = info[e]
             p = {
                 "t": LETTER[key],
@@ -133,11 +215,17 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict) -
                 p["y"] = 1
             if e in on_list:
                 p["k"] = held[r["CCN"]]
+            if e in past:
+                p["h"] = []
+                for deal in history[r["CCN"]]:
+                    if deal not in deals:
+                        deals.append(deal)
+                    p["h"].append(deals.index(deal))
             providers.append(p)
         counts[key] = {"label": label, "as_of": file_date(owners), "listed": sum(1 for p in providers if p["t"] == LETTER[key]), **tally}
     # Every confirmed pair is listed, so a provider's "f" is an index into it.
     firms_out = [{"firm": f, "company": c, "url": confirmed[(f, c)]} for f, c in sorted(confirmed)]
-    return {"counts": counts, "firms": firms_out, "providers": providers}
+    return {"counts": counts, "deals": deals, "firms": firms_out, "providers": providers}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -149,13 +237,16 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--exited-from", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
+    history, summary = hospital_history(args.hospital_deals)
     bundle = build(
         args.raw_dir,
         load_reviewed(args.reviewed),
         load_confirmed(args.confirmed),
         load_exited(args.exited_from),
         held_hospitals(args.hospital_deals),
+        history,
     )
+    bundle["hospital_deals"] = summary
     args.out.write_text(json.dumps(bundle, separators=(",", ":"), sort_keys=True) + "\n")
     for key, c in bundle["counts"].items():
         print(key, c)

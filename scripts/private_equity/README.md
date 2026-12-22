@@ -87,3 +87,22 @@ python -I scripts/private_equity/build_practices.py --data data.csv
 
 It counts rows by state and kind of care, and leaves out the hospital rows.
 Their only stated condition is to cite the tracker, which the page does.
+
+## Hospital deal history, trends, ZIP codes and the state table
+
+`build_lookup.py` also reads every row of the hospital deal list
+(`hospital_history`). For a hospital in today's Medicare enrollment file it
+stores each deal the list records: the year, whether it was a buyout, and for
+buyouts what came next and when. Source links are kept only when they are
+plain https addresses. The bundle's `hospital_deals` block counts the whole
+list by year, for the chart of buyouts by year. A past deal is never counted
+as a sign of today's owner: `signs` in `counts` leaves those hospitals out.
+
+`build_practices.py` also writes `static/private_equity_practice_zips.json`:
+for each ZIP code, the rows of Brown's data by kind of care and year. Rows
+that repeat are kept as they are. ZIP codes are stored as numbers in the
+sheet, so they are padded back to five digits.
+
+The state table on the page is worked out in `views.py` from the bundles:
+providers with a sign today, out of all providers of that kind in the same
+CMS files. Brown's counts sit beside those shares and are never added in.
