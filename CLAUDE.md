@@ -24,13 +24,14 @@ pip install -r requirements.txt -r requirements-dev.txt
 tox
 
 # Run specific test suites
-tox -e py313-django52-sync       # Synchronous tests (parallelized)
+tox -e py313-django52-sync       # Synchronous tests that share something (one at a time)
+tox -e py313-django52-parallel   # Synchronous tests that share nothing (parallelized)
 tox -e py313-django52-async      # Async tests (parallelized)
 tox -e py313-django52-sync-actor # Ray actor tests
 
 # Run one test by name (each env collects its whole directory, so narrow with -k;
 # -n 0 skips starting a worker, with its own database, per core)
-tox -e py313-django52-sync -- -n 0 -k test_no_multiline_hash_comments_in_any_template
+tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any_template
 
 # Code formatting
 tox -e py313-black                                     # Check (what CI runs)
@@ -156,7 +157,10 @@ Development:
 
 Tests are in `tests/` with subdirectories:
 - `async/` - Async tests (use pytest-asyncio)
-- `sync/` - Synchronous tests
+- `parallel/` - Synchronous tests, on a worker per core. The default for a new one
+- `sync/` - Synchronous tests that run one at a time: those that flush the
+  database (`TransactionTestCase`, `transaction=True`), write to a storage folder
+  under the repository, start Ray, reach the network, or assert elapsed time
 - `sync-actor/` - Ray actor tests
 - `async-unit/` - Unit tests
 - `selenium/` - Sync selenium tests
@@ -166,7 +170,7 @@ Fixtures live in `fighthealthinsurance/fixtures/` (initial, followup, plan_sourc
 ## Claude Code Web Sessions
 
 Remote (web) sessions run `.claude/hooks/session-start.sh` before the session
-starts. It pre-builds the tox envs for the sync, async, async-unit, black, and
+starts. It pre-builds the tox envs for the sync, parallel, async, async-unit, black, and
 mypy suites in parallel, installs the JS deps, apt-installs the system
 packages CI uses (texlive + lmodern, pandoc, tesseract-ocr, shellcheck), and
 warms the webpack + collectstatic build. What to know:

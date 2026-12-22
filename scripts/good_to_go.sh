@@ -56,6 +56,7 @@ echo "Using Python version slug: py${PY_VERSION}"
 # Define the environments to run
 ENVS=(
     "py${PY_VERSION}-django52-sync"
+    "py${PY_VERSION}-django52-parallel"
     "py${PY_VERSION}-django52-async"
     "py${PY_VERSION}-django52-async-unit"
     "py${PY_VERSION}-django52-sync-actor"

@@ -168,18 +168,20 @@ jobs:
         run: ./scripts/ci_npm_build.sh
 
 
+  # sync runs one test at a time, parallel one worker a core; tox.ini says which
+  # tests belong where.
   tests-sync:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - python: '3.13'
-            toxpy: '313'
-            django: '52'
+        suite: [sync, parallel]
+        python: ['3.13']
+        toxpy: ['313']
+        django: ['52']
 
-    name: Run the sync test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
+    name: Run the ${{ matrix.suite }} test suite (Python ${{ matrix.python }}, Django ${{ matrix.django }})
     steps:
       - uses: actions/checkout@v4
         with:
@@ -248,7 +250,7 @@ jobs:
             .js_build_checksum
           key: js-dist-${{ runner.os }}-${{ hashFiles('fighthealthinsurance/static/js/**', 'fighthealthinsurance/letter_placeholders.json', 'scripts/build_static.sh') }}
 
-      # Some sync tests compile our TypeScript and run it under node.
+      # Some of these tests compile our TypeScript and run it under node.
       - name: Install npm packages
         if: steps.js.outputs.cache-hit == 'true'
         run: npm install
@@ -259,7 +261,7 @@ jobs:
         run: ./scripts/ci_npm_build.sh
 
       - name: Run tests
-        run: tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-sync
+        run: tox -e py${{ matrix.toxpy }}-django${{ matrix.django }}-${{ matrix.suite }}
         env:
           STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
 

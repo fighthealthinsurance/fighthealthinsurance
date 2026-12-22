@@ -8,7 +8,7 @@ the sync suite some twenty minutes to report. CI runs this right after
 checkout, so the job stops there instead.
 
 It reads the migration files without importing them, so it needs only the
-standard library. ``tests/sync/test_migration_state.py`` asks Django the same
+standard library. ``tests/parallel/test_migration_state.py`` asks Django the same
 question once everything is installed.
 """
 

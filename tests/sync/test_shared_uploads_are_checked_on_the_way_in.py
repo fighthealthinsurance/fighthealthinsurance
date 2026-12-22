@@ -14,7 +14,7 @@ any file is read. Each visitor, and everyone together, has a daily budget,
 and one address can send ten shares a day, of files or links alike.
 
 Staff read a shared file as text first, as plain text that runs nothing.
-Word files are read by word_text (tests/sync/test_word_text.py).
+Word files are read by word_text (tests/parallel/test_word_text.py).
 """
 
 import datetime

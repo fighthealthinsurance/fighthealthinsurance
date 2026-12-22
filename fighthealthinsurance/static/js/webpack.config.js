@@ -55,7 +55,7 @@ const workerAssets = [
 // Check if bundle analysis is requested
 const shouldAnalyze = process.env.ANALYZE === 'true';
 
-// Only bundles a page loads; tests/sync/test_bundle_urls.py checks them against the templates.
+// Only bundles a page loads; tests/parallel/test_bundle_urls.py checks them against the templates.
 const entryFiles = [
   'appeal.ts',
   'appeal_fetcher.ts',

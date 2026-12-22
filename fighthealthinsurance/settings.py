@@ -1441,7 +1441,7 @@ class _TestBase(Dev):
 
     # Argon2 is slow on purpose, about 80 ms a password, and many tests make a
     # user or two. Tests hash with MD5 instead; the site's own list stays
-    # behind it, and tests/sync/test_password_hashers.py checks that list.
+    # behind it, and tests/parallel/test_password_hashers.py checks that list.
     PASSWORD_HASHERS = [
         "django.contrib.auth.hashers.MD5PasswordHasher",
         *Dev.PASSWORD_HASHERS,

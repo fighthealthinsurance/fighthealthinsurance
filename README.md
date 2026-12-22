@@ -74,7 +74,7 @@ anything you add.
   other personal POST fields in `sensitive_post_parameters`
   (`fighthealthinsurance/urls.py`).
 - **Appeal-flow pages are personal.** A cached page must never carry the
-  visitor who warmed the cache (`tests/sync/test_cached_pages_carry_no_visitor.py`),
+  visitor who warmed the cache (`tests/parallel/test_cached_pages_carry_no_visitor.py`),
   and flow pages get no public markdown twin
   (`fighthealthinsurance/agent_docs.py`). Patients can delete their data at
   `/remove_data`.
@@ -134,13 +134,14 @@ narrow a run with `-k`, which matches test, class and module names.
 pip install tox                          # CI uses: uv tool install tox --with tox-uv
 tox -e py313-django52-async-unit         # one suite
 tox -e py313-django52-selenium -- -k appeal_generation   # part of a suite
-tox -e py313-django52-sync -- -n 0 -k test_no_multiline_hash_comments_in_any_template   # one test by name
-./scripts/good_to_go.sh --py 313         # pre-push: 8 envs in parallel, with a summary
+tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any_template   # one test by name
+./scripts/good_to_go.sh --py 313         # pre-push: 9 envs in parallel, with a summary
 ```
 
 | tox env | Tests | Settings class | Notes | CI job |
 | --- | --- | --- | --- | --- |
-| `py313-django52-sync` | `tests/sync/` | `TestSync` | `-n auto`. Does not build the JS; see below. | `tests-sync` |
+| `py313-django52-sync` | `tests/sync/` | `TestSync` | One test at a time. Does not build the JS; see below. | `tests-sync` |
+| `py313-django52-parallel` | `tests/parallel/` | `TestSync` | `-n auto`. Does not build the JS; see below. | `tests-sync` |
 | `py313-django52-async` | `tests/async/` | `Test` | `-n auto` | `tests-async` |
 | `py313-django52-async-unit` | `tests/async-unit/` | `Test` | `-n auto` | `tests-async-unit` |
 | `py313-django52-sync-actor` | `tests/sync-actor/` | `TestActor` | Ray actor tests | `tests-sync-actor` |
@@ -149,10 +150,14 @@ tox -e py313-django52-sync -- -n 0 -k test_no_multiline_hash_comments_in_any_tem
 
 - `py312-` and `py311-` variants exist too. CI runs only 3.13. Bare names
   (`tox -e async-unit`) use the Python tox runs on.
-- Every test env except `sync` builds the JavaScript first
-  (`scripts/test_setup.sh`). `tests/sync/test_form_persistence_behaviour.py`
+- A new sync test goes in `tests/parallel/`, unless it flushes the database (a
+  `TransactionTestCase`, or `transaction=True`), writes to a storage folder
+  under the repository, starts Ray, reaches the network, or asserts how long
+  something took. Those go in `tests/sync/`.
+- Every test env except `sync` and `parallel` builds the JavaScript first
+  (`scripts/test_setup.sh`). `tests/parallel/test_form_persistence_behaviour.py`
   runs the built `dist/formPersistence.bundle.js` under node and fails when it
-  is missing, so build before your first `sync` run and again after a
+  is missing, so build before your first `parallel` run and again after a
   TypeScript change: `./scripts/build_static.sh`, or `npm install` and
   `npm run build` in `fighthealthinsurance/static/js/`. CI restores the bundles
   from its cache, or builds them first with `./scripts/ci_npm_build.sh`.
@@ -198,7 +203,8 @@ pull requests both added the next migration.
 | `shell-linter` | `./scripts/check_shell_style.sh` |
 | `types` | `tox -e mypy` on Python 3.13 |
 | `npm-build` | `./scripts/ci_npm_build.sh` |
-| `tests-sync`, `tests-async`, `tests-async-unit`, `tests-sync-actor`, `tests-temporal` | The matching `py313-django52-*` env |
+| `tests-sync` | `py313-django52-sync` and `py313-django52-parallel`, as two jobs |
+| `tests-async`, `tests-async-unit`, `tests-sync-actor`, `tests-temporal` | The matching `py313-django52-*` env |
 | `tests-selenium` | `py313-django52-selenium`, skipped when a pull request only touches `k8s/`, `charts/`, `docs/*.md`, top-level `*.md`, `mypy.ini` or `.gitignore` |
 
 Not in CI: the `prettier` env, pyright, and Python 3.11/3.12
@@ -265,7 +271,7 @@ Bootstrap classes; see the next section.
 
 ## Guard tests that only let counts fall
 
-Several tests in `tests/sync/` count something across the templates or CSS.
+Several tests in `tests/parallel/` count something across the templates or CSS.
 They fail when a count goes up, and also when usage drops without the recorded
 number coming down with it. If one fails because a count rose, use the site's
 own classes or values instead (the failure message says what); raise a number
@@ -278,7 +284,7 @@ the recorded number.
 | `test_spacing_scale.py` | Spacing values off the 4px grid in `custom.css` and `main.css` | `BASELINE` |
 | `test_contrast.py` | Color-contrast exceptions, which can only shrink | `EXCEPTIONS`, `UNRESOLVED`, `UNREACHED`, `TEMPLATE_BASELINE` |
 
-Other guards worth knowing, also in `tests/sync/` unless a path is given:
+Other guards worth knowing, also in `tests/parallel/` unless a path is given:
 `test_type_scale.py` (16px floor for running text and inputs),
 `test_every_page_opens_the_same_way.py` (each page opens with an image hero or
 `fighthealthinsurance/templates/partials/page_title.html`),
@@ -312,7 +318,7 @@ path: its model returns a `create_or_update_appeal` call, and `AppealTool`
 
 - **View:** a subclass of `StaticIshView` in `fighthealthinsurance/views.py`
   that sets `template_name`. It caches the whole response and blanks the
-  visitor's context first. `tests/sync/test_cached_pages_carry_no_visitor.py`
+  visitor's context first. `tests/parallel/test_cached_pages_carry_no_visitor.py`
   fails if a page is cached any other way (a new `cache_page(` call).
 - **Route:** a named `path()` in `fighthealthinsurance/urls.py`.
 - **Template:** `fighthealthinsurance/templates/<name>.html`, extending
@@ -326,8 +332,8 @@ path: its model returns a `create_or_update_appeal` call, and `AppealTool`
   `lede="..."` for a one-line intro). It is the page's only `<h1>`. Entry pages
   with an image hero, such as Explain My Denial, open with the hero instead.
 - **Tests:** add the URL name to `CONTENT_PAGES` in
-  `tests/sync/test_every_page_opens_the_same_way.py`, and the template and its
-  column class to `ON_A_COLUMN` in `tests/sync/test_page_columns.py`.
+  `tests/parallel/test_every_page_opens_the_same_way.py`, and the template and its
+  column class to `ON_A_COLUMN` in `tests/parallel/test_page_columns.py`.
 - **Listing:** add the URL name to `StaticViewSitemap.items()` in
   `fighthealthinsurance/sitemap.py`. That also gives the page a markdown twin
   (`fighthealthinsurance/agent_docs.py`); a `PAGE_NOTES` entry there describes

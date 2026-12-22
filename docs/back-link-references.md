@@ -224,7 +224,7 @@ The refusal is unconditional now, ahead of the gate rather than behind it, and
 the expression it used to hide behind is a named function,
 `views.session_gate_enforced`, so a test can assert it is off and then show the
 refusal still happens. `ProductionShapedRefusalTest` in
-`tests/sync/test_back_url_token.py` turns the gate off as `Prod` has it
+`tests/parallel/test_back_url_token.py` turns the gate off as `Prod` has it
 (`DEBUG = False`, no `TESTING` in `os.environ`) and repeats every
 refusal across all seven pages a back link can land on. Two of its tests exist
 only to prove the removal took, so the rest cannot go green for the wrong
@@ -244,6 +244,6 @@ One consequence worth knowing before it surprises somebody: this class can
 fail on a change to infrastructure rather than to application code. The day a
 second purge lands (a `clearsessions` CronJob, say), the purge moves out of
 `EmailPollingActor`, or a cookie age is set,
-`tests/sync/test_back_url_token.py` goes red and the retention paragraph above
+`tests/parallel/test_back_url_token.py` goes red and the retention paragraph above
 has to be rewritten in the same pull request. That is the intent, not an
 accident, but it means an infra change carries a docs edit with it.
