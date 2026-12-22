@@ -3,7 +3,6 @@ from drf_braces.serializers.form_serializer import (
 )
 from .auth_forms import (
     LoginForm,
-    TOTPForm,
     FinishPasswordResetForm,
     RequestPasswordResetForm,
 )
@@ -44,11 +43,6 @@ class LoginFormSerializer(FormSerializer):
         form = LoginForm
 
 
-class TOTPFormSerializer(FormSerializer):
-    class Meta(object):
-        form = TOTPForm
-
-
 class RequestPasswordResetFormSerializer(FormSerializer):
     """
     Password reset requests.
@@ -65,16 +59,6 @@ class FinishPasswordResetFormSerializer(FormSerializer):
 
     class Meta(object):
         form = FinishPasswordResetForm
-
-
-class TOTPResponse(serializers.Serializer):
-    """
-    Used to return TOTP login success status and errors to the client.
-    """
-
-    success = serializers.BooleanField()
-    error_description = serializers.CharField()
-    totp_info = serializers.CharField()
 
 
 class WhoAmiSerializer(serializers.Serializer):

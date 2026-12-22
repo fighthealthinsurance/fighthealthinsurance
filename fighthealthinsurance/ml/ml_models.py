@@ -5326,7 +5326,6 @@ class RemoteOpenLike(RemoteModel):
             logger.debug("No prompt supplied; skipping inference")
             return None
         url = f"{api_base}/chat/completions"
-        combined_content = None
         json_result = {}
         # sock_connect bounds the TCP/TLS handshake so an unreachable host
         # fails in seconds instead of consuming the whole task budget; total

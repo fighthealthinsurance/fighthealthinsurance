@@ -136,7 +136,6 @@ from fighthealthinsurance.ml.ml_citations_helper import MLCitationsHelper
 from fighthealthinsurance.ml.imr_decision_retriever import IMRDecisionRetriever
 from fighthealthinsurance.ml.ml_plan_doc_helper import MLPlanDocHelper
 from fighthealthinsurance.models import *
-from fighthealthinsurance.process_denial import ProcessDenialCodes
 from fighthealthinsurance.rag_client import get_rag_context_for_denial
 from fighthealthinsurance.utils import (
     aget_related,
@@ -2234,13 +2233,9 @@ class FindNextStepsHelper:
         elif emptied("date_of_service", date_of_service):
             denial.date_of_service = None
             changed_fields.add("date_of_service")
-        # This is unique to professional so using this for now to help specialize questions
-        prof_pov = denial.professional_to_finish
         if in_network is not None:
             denial.provider_in_network = in_network
             changed_fields.add("provider_in_network")
-            # If they know about in_network they are definitely a professional
-            prof_pov = True
             if "in_network" not in existing_answers:
                 existing_answers["in_network"] = str(in_network)
         if single_case is not None:
@@ -2896,7 +2891,6 @@ class DenialCreatorHelper:
     # filesystem: the deploy-time prefetch Job never ran.
     zip_engine: Any = None
     # Lazy load to avoid bootstrap problem w/new project
-    _codes_denial_processor = None
     _regex_src = None
     _all_denial_types = None
 
@@ -2905,12 +2899,6 @@ class DenialCreatorHelper:
         if cls.zip_engine is None:
             cls.zip_engine = uszipcode.search.SearchEngine()
         return cls.zip_engine
-
-    @classmethod
-    def codes_denial_processor(cls):
-        if cls._codes_denial_processor is None:
-            cls._codes_denial_processor = ProcessDenialCodes()
-        return cls._codes_denial_processor
 
     @classmethod
     async def regex_src(cls):
@@ -3533,7 +3521,6 @@ class DenialCreatorHelper:
                 denial.save(update_fields=["employer_name", "last_interaction"])
 
         denial_id = denial.denial_id
-        semi_sekret = denial.semi_sekret
 
         # The instant a new denial's text arrives, kick off a non-blocking,
         # no-deadline, internal-model-only precompute of bare candidate appeals
@@ -6742,8 +6729,6 @@ class AppealsBackendHelper:
                         f"Failed to render specialized template {t.name}: {e}"
                     )
 
-        insurance_company = denial.insurance_company or "insurance company;"
-        claim_id = denial.claim_id or "YOURCLAIMIDGOESHERE"
         prefaces = []
         main = []
         footer = []

@@ -82,10 +82,6 @@ def validate_password(password: str) -> bool:
     return True
 
 
-def is_valid_domain(domain_name: str) -> bool:
-    return UserDomain.find_by_name(domain_name).exists()
-
-
 def user_is_admin_in_domain(
     user: User,
     domain_id: Optional[str] = None,

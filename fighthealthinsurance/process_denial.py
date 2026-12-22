@@ -130,7 +130,6 @@ class ProcessDenialRegex(DenialBase):
 
     async def get_procedure(self, text):
         logger.debug(f"Getting procedure types ({len(text)} chars)")
-        procedure = None
         async for d in self.procedures:
             logger.debug(f"Exploring {d} w/ {d.regex}")
             if d.regex.pattern != "":
@@ -142,7 +141,6 @@ class ProcessDenialRegex(DenialBase):
 
     async def get_diagnosis(self, text):
         logger.debug(f"Getting diagnosis types ({len(text)} chars)")
-        procedure = None
         async for d in self.diagnosis:
             logger.debug(f"Exploring {d} w/ {d.regex}")
             if d.regex.pattern != "":
@@ -189,18 +187,6 @@ class ProcessDenialRegex(DenialBase):
                     denials.append(d)
         logger.debug(f"Collected {len(denials)} denial types")
         return denials
-
-    async def get_denial_types(self, denial_text):
-        """
-        Get the denial types based on text only (no procedure/diagnosis matching).
-
-        Args:
-            denial_text: The text of the denial letter
-
-        Returns:
-            List of DenialTypes objects that match the text
-        """
-        return await self.get_denialtype(denial_text, procedure=None, diagnosis=None)
 
     async def get_regulator(self, text):
         regulators = []

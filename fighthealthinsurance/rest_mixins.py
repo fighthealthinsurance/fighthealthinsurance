@@ -1,7 +1,6 @@
 import typing
 
 from loguru import logger
-from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.serializers import Serializer
@@ -32,26 +31,3 @@ class CreateMixin(SerializerMixin):
         except Exception as e:
             logger.opt(exception=True).error(f"Error during request serialization: {e}")
             raise e
-
-
-class DeleteMixin(SerializerMixin):
-    def perform_delete(self, request, serializer):
-        raise NotImplementedError("Subclasses must implement perform_delete()")
-
-    def delete(self, request, *args, **kwargs) -> Response:
-        serializer = self.deserialize(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        self.perform_delete(request, serializer, *args, **kwargs)
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class DeleteOnlyMixin:
-    """Extra mixin that allows router display for delete-only resources"""
-
-    def list(self, request, *args, **kwargs):
-        # For some reason, delete resources don't show if there's not an
-        # associated endpoint for working with their related data. So,
-        # this adds one that 404s whenever its used until we can come up
-        # with a better solution (or figure out what's wrong)
-
-        return Response(status=status.HTTP_404_NOT_FOUND)

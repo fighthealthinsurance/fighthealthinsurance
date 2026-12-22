@@ -1744,22 +1744,6 @@ class InterestedProfessionalViewSet(viewsets.ViewSet, CreateMixin):
         )
 
 
-class SendToUserViewSet(viewsets.ViewSet, SerializerMixin):
-    """Send a draft appeal to a user to fill in."""
-
-    serializer_class = serializers.SendToUserSerializer
-
-    @extend_schema(responses=serializers.StatusResponseSerializer)
-    def post(self, request):
-        current_user: User = request.user  # type: ignore
-        serializer = self.deserialize(request.data)
-        serializer.is_valid(raise_exception=True)
-        # TODO: Send an e-mail to the patient
-        appeal = Appeal.filter_to_allowed_appeals(current_user).get(
-            id=serializer.validated_data["appeal_id"]
-        )
-
-
 def attachment_read_limit() -> int:
     """The most stored bytes a download reads: the upload limit, plus encryption's growth of about a third."""
     return stored_size_limit(serializers.MAX_ATTACHMENT_BYTES)
@@ -2286,10 +2270,6 @@ class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
                 {"error": "Invalid data", "details": str(e)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        answers = None
-        if "answers" in serializer.validated_data:
-            answers = serializer.validated_data["answers"]
 
         # Verify token
         token = serializer.validated_data["token"]

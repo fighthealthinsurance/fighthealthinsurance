@@ -16,12 +16,9 @@ from fighthealthinsurance.models import (
     Appeal,
     AppealAttachment,
     AppealOutcome,
-    ChatType,
     Denial,
     InterestedProfessional,
-    OngoingChat,
     PriorAuthRequest,
-    ProposedAppeal,
     ProposedPriorAuth,
     PubMedMiniArticle,
 )
@@ -49,23 +46,9 @@ from fighthealthinsurance.serializers.fields import (
     StringListField,
 )
 from fighthealthinsurance.utils import is_valid_denial_id
-from fighthealthinsurance.chat.chat_persistence import visible_history
 
 # Legacy alias for backwards compatibility (typo in original name)
 NextStepInfoSerizableSerializer = NextStepInfoSerializableSerializer
-
-
-class ChooseAppealRequestSerializer(serializers.Serializer):
-    """Serializer for choosing between generated and edited appeal text."""
-
-    generated_appeal_text = serializers.CharField()
-    editted_appeal_text = serializers.CharField()
-    denial_id = serializers.CharField()
-
-    def validate_denial_id(self, value: str) -> str:
-        if not is_valid_denial_id(value):
-            raise serializers.ValidationError("Invalid denial_id format")
-        return value
 
 
 class DenialResponseInfoSerializer(serializers.Serializer):
@@ -132,20 +115,6 @@ class HealthHistoryFormSerializer(FormSerializer):
         return attrs
 
 
-class ShareAppealFormSerializer(FormSerializer):
-    """Serializer for sharing an appeal with another user."""
-
-    class Meta(object):
-        form = core_forms.ShareAppealForm
-
-
-class ChooseAppealFormSerializer(FormSerializer):
-    """Serializer for selecting final appeal text."""
-
-    class Meta(object):
-        form = core_forms.ChooseAppealForm
-
-
 class DenialFormSerializer(FormSerializer):
     """Serializer for creating or updating denial records from professional form."""
 
@@ -188,13 +157,6 @@ class QAResponsesSerializer(serializers.Serializer):
 
 
 # Model serializers
-
-
-class ProposedAppealSerializer(serializers.ModelSerializer):
-    """Serializer for ML-generated proposed appeal text."""
-
-    class Meta:
-        model = ProposedAppeal
 
 
 class AppealListRequestSerializer(serializers.Serializer):
@@ -530,14 +492,6 @@ class AssembleAppealResponseSerializer(serializers.Serializer):
     message = serializers.CharField(required=False)
 
 
-class EmailVerifierSerializer(serializers.Serializer):
-    """Serializer for email verification tokens."""
-
-    email = serializers.EmailField()
-    token = serializers.CharField()
-    user_id = serializers.IntegerField()
-
-
 class InterestedProfessionalSerializer(serializers.ModelSerializer):
     """Serializer for Fight Paperwork professional-interest lead submissions.
 
@@ -558,13 +512,6 @@ class InterestedProfessionalSerializer(serializers.ModelSerializer):
             "most_common_denial",
             "job_title_or_provider_type",
         ]
-
-
-class SendToUserSerializer(serializers.Serializer):
-    """Serializer for sending a draft appeal to a user for completion."""
-
-    appeal_id = serializers.IntegerField()
-    professional_final_review = serializers.BooleanField()
 
 
 class SendFax(serializers.Serializer):
@@ -834,96 +781,6 @@ class PriorAuthDetailSerializer(PriorAuthRequestSerializer):
 
 
 # Ongoing Chat Serializers
-class OngoingChatMessageSerializer(serializers.Serializer):
-    """Serializer for individual chat messages."""
-
-    role = serializers.CharField()
-    content = serializers.CharField()
-    timestamp = serializers.DateTimeField(required=False)
-
-
-class OngoingChatSerializer(serializers.ModelSerializer):
-    """Serializer for ongoing chats."""
-
-    messages = serializers.SerializerMethodField()
-    professional_name = serializers.SerializerMethodField()
-    user_name = serializers.SerializerMethodField()
-    appeals = serializers.SerializerMethodField()
-    prior_auths = serializers.SerializerMethodField()
-
-    class Meta:
-        model = OngoingChat
-        fields = [
-            "id",
-            "professional_name",
-            "user_name",
-            "messages",
-            "created_at",
-            "updated_at",
-            "appeals",
-            "prior_auths",
-            "is_patient",
-            "chat_type",
-            "denied_item",
-            "denied_reason",
-        ]
-
-    read_only_fields = [
-        "id",
-        "created_at",
-        "updated_at",
-        "denied_item",
-        "denied_reason",
-    ]
-
-    @extend_schema_field(serializers.ListField(child=serializers.IntegerField()))
-    def get_appeals(self, obj):
-        return list(obj.appeals.values_list("id", flat=True))
-
-    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
-    def get_prior_auths(self, obj):
-        return list(obj.prior_auths.values_list("id", flat=True))
-
-    @extend_schema_field(OngoingChatMessageSerializer(many=True))
-    def get_messages(self, obj):
-        """Get formatted chat messages.
-
-        LLM-context-only notes (stored with role=user so the model sees them,
-        but never typed by anyone) are filtered out, the same as in WebSocket
-        replay -- otherwise the two views of one chat disagree and this one
-        attributes system text to the user.
-        """
-        if not obj.chat_history:
-            return []
-        return visible_history(obj.chat_history)
-
-    @extend_schema_field(serializers.CharField())
-    def get_professional_name(self, obj):
-        """Get the name of the professional user, if applicable."""
-        if obj.professional_user:
-            return obj.professional_user.get_display_name()
-        return None
-
-    @extend_schema_field(serializers.CharField())
-    def get_user_name(self, obj):
-        """Get the name of the user (professional or patient)."""
-        if obj.chat_type == ChatType.PATIENT and obj.user:
-            return obj.user.email
-        elif obj.professional_user:
-            return obj.professional_user.get_display_name()
-        return None
-
-
-class ChatMessageRequestSerializer(serializers.Serializer):
-    """Serializer for sending a new chat message."""
-
-    chat_id = serializers.CharField(required=False, allow_null=True)
-    message = serializers.CharField(required=True)
-    iterate_on_appeal = serializers.UUIDField(required=False, allow_null=True)
-    iterate_on_prior_auth = serializers.UUIDField(required=False, allow_null=True)
-    is_patient = serializers.BooleanField(required=False, default=False)
-
-
 class ExtractPatientFieldsSerializer(serializers.Serializer):
     """Serializer for extracting patient fields from text."""
 
