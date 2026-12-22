@@ -40,7 +40,11 @@ from fighthealthinsurance.fax_status import (
 )
 from fighthealthinsurance.fax_number_check import NonFaxNumber, lookup_non_fax_number
 from fighthealthinsurance.fax_utils import FaxSendReport, flexible_fax_magic
-from fighthealthinsurance.utils import build_fallback_email, get_env_variable
+from fighthealthinsurance.utils import (
+    build_fallback_email,
+    describe_error_for_logging,
+    get_env_variable,
+)
 
 if TYPE_CHECKING:
     from fighthealthinsurance.models import FaxesToSend
@@ -157,8 +161,10 @@ def send_fax_status_notification(
             settings.DEFAULT_FROM_EMAIL,
             ["support42@fighthealthinsurance.com"],
         )
-    except Exception:
-        logger.opt(exception=True).error("Error sending fax status notification")
+    except Exception as e:
+        logger.opt(exception=True).error(
+            f"Error sending fax status notification: {describe_error_for_logging(e)}"
+        )
 
 
 def load_fax(hashed_email: str, fax_uuid: Union[str, UUID]) -> Optional["FaxesToSend"]:
@@ -477,8 +483,10 @@ def finalize_fax(
             email,
         ).send()
         logger.info("Fax follow-up email sent")
-    except Exception:
-        logger.opt(exception=True).error("Error sending fax follow-up email")
+    except Exception as e:
+        logger.opt(exception=True).error(
+            f"Error sending fax follow-up email: {describe_error_for_logging(e)}"
+        )
     return True
 
 

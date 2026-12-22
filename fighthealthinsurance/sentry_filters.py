@@ -727,6 +727,24 @@ def scrub_outbound_http(event: Any) -> Any:
     return event
 
 
+def loguru_integration() -> Any:
+    """Sentry's loguru integration, sending each log line without its traceback.
+
+    Its sinks are separate from the one settings.py sets up for Prod. Left to
+    their defaults, loguru appends the traceback to the message with every
+    variable's value, whatever ``include_local_variables`` says, and Sentry
+    cuts the message off before the error at its end. The event carries the
+    traceback in its own field either way.
+    """
+    from sentry_sdk.integrations.loguru import DEFAULT_FORMAT, LoguruIntegration
+
+    # loguru appends the traceback to a string format, but not to a function's.
+    def line_only(record: Any) -> str:
+        return str(DEFAULT_FORMAT)
+
+    return LoguruIntegration(event_format=line_only, breadcrumb_format=line_only)
+
+
 def before_breadcrumb_filter(crumb: Any, hint: Any) -> Any:
     """Sentry ``before_breadcrumb`` hook: breadcrumbs lose outbound query
     strings when recorded, not only when an event is sent."""

@@ -260,7 +260,10 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
         """
         Create a new professional account in the admin's domain and send them an email.
         """
-        from fighthealthinsurance.utils import mask_email_for_logging
+        from fighthealthinsurance.utils import (
+            describe_error_for_logging,
+            mask_email_for_logging,
+        )
 
         serializer = self.deserialize(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -395,7 +398,8 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
                     )
                 except Exception as e:
                     logger.error(
-                        f"Failed to send welcome email to professional {mask_email_for_logging(email)}: {e}"
+                        f"Failed to send welcome email to professional {mask_email_for_logging(email)}: "
+                        f"{describe_error_for_logging(e)}"
                     )
                     # Don't raise here, still return success even if email fails
 
@@ -485,7 +489,11 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
             )
 
         except Exception as e:
-            logger.opt(exception=e).error("Error inviting professional")
+            from fighthealthinsurance.utils import describe_error_for_logging
+
+            logger.opt(exception=e).error(
+                f"Error inviting professional: {describe_error_for_logging(e)}"
+            )
             return Response(
                 common_serializers.ErrorSerializer({"error": f"Error {e}"}).data,
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,

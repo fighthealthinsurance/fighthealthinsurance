@@ -15,7 +15,11 @@ from loguru import logger
 
 from fighthealthinsurance.escalation_addresses import appeal_level
 from fighthealthinsurance.models import Denial, FollowUpSched, InterestedProfessional
-from fighthealthinsurance.utils import mask_email_for_logging, send_fallback_email
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    mask_email_for_logging,
+    send_fallback_email,
+)
 
 
 class AsyncEmailSenderMixin:
@@ -108,10 +112,9 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
             )
             return True
         except Exception as e:
-            # Only the type: SMTP refusals carry the full address in their text.
             logger.warning(
                 f"Failed to send thank you email to {mask_email_for_logging(email)}: "
-                f"{type(e).__name__}"
+                f"{describe_error_for_logging(e)}"
             )
             return False
 
@@ -427,7 +430,8 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
                 pk=follow_up_sched.pk, follow_up_sent_date=claimed_at
             ).update(follow_up_sent=False, follow_up_sent_date=None)
             logger.warning(
-                f"Failed to send follow-up email to {mask_email_for_logging(email)}: {e}"
+                f"Failed to send follow-up email to {mask_email_for_logging(email)}: "
+                f"{describe_error_for_logging(e)}"
             )
             return False
         follow_up_sched.follow_up_sent = True

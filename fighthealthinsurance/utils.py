@@ -472,6 +472,28 @@ def mask_email_for_logging(email: Optional[str]) -> str:
     return f"{masked_local}@{domain}"
 
 
+# Starts only where an address can, so a long unbroken string is read once.
+_EMAIL_IN_TEXT = re.compile(r"(?<![\w.+%-])[\w.+%-]+@[\w.-]+")
+MAX_LOGGED_ERROR_CHARS = 300
+
+
+def describe_error_for_logging(error: BaseException) -> str:
+    """The error's type and message on one line, for a log message.
+
+    Email addresses are masked, since a mail server's refusal names the
+    recipient. Goes in the message itself: loguru prints the error at the very
+    end of a traceback, where a copied or cut-off log loses it.
+    """
+    name = type(error).__name__
+    text = " ".join(str(error).split())
+    if not text:
+        return name
+    text = _EMAIL_IN_TEXT.sub(lambda m: mask_email_for_logging(m.group()), text)
+    if len(text) > MAX_LOGGED_ERROR_CHARS:
+        text = text[:MAX_LOGGED_ERROR_CHARS] + "..."
+    return f"{name}: {text}"
+
+
 def sanitize_url_for_display(url: str) -> str:
     """Strip sensitive URL components for safe display in status messages."""
     parsed = urlparse(url)
@@ -624,23 +646,30 @@ def _mail_refused_for_good(error: OSError) -> bool:
     return isinstance(error, smtplib.SMTPResponseException) and error.smtp_code >= 500
 
 
-def send_with_retries(msg: EmailMultiAlternatives) -> None:
+def send_with_retries(msg: EmailMultiAlternatives, name: str) -> None:
     """Send ``msg``, trying EMAIL_SEND_RETRIES more times if the mail server
-    drops, times out or asks us to come back. Raises the last error."""
-    for attempt in range(EMAIL_SEND_RETRIES + 1):
+    drops, times out or asks us to come back. Raises the last error.
+
+    ``name`` says in the logs which email it was; a subject can hold a
+    person's name or address."""
+    tries = EMAIL_SEND_RETRIES + 1
+    recipients = ", ".join(mask_email_for_logging(a) for a in msg.recipients())
+    for attempt in range(1, tries + 1):
         try:
             msg.send()
             return
         # Every smtplib error is an OSError, as are the socket's own.
         except OSError as e:
-            if attempt == EMAIL_SEND_RETRIES or _mail_refused_for_good(e):
-                raise
-            # Only the type: SMTP refusals carry the full address in their text.
+            final = attempt == tries or _mail_refused_for_good(e)
+            # A warning even when final: the caller knows how much it matters.
             logger.warning(
-                f"Email send failed ({type(e).__name__}); "
-                f"retry {attempt + 1} of {EMAIL_SEND_RETRIES}"
+                f"Email '{name}' to {recipients} "
+                f"{'not sent' if final else 'will be retried'}, "
+                f"try {attempt} of {tries}: {describe_error_for_logging(e)}"
             )
-            time.sleep(EMAIL_RETRY_DELAY_SECONDS * (attempt + 1))
+            if final:
+                raise
+            time.sleep(EMAIL_RETRY_DELAY_SECONDS * attempt)
 
 
 def send_fallback_email(
@@ -680,7 +709,7 @@ def send_fallback_email(
     logger.debug(
         f"Sending email to {mask_email_for_logging(to_email)} with subject {subject}"
     )
-    send_with_retries(msg)
+    send_with_retries(msg, template_name)
     try:
         # The same class, so the copy carries the inline logo the same way.
         second_msg = type(msg)(
@@ -695,10 +724,12 @@ def send_fallback_email(
             second_msg.attach_alternative(content, mimetype)
         for attachment in msg.attachments:
             second_msg.attach(attachment)
-        send_with_retries(second_msg)
+        send_with_retries(second_msg, f"{template_name} (staff copy)")
     except Exception as e:
-        logger.error(f"Error sending email to BCC: {e}")
-        pass
+        logger.error(
+            f"Error sending the staff copy of email '{template_name}': "
+            f"{describe_error_for_logging(e)}"
+        )
 
 
 def notify_staff(
@@ -737,13 +768,14 @@ def notify_staff(
             message.attach_alternative(html_body, "text/html")
         message.send()
         return True
-    except Exception:
+    except Exception as e:
         # Don't interpolate `subject`/`body`: for REST signups the subject
         # embeds the professional's email and the body is full of PII. The
         # recipients are configured internal inboxes, so they're safe to log,
         # and logger.opt(exception=True) attaches the SMTP traceback.
         logger.opt(exception=True).error(
-            f"Error sending staff notification email to {recipients}"
+            f"Error sending staff notification email to {recipients}: "
+            f"{describe_error_for_logging(e)}"
         )
         return False
 

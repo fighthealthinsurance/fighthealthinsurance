@@ -21,6 +21,7 @@ from fighthealthinsurance.models import (
     LostStripeSession,
     StripeWebhookEvents,
 )
+from fighthealthinsurance.utils import describe_error_for_logging
 
 
 class StripeWebhookHelper:
@@ -104,7 +105,9 @@ class StripeWebhookHelper:
             else:
                 logger.warning(f"Unknown payment type: {payment_type}")
         except Exception as e:
-            logger.opt(exception=True).error("Error processing checkout session")
+            logger.opt(exception=True).error(
+                f"Error processing checkout session: {describe_error_for_logging(e)}"
+            )
             raise e
 
     @staticmethod
@@ -316,7 +319,8 @@ class StripeWebhookHelper:
                 logger.debug(f"Could not create finish link for {payment_type}")
         except Exception as e:
             logger.opt(exception=True).error(
-                "Error processing expired checkout session"
+                "Error processing expired checkout session: "
+                f"{describe_error_for_logging(e)}"
             )
             raise
 
@@ -363,6 +367,7 @@ class StripeWebhookHelper:
             webhook_event.error = str(e)[:255]  # Limit to field size
             webhook_event.save()
             logger.opt(exception=True).error(
-                f"Error processing stripe webhook {event_id}"
+                f"Error processing stripe webhook {event_id}: "
+                f"{describe_error_for_logging(e)}"
             )
             raise

@@ -27,7 +27,7 @@ from django.urls import reverse
 from django.utils import timezone
 from loguru import logger
 
-from fighthealthinsurance.utils import build_fallback_email
+from fighthealthinsurance.utils import build_fallback_email, describe_error_for_logging
 
 LINK_TTL = datetime.timedelta(days=30)
 MAX_WRONG_EMAILS = 5
@@ -94,7 +94,9 @@ def send(email: str, token: str) -> bool:
         ).send()
         return True
     except Exception as e:
-        logger.warning(f"assistant continue email failed: {type(e).__name__}")
+        logger.warning(
+            f"assistant continue email failed: {describe_error_for_logging(e)}"
+        )
         return False
 
 

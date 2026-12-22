@@ -123,6 +123,7 @@ from fighthealthinsurance.utils import (
     ai_assistants_page_enabled,
     medicaid_eligibility_page_enabled,
     build_fallback_email,
+    describe_error_for_logging,
     mask_email_for_logging,
 )
 
@@ -4000,7 +4001,9 @@ class StripeWebhookView(View):
         try:
             return self.do_post(request)
         except Exception as e:
-            logger.opt(exception=True).error("Error processing Stripe webhook")
+            logger.opt(exception=True).error(
+                f"Error processing Stripe webhook: {describe_error_for_logging(e)}"
+            )
             return HttpResponse(status=500)
 
     def do_post(self, request):

@@ -189,7 +189,10 @@ from fighthealthinsurance.proconnector import (
 )
 from fighthealthinsurance import pro_signup_actions
 from fighthealthinsurance.type_utils import User
-from fighthealthinsurance.utils import mask_email_for_logging
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    mask_email_for_logging,
+)
 
 # Sort key standing in for a workflow row whose start time is missing, so such
 # a row lands last instead of raising. Timezone-aware because everything it is
@@ -5746,7 +5749,8 @@ class ProConnectorProcessView(View):
             except Exception as e:
                 logger.opt(exception=True).error(
                     f"Failed to {action} pro-connector intro to "
-                    f"{mask_email_for_logging(pro.email)}: {e}"
+                    f"{mask_email_for_logging(pro.email)}: "
+                    f"{describe_error_for_logging(e)}"
                 )
                 # Release the claim so staff can retry the record. Keep the
                 # exception detail in the logs (above) and show a generic message
@@ -5916,7 +5920,8 @@ class ProConnectorProcessView(View):
             logger.opt(exception=True).error(
                 f"Failed to send pro-connector TEST intro for "
                 f"InterestedProfessional {pro.id} to "
-                f"{mask_email_for_logging(test_email)}: {e}"
+                f"{mask_email_for_logging(test_email)}: "
+                f"{describe_error_for_logging(e)}"
             )
             return self._render_record(
                 request,
@@ -6142,7 +6147,8 @@ class ProConnectorQuickIntroView(View):
         except Exception as e:
             logger.opt(exception=True).error(
                 f"Failed to {action} quick pro-connector intro to "
-                f"{mask_email_for_logging(pro.email)}: {e}"
+                f"{mask_email_for_logging(pro.email)}: "
+                f"{describe_error_for_logging(e)}"
             )
             release_email_claim(pro.email)
             return self._render(

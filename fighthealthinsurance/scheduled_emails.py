@@ -21,7 +21,11 @@ from fighthealthinsurance.business_hours import (
 from fighthealthinsurance.email_utils import is_blocked_email
 from fighthealthinsurance.followup_emails import AsyncEmailSenderMixin
 from fighthealthinsurance.models import ScheduledEmail
-from fighthealthinsurance.utils import mask_email_for_logging, send_fallback_email
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    mask_email_for_logging,
+    send_fallback_email,
+)
 
 # Retry backoff for a scheduled email whose send raised: exponential per attempt
 # (1h, 2h, 4h, ... capped) so a permanently-broken row doesn't churn the queue
@@ -167,7 +171,7 @@ class ScheduledEmailSender(AsyncEmailSenderMixin):
             logger.warning(
                 f"Failed to send scheduled email {se.pk} to "
                 f"{mask_email_for_logging(se.to_email)} "
-                f"(attempt {se.attempts}): {e}"
+                f"(attempt {se.attempts}): {describe_error_for_logging(e)}"
             )
             return False
 
