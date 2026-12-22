@@ -7,7 +7,9 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
+        # Both of main's 0291s, which share a parent: this joins them again.
         ("fighthealthinsurance", "0291_normalized_denied_items"),
+        ("fighthealthinsurance", "0291_plansponsorothername"),
     ]
 
     operations = [
