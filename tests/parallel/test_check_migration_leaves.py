@@ -60,6 +60,18 @@ def test_a_dependency_on_a_replaced_name_counts_for_its_replacement(app):
     assert check_migration_leaves.leaf_migrations("app", app) == ["0004_c"]
 
 
+def test_a_squash_beside_its_originals_does_not_hide_a_conflict(app):
+    write_migration(app, "0003_a", [("app", "0002_a")])
+    write_migration(
+        app,
+        "0002_squashed",
+        [("app", "0001_initial")],
+        replaces=[("app", "0002_a"), ("app", "0003_a")],
+    )
+    write_migration(app, "0002_b", [("app", "0001_initial")])
+    assert check_migration_leaves.leaf_migrations("app", app) == ["0002_b", "0002_squashed"]
+
+
 def test_a_conflict_fails_and_names_both_migrations(tmp_path, capsys):
     first = check_migration_leaves.APPS[0]
     folder = tmp_path / first / "migrations"

@@ -74,7 +74,7 @@ jobs:
           #    nothing but their own base class. tests/selenium/ itself and the
           #    shared files directly under tests/ (conftest.py, fixtures) stay
           #    live.
-          irrelevant='^(k8s/|charts/|docs/[^/]*\.md$|[^/]*\.md$|mypy\.ini$|\.gitignore$|tests/(sync|async|async-unit|sync-actor|temporal|js)/)'
+          irrelevant='^(k8s/|charts/|docs/[^/]*\.md$|[^/]*\.md$|mypy\.ini$|\.gitignore$|tests/(sync|parallel|async|async-unit|sync-actor|temporal|js)/)'
           if echo "$files" | grep -qvE "$irrelevant"; then
             run_it
           fi

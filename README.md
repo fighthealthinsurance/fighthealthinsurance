@@ -145,7 +145,7 @@ tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any
 | `py313-django52-async` | `tests/async/` | `Test` | `-n auto` | `tests-async` |
 | `py313-django52-async-unit` | `tests/async-unit/` | `Test` | `-n auto` | `tests-async-unit` |
 | `py313-django52-sync-actor` | `tests/sync-actor/` | `TestActor` | Ray actor tests | `tests-sync-actor` |
-| `py313-django52-selenium` | `tests/selenium/` | `TestSync` | Real browser, `-n 2`; failed tests rerun once | `tests-selenium` |
+| `py313-django52-selenium` | `tests/selenium/` | `TestSync` | Real browser, one test at a time; failed tests rerun once | `tests-selenium` |
 | `py313-django52-temporal` | `tests/temporal/` | `Test` | Downloads the Temporal test server on first run | `tests-temporal` |
 
 - `py312-` and `py311-` variants exist too. CI runs only 3.13. Bare names
@@ -170,7 +170,7 @@ tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any
   test only; a new env-configured model backend adds its variables to
   `_AMBIENT_BACKEND_ENV_VARS` in `tests/async-unit/conftest.py`. The full rule
   is in [AGENTS.md](AGENTS.md).
-- `good_to_go.sh` runs sync, async, async-unit, sync-actor, selenium, black,
+- `good_to_go.sh` runs sync, parallel, async, async-unit, sync-actor, selenium, black,
   mypy and prettier. It does not run temporal.
 - Plain `tox` runs every env for every installed Python (3.11 to 3.13) plus the
   linters, which is slow. Pick the env for what you changed.

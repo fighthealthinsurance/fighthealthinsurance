@@ -67,11 +67,13 @@ def leaf_migrations(app: str, migrations_dir: Path) -> list[str]:
         for old_app, old in lists["replaces"]
         if old_app == app
     }
+    # The originals of a squash may still sit beside it. One building on another
+    # is not something building on the squash.
     built_on = {
         replaced_by.get(dep, dep)
-        for lists in migrations.values()
+        for name, lists in migrations.items()
         for dep_app, dep in lists["dependencies"]
-        if dep_app == app
+        if dep_app == app and replaced_by.get(dep, dep) != replaced_by.get(name, name)
     }
     return sorted(set(migrations) - built_on - set(replaced_by))
 
