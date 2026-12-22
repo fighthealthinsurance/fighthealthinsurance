@@ -1131,8 +1131,10 @@ class FaxSenderForm(FollowUpTestForm):
         label="Email address, or how many faxes to send",
         help_text=(
             "Sends only faxes the person asked us to send that never went out, "
-            "from the last 30 days, oldest first. Resend anything older from "
-            f"the fax queue. A number can be at most {FollowUpTestForm.MAX_COUNT}."
+            "from the last 30 days, oldest first. Each takes a few minutes, and "
+            "the result shows once they finish. Anything older is in the fax "
+            "queue on the status page. A number can be at most "
+            f"{FollowUpTestForm.MAX_COUNT}."
         ),
     )
 

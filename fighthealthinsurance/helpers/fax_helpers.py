@@ -8,7 +8,7 @@ import asyncio
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterable, List, NamedTuple, Optional, Tuple
 
 from django.conf import settings
 from django.db import transaction
@@ -135,14 +135,28 @@ def _dispatch_or_ray_fax(
             raise
 
 
-def _blocking_dispatch_or_ray_fax(hashed_email: str, fax_uuid: str) -> None:
-    """Send a fax and block until it finishes, via Temporal when enabled else Ray."""
-    if dispatch_fax_send_blocking(hashed_email, str(fax_uuid)) is None:
+def _blocking_dispatch_or_ray_fax(hashed_email: str, fax_uuid: str) -> bool:
+    """Send a fax and block until it finishes, via Temporal when enabled else Ray.
+
+    Returns whether it was confirmed sent. False can also mean a Temporal send
+    that is still running after the longest wait."""
+    sent = dispatch_fax_send_blocking(hashed_email, str(fax_uuid))
+    if sent is None:
         try:
-            ray.get(fax_actor_ref.get.do_send_fax.remote(hashed_email, str(fax_uuid)))
+            sent = ray.get(
+                fax_actor_ref.get.do_send_fax.remote(hashed_email, str(fax_uuid))
+            )
         except Exception:
             fax_actor_ref.invalidate()
             raise
+    return bool(sent)
+
+
+class FaxBatchResult(NamedTuple):
+    """How a blocking batch went: the sends tried, and those confirmed sent."""
+
+    tried: int
+    sent: int
 
 
 class DirectFaxRefused(Exception):
@@ -377,7 +391,23 @@ class SendFaxHelper:
         )
 
     @classmethod
-    def blocking_dosend_target(cls, email: str) -> int:
+    def _blocking_send_each(cls, faxes: QuerySet[FaxesToSend]) -> FaxBatchResult:
+        """Send these staff_sendable_faxes one after another."""
+        tried = sent = 0
+        for pk, hashed_email, uuid in list(
+            faxes.values_list("pk", "hashed_email", "uuid")
+        ):
+            # Each send takes minutes. By its turn a fax may have been
+            # replaced by a newer one, or picked up by another sender.
+            if not cls.staff_sendable_faxes().filter(pk=pk).exists():
+                continue
+            tried += 1
+            if _blocking_dispatch_or_ray_fax(hashed_email, str(uuid)):
+                sent += 1
+        return FaxBatchResult(tried=tried, sent=sent)
+
+    @classmethod
+    def blocking_dosend_target(cls, email: str) -> FaxBatchResult:
         """
         Send a specific email's staff_sendable_faxes, blocking until complete.
 
@@ -385,17 +415,14 @@ class SendFaxHelper:
             email: Email address to send faxes for
 
         Returns:
-            Number of faxes sent
+            How many were tried, and how many were confirmed sent
         """
-        faxes = cls.staff_sendable_faxes().filter(email__iexact=email)
-        c = 0
-        for f in faxes:
-            _blocking_dispatch_or_ray_fax(f.hashed_email, str(f.uuid))
-            c = c + 1
-        return c
+        return cls._blocking_send_each(
+            cls.staff_sendable_faxes().filter(email__iexact=email)
+        )
 
     @classmethod
-    def blocking_dosend_all(cls, count: int) -> int:
+    def blocking_dosend_all(cls, count: int) -> FaxBatchResult:
         """
         Send the oldest staff_sendable_faxes, blocking until complete.
 
@@ -403,14 +430,9 @@ class SendFaxHelper:
             count: Maximum number of faxes to send
 
         Returns:
-            Number of faxes sent
+            How many were tried, and how many were confirmed sent
         """
-        faxes = cls.staff_sendable_faxes()[:count]
-        c = 0
-        for fax in faxes:
-            _blocking_dispatch_or_ray_fax(fax.hashed_email, str(fax.uuid))
-            c = c + 1
-        return c
+        return cls._blocking_send_each(cls.staff_sendable_faxes()[:count])
 
     @classmethod
     def resend_refusal(cls, fax: FaxesToSend) -> Optional[str]:

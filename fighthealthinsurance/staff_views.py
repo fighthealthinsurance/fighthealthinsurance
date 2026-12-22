@@ -79,6 +79,7 @@ from fighthealthinsurance.helpers.fax_helpers import (
     REQUESTED_SEND_GRACE,
     STAFF_RESEND_AFTER,
     SendFaxHelper,
+    _no_send_running,
 )
 from fighthealthinsurance.base_actor_ref import ray_cluster_available
 from fighthealthinsurance.mailing_list_actor_ref import mailing_list_actor_ref
@@ -680,9 +681,8 @@ def _sequence_value(model, column: str) -> Optional[int]:
     return None
 
 
-# How many requests with no attempt after REQUESTED_SEND_GRACE the fax
-# queue lists.
-REQUESTED_UNSENT_LISTED = 10
+# How many of the requests waiting for staff (``waiting``) the fax queue lists.
+WAITING_FAXES_LISTED = 50
 
 
 def _masked_fax_number(destination: Optional[str]) -> str:
@@ -1076,7 +1076,7 @@ class AdminStatusView(generic.TemplateView):
           it again within minutes while it is younger than
           REDISPATCH_WINDOW; one that stays here failed that too, is older,
           or Temporal is off. A younger row is still starting and shows on
-          no card. ``requested_never_sent_rows`` lists the newest of them.
+          no card.
         * ``in_flight``: an attempt started in the last two hours that has not
           finished. Unbounded, this counter showed rows from January whose
           ``attempting_to_send_as_of`` was never cleared (2026-09-11).
@@ -1092,6 +1092,11 @@ class AdminStatusView(generic.TemplateView):
           requested, paid send that never reached precheck would otherwise
           sit in the "never confirmed" bucket and be called not actionable
           (review). Non-zero here is a stranded send.
+
+        ``waiting`` is not a card: it is every request staff can send from
+        here, whichever card counts it. Someone asked for it, it is past
+        REQUESTED_SEND_GRACE and unsent, and no send can still be running for
+        it. ``waiting_rows`` lists the newest of them with a send button.
 
         ``due_now`` counts only rows the sender never touched (no attempt
         timestamp): an attempted leftover is a stale attempt, not "not
@@ -1119,8 +1124,15 @@ class AdminStatusView(generic.TemplateView):
                 & Q(should_send=False, professional=False, paid=True)
                 & Q(date__lt=now - REQUESTED_SEND_GRACE)
             )
+            waiting = (
+                unsent
+                & (Q(paid=True) | Q(should_send=True))
+                & _no_send_running(now)
+                & Q(date__lt=now - REQUESTED_SEND_GRACE)
+            )
             counts = FaxesToSend.objects.aggregate(
                 unsent_total=Count("fax_id", filter=unsent),
+                waiting=Count("fax_id", filter=waiting),
                 ready_queued=Count("fax_id", filter=unsent & Q(should_send=True)),
                 due_now=Count(
                     "fax_id",
@@ -1161,16 +1173,19 @@ class AdminStatusView(generic.TemplateView):
             out["requested_grace_minutes"] = int(
                 REQUESTED_SEND_GRACE.total_seconds() // 60
             )
-            # Only these three columns: never the letter, the email or the name.
+            # Only these columns: never the letter, the email or the name.
             listed = (
-                FaxesToSend.objects.filter(requested_never_sent)
+                FaxesToSend.objects.filter(waiting)
                 .order_by("-date")
-                .values("uuid", "date", "destination")[:REQUESTED_UNSENT_LISTED]
+                .values("uuid", "date", "destination", "attempting_to_send_as_of")[
+                    :WAITING_FAXES_LISTED
+                ]
             )
-            out["requested_never_sent_rows"] = [
+            out["waiting_rows"] = [
                 {
                     "uuid": str(row["uuid"]),
                     "date": row["date"],
+                    "last_attempt": row["attempting_to_send_as_of"],
                     "fax_number": _masked_fax_number(row["destination"]),
                 }
                 for row in listed
@@ -2541,11 +2556,23 @@ class FollowUpFaxSenderView(generic.FormView):
     def form_valid(self, form):
         typed = form.cleaned_data["email"]
         if isinstance(typed, int):
-            sent = SendFaxHelper.blocking_dosend_all(count=typed)
+            result = SendFaxHelper.blocking_dosend_all(count=typed)
         else:
-            sent = SendFaxHelper.blocking_dosend_target(email=typed)
+            result = SendFaxHelper.blocking_dosend_target(email=typed)
 
-        return HttpResponse(str(sent))
+        if not result.tried:
+            return HttpResponse(
+                "No faxes to send. This page sends only faxes people asked for "
+                "in the last 30 days that never went out. Older ones are in the "
+                "fax queue on the status page."
+            )
+        message = f"Sent {result.sent} of {result.tried}."
+        if result.sent < result.tried:
+            message += (
+                " The rest failed or may still be sending: check the fax queue "
+                "on the status page before sending again."
+            )
+        return HttpResponse(message)
 
 
 class _SendBulkMailView(generic.FormView):

@@ -54,12 +54,15 @@ class StaffFaxSenderTest(TestCase):
             )
         return fax
 
-    def _sent(self, typed):
-        """The uuids sent, in order, after typing this into the page."""
-        with patch(DISPATCH) as dispatch:
+    def _post(self, typed, **dispatch):
+        """The page's answer to this, and the uuids it sent, in order."""
+        with patch(DISPATCH, **(dispatch or {"return_value": True})) as sender:
             response = self.client.post(PATH, {"email": typed})
         self.assertEqual(response.status_code, 200)
-        return [call.args[1] for call in dispatch.call_args_list]
+        return response, [call.args[1] for call in sender.call_args_list]
+
+    def _sent(self, typed):
+        return self._post(typed)[1]
 
     def test_a_number_sends_that_many_oldest_first(self):
         self._fax(age=timedelta(hours=1))
@@ -101,6 +104,48 @@ class StaffFaxSenderTest(TestCase):
             attempting_to_send_as_of=timezone.now() - timedelta(hours=5),
         )
         self.assertEqual(self._sent("1"), [str(fax.uuid)])
+
+    def test_a_fax_replaced_while_the_batch_runs_is_skipped(self):
+        first = self._fax(age=timedelta(days=2))
+        second = self._fax(age=timedelta(days=1))
+
+        def newer_fax_is_staged(*_args):
+            self._fax(denial=second.denial_id, age=timedelta(0))
+            return True
+
+        _, sent = self._post("10", side_effect=newer_fax_is_staged)
+        self.assertEqual(sent, [str(first.uuid)])
+
+    def test_only_confirmed_sends_are_counted(self):
+        for days in (1, 2, 3):
+            self._fax(age=timedelta(days=days))
+        response, _ = self._post("10", side_effect=[True, False, True])
+        self.assertContains(response, "Sent 2 of 3. The rest failed or may still")
+
+    def test_an_address_counts_only_confirmed_sends(self):
+        self._fax()
+        response, _ = self._post("asked@test-fhi.com", return_value=False)
+        self.assertContains(response, "Sent 0 of 1.")
+
+    def test_nothing_to_send_says_which_faxes_the_page_sends(self):
+        response, _ = self._post("10")
+        self.assertContains(response, "No faxes to send.")
+
+    def test_the_dispatch_reports_the_senders_answer(self):
+        from fighthealthinsurance.helpers import fax_helpers
+
+        for answer in (True, False):
+            with (
+                self.subTest(answer=answer),
+                patch.object(
+                    fax_helpers, "dispatch_fax_send_blocking", return_value=None
+                ),
+                patch.object(fax_helpers, "fax_actor_ref"),
+                patch.object(fax_helpers.ray, "get", return_value=answer),
+            ):
+                self.assertIs(
+                    fax_helpers._blocking_dispatch_or_ray_fax("h", "u"), answer
+                )
 
     def test_a_fax_number_typed_by_mistake_sends_nothing(self):
         self._fax()
