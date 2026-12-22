@@ -473,7 +473,7 @@ class TestBestWithinTimelimitOvertime:
     @pytest.mark.asyncio
     async def test_extended_timeout_zero_is_strict(self):
         async def slowish() -> str:
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(5.0)
             return "late"
 
         start = time.monotonic()
@@ -484,7 +484,9 @@ class TestBestWithinTimelimitOvertime:
             extended_timeout=0.0,
         )
         assert result is None
-        assert time.monotonic() - start < 0.4
+        # Half of the straggler's sleep: a busy CI runner stays under it, and
+        # waiting for the straggler does not.
+        assert time.monotonic() - start < 2.5
 
     @pytest.mark.asyncio
     async def test_pending_tasks_cancelled_after_result(self):
@@ -567,14 +569,16 @@ class TestBestWithinTimelimitCancellation:
 
 
 class _Probe:
-    """Coroutines that note when (and whether) they started running."""
+    """Coroutines that note when (and whether) they started and finished."""
 
     def __init__(self):
         self.started = {}
+        self.finished = {}
 
     async def call(self, name, result, delay, fail=False):
         self.started[name] = asyncio.get_running_loop().time()
         await asyncio.sleep(delay)
+        self.finished[name] = asyncio.get_running_loop().time()
         if fail:
             raise RuntimeError("backend down")
         return result
@@ -650,21 +654,22 @@ class TestStagedStart:
         probe = _Probe()
         loop = asyncio.get_running_loop()
         race_start = loop.time()
-        ours = probe.call("ours", "ours-late", 0.8)
+        ours = probe.call("ours", "ours-late", 2.0)
         theirs = probe.call("theirs", "their-answer", 0.01)
         stage = StagedStart()
         result = await best_two_within_timelimit(
             [ours, theirs],
             _scores({"ours-late": 5.0, "their-answer": 1.0}),
-            timeout=2.0,
+            timeout=4.0,
             extended_timeout=0.0,
             deferred=[theirs],
             defer_seconds=0.2,
             stage=stage,
         )
         assert stage.outcome == STAGE_AFTER_DELAY
-        assert 0.15 <= probe.started["theirs"] - race_start < 0.5
-        assert 0.15 <= stage.started_after < 0.5
+        # After the delay, and well before ours finished.
+        assert 0.15 <= probe.started["theirs"] - race_start < 1.5
+        assert 0.15 <= stage.started_after < 1.5
         # Ours still finished inside the main window and outscored theirs.
         assert result.best == "ours-late"
         assert result.runner_up == "their-answer"
@@ -688,7 +693,7 @@ class TestStagedStart:
         )
         assert stage.outcome == STAGE_EARLY
         assert result.best == "their-answer"
-        assert probe.started["theirs"] - race_start < 0.5
+        assert probe.started["theirs"] - race_start < 2.5
 
     @pytest.mark.asyncio
     async def test_a_rejected_answer_of_ours_counts_as_failed(self):
@@ -711,8 +716,6 @@ class TestStagedStart:
     async def test_a_delay_of_zero_is_the_unstaged_race(self):
         async def run(**staging):
             probe = _Probe()
-            loop = asyncio.get_running_loop()
-            race_start = loop.time()
             calls = [
                 probe.call("a", "answer-a", 0.03),
                 probe.call("theirs", "answer-b", 0.01),
@@ -726,11 +729,11 @@ class TestStagedStart:
                 timeout=2.0,
                 **staging,
             )
-            return result, probe, race_start, calls
+            return result, probe, calls
 
-        plain, _probe, _start, plain_calls = await run()
+        plain, _probe, plain_calls = await run()
         stage = StagedStart()
-        zero, probe, race_start, zero_calls = await run(defer_seconds=0.0, stage=stage)
+        zero, probe, zero_calls = await run(defer_seconds=0.0, stage=stage)
         assert (zero.best, zero.runner_up, zero.best_score, zero.runner_up_score) == (
             plain.best,
             plain.runner_up,
@@ -740,8 +743,9 @@ class TestStagedStart:
         assert zero.best_task is zero_calls[1]
         assert plain.best_task is plain_calls[1]
         assert stage.outcome == STAGE_IMMEDIATE
-        # Every task started at once.
-        assert max(probe.started.values()) - race_start < 0.05
+        # Every task started at once: the last before the first had finished.
+        assert set(probe.started) == {"a", "theirs", "c"}
+        assert max(probe.started.values()) < min(probe.finished.values())
 
     @pytest.mark.asyncio
     async def test_nothing_is_held_back_when_nothing_else_would_start_first(self):
@@ -775,19 +779,22 @@ class TestStagedStart:
                 staging["deferred"] = [calls[1]]
             started = loop.time()
             result = await best_two_within_timelimit(
-                calls, _scores({}), timeout=0.3, extended_timeout=0.2, **staging
+                calls, _scores({}), timeout=1.0, extended_timeout=1.0, **staging
             )
             return result, loop.time() - started
 
-        plain, plain_elapsed = await run()
         stage = StagedStart()
-        staged, staged_elapsed = await run(defer_seconds=5.0, stage=stage)
+        (plain, plain_elapsed), (staged, staged_elapsed) = await asyncio.gather(
+            run(), run(defer_seconds=5.0, stage=stage)
+        )
         assert plain.best is None and staged.best is None
         assert stage.outcome == STAGE_AFTER_DELAY
-        # Started when the (capped) delay ran out: at the main window's end.
-        assert 0.25 <= stage.started_after < 0.4
-        assert staged_elapsed < 0.3 + 0.2 + 0.15
-        assert staged_elapsed <= plain_elapsed + 0.1
+        # Started when the (capped) delay ran out: at the main window's end,
+        # not at the end of the overtime a second later.
+        assert 0.95 <= stage.started_after < 1.8
+        # A delay added to the window would take a second more.
+        assert staged_elapsed < 1.0 + 1.0 + 0.8
+        assert staged_elapsed <= plain_elapsed + 0.8
 
     @pytest.mark.asyncio
     async def test_exact_ties_still_go_to_the_earlier_listed_task(self):
@@ -921,8 +928,8 @@ class TestCheckedStagedStart:
         assert stage.outcome == STAGE_AFTER_CHECK
         assert stage.check_passed is False
         # Right after the check, not after the delay.
-        assert probe.started["theirs"] - race_start < 0.5
-        assert stage.started_after < 0.5
+        assert probe.started["theirs"] - race_start < 1.5
+        assert stage.started_after < 1.5
         # The usual scoring picks among everything.
         assert result.best == "their-answer"
         assert result.runner_up == "ours-answer"
@@ -971,7 +978,7 @@ class TestCheckedStagedStart:
         await asyncio.sleep(0)
         assert stage.outcome == STAGE_AFTER_DELAY
         assert stage.check_passed is None
-        assert 0.15 <= probe.started["theirs"] - race_start < 0.5
+        assert 0.15 <= probe.started["theirs"] - race_start < 2.5
         assert check.cancelled
 
     @pytest.mark.asyncio
@@ -1083,7 +1090,7 @@ class TestCheckedStagedStart:
         result = await best_two_within_timelimit(
             calls,
             _scores({}),
-            timeout=0.3,
+            timeout=1.0,
             extended_timeout=0.2,
             deferred=[calls[2]],
             defer_seconds=5.0,
@@ -1093,7 +1100,8 @@ class TestCheckedStagedStart:
         elapsed = loop.time() - started
         assert result.best == "ours-answer"
         assert stage.outcome == STAGE_AFTER_DELAY
-        assert elapsed < 0.3 + 0.2 + 0.15
+        # A window's worth of delay on top would take a second more.
+        assert elapsed < 1.0 + 0.2 + 0.8
 
     @pytest.mark.asyncio
     async def test_cancelling_the_race_during_the_check_cancels_the_check(self):

@@ -716,15 +716,15 @@ class MedicaidEligibilityTool(BaseTool):
         # pulls in pandas, and the chat tools are imported on every chat.
         from fighthealthinsurance.medicaid_api import (
             BASE_ELIGIBILITY_YEAR,
-            DEFAULT_TARGET_YEAR,
             WORK_REQUIREMENT_FIRST_YEAR,
             WORK_REQUIREMENT_UNIVERSAL_YEAR,
             YearVerdict,
             current_eligibility_year,
+            default_target_year,
         )
 
         if target_year is None:
-            target_year = DEFAULT_TARGET_YEAR
+            target_year = default_target_year()
 
         # "current" means the calendar year, not the year of the FPL table we
         # score against. Those drifted apart the moment the table's year

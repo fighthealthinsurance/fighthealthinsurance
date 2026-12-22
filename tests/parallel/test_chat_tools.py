@@ -27,9 +27,9 @@ from fighthealthinsurance.chat.tools import (
 )
 from fighthealthinsurance.medicaid_api import (
     BASE_ELIGIBILITY_YEAR,
-    DEFAULT_TARGET_YEAR,
     YearVerdict,
     current_eligibility_year,
+    default_target_year,
     is_eligible,
     summarize_eligibility_inputs,
 )
@@ -1269,7 +1269,7 @@ class TestMedicaidTargetYear(TestCase):
             missing=[],
         )
 
-        self.assertIn(str(DEFAULT_TARGET_YEAR), info)
+        self.assertIn(str(default_target_year()), info)
         self.assertIn("work/community-engagement", info)
 
 

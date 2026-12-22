@@ -6,13 +6,14 @@ with "not eligible" plus an empty question list just because a question was
 never going to be asked (the pre-2026-08 stall bugs).
 """
 
+from unittest.mock import patch
+
 # SimpleTestCase: is_eligible is pure computation and get_medicaid_info reads
 # a CSV -- no ORM, so skip TestCase's per-test transaction machinery.
 from django.test import SimpleTestCase
 
 from fighthealthinsurance.medicaid_api import (
     BASE_ELIGIBILITY_YEAR,
-    DEFAULT_TARGET_YEAR,
     MAX_TARGET_YEAR,
     WORK_REQUIREMENT_FIRST_YEAR,
     WORK_REQUIREMENT_UNIVERSAL_YEAR,
@@ -24,6 +25,7 @@ from fighthealthinsurance.medicaid_api import (
     _normalize_applying_reason,
     _parse_scraped_faq,
     current_eligibility_year,
+    default_target_year,
     get_medicaid_info,
     get_medicare_info,
     is_eligible,
@@ -1234,8 +1236,15 @@ class TestTargetYear(SimpleTestCase):
     2026 and the year in the wording was a constant.
     """
 
-    def test_default_target_year_is_unchanged(self):
-        self.assertEqual(resolve_target_year(None), DEFAULT_TARGET_YEAR)
+    def test_no_named_year_means_the_default_year(self):
+        self.assertEqual(resolve_target_year(None), default_target_year())
+
+    def test_the_default_moves_on_once_its_year_has_ended(self):
+        with patch(
+            "fighthealthinsurance.medicaid_api.current_eligibility_year",
+            return_value=2028,
+        ):
+            self.assertEqual(timeline_years(None), [2028, 2029])
 
     def test_a_year_the_user_named_is_used(self):
         self.assertEqual(resolve_target_year("2028"), 2028)
@@ -1253,16 +1262,16 @@ class TestTargetYear(SimpleTestCase):
         # silently switch the work-requirement overlay off for someone
         # asking about a year it very much applies to. No readable year
         # means the default, not a wrong one.
-        self.assertEqual(resolve_target_year("in 3 years"), DEFAULT_TARGET_YEAR)
+        self.assertEqual(resolve_target_year("in 3 years"), default_target_year())
         self.assertEqual(
-            resolve_target_year("for the next 5 years"), DEFAULT_TARGET_YEAR
+            resolve_target_year("for the next 5 years"), default_target_year()
         )
 
     def test_a_real_two_digit_year_still_works(self):
         self.assertEqual(resolve_target_year("28"), 2028)
 
     def test_an_unreadable_year_falls_back_to_the_default(self):
-        self.assertEqual(resolve_target_year("sometime soon"), DEFAULT_TARGET_YEAR)
+        self.assertEqual(resolve_target_year("sometime soon"), default_target_year())
 
     def test_work_hours_question_names_the_requested_year(self):
         _, _, _, _, missing, _ = is_eligible(**_answers(target_year=2028))

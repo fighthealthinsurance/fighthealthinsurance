@@ -2403,7 +2403,7 @@ Use this tool when the user asks about cost, affordability, copay assistance, "h
         # Paired with real chat history on every Medicaid turn, so every line
         # here is paid for out of the context window: state each rule once.
         # Parameter names must match medicaid_api._KNOWN_ELIGIBILITY_FIELDS
-        # (tests enforce it), and the stated default year DEFAULT_TARGET_YEAR.
+        # (tests enforce it), and the stated default year default_target_year().
         medicaid_eligibility_tool = """**Medicaid Eligibility Check (EXPERIMENTAL)**: Checks Medicaid AND Medicare eligibility. Use ONLY this format: **medicaid_eligibility {"state": "StateName", "married": false, ...}** (an example: send only what you actually know).
 
 WHEN: whenever someone wants to know whether THEY can get Medicaid/Medicare — they asked outright, said yes to your offer of the check, or asked something only a check can answer ("would I qualify?", "what are the limits for someone like me?", "do the work requirements apply to me?"). Use this, NOT medicaid_info, even if they named their state; medicaid_info (state contact info and resources) is the follow-up AFTER the check. Don't run it on someone who only wanted to know what Medicaid is. NEVER state or guess an eligibility verdict yourself — the only eligibility answer you may give is the one this tool returns.
@@ -2422,7 +2422,7 @@ PARAMETERS (all optional; leave out anything you don't know, never guess):
 - receiving_ssdi (or disabled), on_medicare, als, esrd, veteran_or_spouse_of_veteran: bool; ssdi_length: MONTHS on SSDI; years_worked: years they or their spouse paid Medicare taxes
 - living_situation: "home" | "friends" | "assisted_living" | "rehab_temp" | "nursing_home_perm"
 - applying_reason: "standard" | "ltc_nursing_home" | "ltc_home_care"
-- target_year: the year to check besides today's rules (default 2026)
+- target_year: the year to check besides today's rules (default: this year)
 - Work requirement: 80 qualifying hours a month of work, job training, school or volunteering. Caregiving is never qualifying hours; caring for a child 13 or younger or a disabled person is an exemption, other caregiving is neither. Most states start January 1, 2027; let the tool decide whether it applies. work_req_exempt_2026: true if you know they're exempt (pregnant, disabled/medically frail, on Medicare, caring for a child 13 or younger or a disabled person...). Hours, as ONE of: avg_monthly_qualifying_hours_last_3mo (per MONTH), avg_weekly_qualifying_hours_last_3mo (per WEEK, never a monthly number), total_qualifying_hours_last_3mo, or qualifying_hours_weekly_last_12 (a list of 12 weekly numbers).
 
 VALUES (you convert the user's words): booleans as JSON true/false ("I'm single" -> "married": false); plain numbers with no $, commas or units ("about twelve hundred a month" -> 1200). If they can't answer, send "unknown" (e.g. "assets_total": "unknown") so it stops asking; never invent a value or silently drop the question. Send target_year only when they ask about a year ("2028", "next year", "when the work requirements start" -> a 4-digit year), then re-send it on every later call. Only the first medicaid_eligibility call in a reply runs, so for several years make one call per reply, call again for the next year once its result is back, and say which is which.

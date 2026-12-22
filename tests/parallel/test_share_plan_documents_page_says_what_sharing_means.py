@@ -15,6 +15,7 @@ that works without JavaScript.
 import hashlib
 import re
 from pathlib import Path
+from unittest import mock
 
 from bs4 import BeautifulSoup
 from django.test import TestCase
@@ -22,6 +23,7 @@ from django.urls import reverse
 
 from fighthealthinsurance import consent
 from fighthealthinsurance.chat_forms import SharePlanDocumentsForm
+from fighthealthinsurance.shared_plan_documents import GOAL_DATE
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "fighthealthinsurance" / "templates"
 
@@ -75,7 +77,9 @@ OFFICIAL_HOSTS = (
 class SharePlanDocumentsPageTest(TestCase):
     def setUp(self):
         self.url = reverse("share_plan_documents")
-        self.response = self.client.get(self.url)
+        # The goal, checked below, goes from the page after its day.
+        with mock.patch("django.utils.timezone.localdate", return_value=GOAL_DATE):
+            self.response = self.client.get(self.url)
         self.soup = BeautifulSoup(self.response.content, "html.parser")
 
     def test_the_page_renders_the_upload_form(self):

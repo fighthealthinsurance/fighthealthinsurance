@@ -177,11 +177,11 @@ Your claim for Truvada has been denied as not medically necessary.
 Sincerely,
 Cheap-O-Insurance-Corp""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
-        self.click("button#submit")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
+        self.click_when_still("button#submit")
 
         self.assert_title_eventually("Optional: Health History")
         self._measure("health history", results)

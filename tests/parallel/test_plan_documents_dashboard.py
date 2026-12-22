@@ -11,6 +11,7 @@ and the admin's list of shared documents both link to it.
 
 import datetime
 import uuid
+from unittest import mock
 
 from bs4 import BeautifulSoup
 from django.contrib.auth import get_user_model
@@ -199,15 +200,18 @@ class TheGoalIsShownTest(_DashboardTestCase):
         for digest in ("a", "b", "c"):
             self.share(files=[digest], company=f"Employer {digest}")
         self.share(files=["d"], plan_category="medicaid_chip")
-        page = self.page()
+        # Always ahead of today: past it, the page shows no pace.
+        goal_date = self.today + datetime.timedelta(days=70)
+        with mock.patch.object(shared_plan_documents, "GOAL_DATE", goal_date):
+            page = self.page()
+            expected = goal_pace(self.today, 3, shared_plan_documents.plan_shares())
         line = self.text(page, "goal-line")
         self.assertTrue(
             line.startswith(
-                f"3 of {GOAL_PLANS} employer plans by {GOAL_DATE:%B} {GOAL_DATE.day}, {GOAL_DATE.year}"
+                f"3 of {GOAL_PLANS} employer plans by {goal_date:%B} {goal_date.day}, {goal_date.year}"
             ),
             line,
         )
-        expected = goal_pace(self.today, 3, shared_plan_documents.plan_shares())
         self.assertEqual(
             self.text(page, "goal-days-left").split()[0], str(expected["days_left"])
         )
