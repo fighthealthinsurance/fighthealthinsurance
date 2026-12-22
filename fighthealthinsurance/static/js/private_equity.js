@@ -21,17 +21,18 @@ function line(li,bold,rest,href,linkText){
   li.append(p);
 }
 // One deal from the research list, in plain words. Exits are tracked for buyouts only.
-const EXITS={I:"its owner's shares began trading on the stock market. The list counts that as private equity leaving, though a firm may keep a stake",P:'sold to another private equity owner',M:'sold to or merged with another company',B:"the list records private equity ownership ending, after its owner's bankruptcy",C:'the hospital closed'};
+const EXITS={I:"its owner's shares began trading on the stock market. The list counts that as private equity leaving, though a firm may keep a stake",P:'passed to another private equity fund or firm',M:'sold to or merged with another company',B:"the list ends this buyout here, with the owner's bankruptcy. A private equity firm may have left earlier",C:'the hospital closed'};
 function deal(ul,d){
   const li=el('li');
-  const bought=d.t==='L'?'bought in a private equity buyout':d.t==='P'?"a private equity firm bought shares in its owner, a company on the stock market. Not a buyout":'a private equity firm made a smaller investment in its owner. Not a buyout';
-  li.append(`${d.y}: ${bought}.`);
+  if(d.t!=='L')return; // only buyouts are shown
+  li.append(`${d.y}: bought in a private equity buyout.`);
   if(d.u)li.append(' The researchers mark this deal as unclear.');
   if(d.t==='L'){
     if(d.xt==='O')li.append(' The list shows no later sale.');
     else if(EXITS[d.xt])li.append(` ${d.x?d.x+': ':'Later: '}${EXITS[d.xt]}.`);
     else li.append(" The list doesn't say what happened next.");
   }
+  li.append(d.k?(d.kx?' We read a source for the buyout and for what came next.':' We read a source for the buyout, not for what came next.'):" From the research list; we haven't checked it.");
   for(const [href,text] of [[d.a,'Source for the deal'],[d.xl,'Source for what came next']])if(href&&href.startsWith('https://')){const a=el('a','',text);a.href=href;li.append(' ',a,'.');}
   ul.append(li);
 }
@@ -51,9 +52,9 @@ function show(){
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
     if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list shows no later sale.`);
     if(p.h){
-      if(!p.k)line(li,'In private equity deals in the past, on a research list.',"A past deal doesn't show who owns it today.");
+      if(!p.k)line(li,'Bought in a private equity buyout in the past, on a research list.',"A past buyout doesn't show who owns it today.");
       const ul=el('ul','dw-list');for(const i of p.h)deal(ul,DATA.deals[i]);
-      li.append(el('p','dw-note','What the research list records for this hospital:'),ul);
+      li.append(el('p','dw-note','Buyouts the research list records for this hospital:'),ul);
     }
     OUT.append(li);
   }

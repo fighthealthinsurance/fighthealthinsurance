@@ -1,0 +1,25 @@
+deal_id,ccn,deal,next,source_url,reason
+D-021,,checked,,https://investor.hcahealthcare.com/news/news-details/2006/HCA-Completes-Merger-With-Private-Investor-Group/default.aspx,
+D-022,,checked,,https://www.sec.gov/Archives/edgar/data/0001301611/000119312518329058/d654482dex991.htm,
+D-037,,checked,,https://www.cerberus.com/media-center/caritas-christi-health-care-system-to-be-acquired-by-cerberus-capital-management-l-p/,
+D-039,,checked,,https://www.waff.com/story/12730069/new-ownership-takes-over-eliza-coffee-memorial-hospital/,
+D-041,,checked,,https://www.cerberus.com/media-center/steward-health-care-acquire-eight-hospitals-community-health-systems/,
+D-042,,checked,,https://www.sec.gov/Archives/edgar/data/1063561/000119312510282444/dsc13da.htm,
+D-044,,checked,,https://www.news-medical.net/news/20101001/IASIS-Healthcare-completes-acquisition-of-Brim.aspx,
+D-048,,checked,,https://harveyllc.com/investment/national-surgical-hospitals/,
+D-052,,checked,,https://www.sec.gov/Archives/edgar/data/1045829/000104582911000067/sept62011_8k.htm,
+D-057,,checked,,https://vestarcapital.com/2011/09,
+D-064,,checked,,https://fa-mag.com/news/private-equity-powerhouse-books--1-6-billion-profit-selling-hospital-chain-to-itself-63382.html,
+D-078,,left_out,,https://www.chausa.org/news-and-publications/publications/catholic-health-world/archives/january-15-2016/daughters-of-charity-health-system-becomes-verity-health,"The source describes a management agreement with an option to buy, not a purchase."
+D-080,,checked,,https://harveyllc.com/investment/signature-hospital-llc/,
+D-095,,left_out,,,The source for the deal is about a different hospital.
+D-096,,checked,,https://ir.apollo.com/news-events/press-releases/detail/284/regionalcare-hospital-partners-to-be-acquired-by-funds,
+D-113,,checked,,https://www.cerberus.com/media-center/steward-health-care-acquire-eight-hospitals-community-health-systems/,
+D-115,,checked,,https://www.prnewswire.com/news-releases/regionalcare-hospital-partners-and-capella-healthcare-announce-completion-of-merger-300260668.html,
+D-116,,checked,,https://www.inquirer.com/philly/business/20160702_Crozer_sale_completed.html,
+D-118,,checked,,https://www.cerberus.com/media-center/steward-health-care-and-iasis-healthcare-announce-definitive-agreement-to-merge-2/,
+D-119,,checked,,https://www.portneuf.org/2016/10/10/ardent-health-services-lhp-hospital-group-plan-to-merge/,
+D-120,,checked,,https://www.sec.gov/Archives/edgar/data/1301611/000119312518284398/d616462ddefm14a.htm,
+D-127,,checked,,https://uthealtheasttexas.com/2018/03/01/ardent-health-services-and-the-university-of-texas-system-finalize-agreement-to-form-ut-health-east-texas/,
+D-128,,checked,,https://sec.gov/Archives/edgar/data/1245439/000095014404011023/g89657b3e424b3.htm,
+D-140,,left_out,,,No source we read ties this hospital to the deal.

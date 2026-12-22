@@ -23,6 +23,7 @@ from build_bundle import PE, SETTINGS, file_date, newest, read  # noqa: E402
 
 OUT = HERE.parents[1] / "fighthealthinsurance" / "static" / "private_equity_lookup.json"
 CONFIRMED = HERE / "confirmed_firms.csv"
+CHECKS = HERE / "deal_checks.csv"
 
 # Roles that are ownership, not management, a mortgage or a board seat.
 OWNER_ROLES = ("OWNERSHIP", "PARTNERSHIP INTEREST")
@@ -77,10 +78,35 @@ def load_reviewed(path: Path) -> dict[str, dict]:
     return out
 
 
-def held_hospitals(path: Path) -> dict[str, str]:
+def load_checks(path: Path | None) -> dict[tuple[str, str], dict]:
+    """Our own review of the research list: (deal id, CCN or "" for the whole
+    deal) to what we checked, or why we leave the row out."""
+    out: dict[tuple[str, str], dict] = {}
+    if path is None:
+        return out
+    for r in csv.DictReader(path.open(newline="")):
+        key = (r["deal_id"], r["ccn"])
+        if key in out or r["deal"] not in ("checked", "left_out") or r["next"] not in ("", "checked"):
+            raise SystemExit(f"{path.name}: bad or repeated row for {key}")
+        if r["deal"] == "left_out" and not r["reason"]:
+            raise SystemExit(f"{path.name}: {key} is left out with no reason")
+        if r["deal"] == "checked" and not _link(r["source_url"]):
+            raise SystemExit(f"{path.name}: {key} is checked with no source")
+        out[key] = r
+    return out
+
+
+def _check(checks: dict, row: dict) -> dict:
+    """The review that covers one hospital's row: its own, else the deal's."""
+    return checks.get((row["deal_id"], row["hospital_cms_id"])) or checks.get((row["deal_id"], "")) or {}
+
+
+def held_hospitals(path: Path, checks: dict | None = None) -> dict[str, str]:
     """CCN to deal year, for hospitals the research list marks as still held."""
     out = {}
     for r in csv.DictReader(path.open(newline="")):
+        if _check(checks or {}, r).get("deal") == "left_out":
+            continue
         if r["deal_type"] == "LBO" and r["deal_exit_type"] == "Ongoing":
             if out.setdefault(r["hospital_cms_id"], r["deal_year"]) != r["deal_year"]:
                 # Bought twice and still held: show the latest sale.
@@ -111,18 +137,35 @@ def _link(text: str) -> str:
     return url if url.startswith("https://") and not any(ch.isspace() for ch in url) else ""
 
 
-def hospital_history(path: Path) -> tuple[dict[str, list[dict]], dict]:
-    """CCN to every deal the research list records for that hospital, oldest
-    first, and a summary of the whole list (hospitals with no CCN match too)."""
+def hospital_history(path: Path, checks: dict | None = None) -> tuple[dict[str, list[dict]], dict]:
+    """CCN to every buyout the research list records for that hospital, oldest
+    first, and a summary of the whole list (hospitals with no CCN match too).
+    Stakes and other investments are counted, not shown."""
+    checks = checks or {}
     by_ccn: dict[str, list[dict]] = defaultdict(list)
     rows = list(csv.DictReader(path.open(newline="")))
     buyouts, others, no_link = Counter(), Counter(), 0
+    left_out = checked = no_next = still_held = 0
+    shown_hospitals = set()
     for r in rows:
         if r["deal_type"] not in DEAL_TYPES or r["deal_exit_type"] not in EXIT_TYPES:
             raise SystemExit(f"hospital deals: unknown type {r['deal_type']!r} / {r['deal_exit_type']!r} ({r['hospital_name']})")
         year = _year(r["deal_year"], "deal year", r)
         deal = {"y": year, "t": DEAL_TYPES[r["deal_type"]]}
-        (buyouts if deal["t"] == "L" else others)[year] += 1
+        if deal["t"] != "L":
+            others[year] += 1
+            continue
+        review = _check(checks, r)
+        if review.get("deal") == "left_out":
+            left_out += 1
+            continue
+        buyouts[year] += 1
+        shown_hospitals.add(r["hospital_id"])
+        if review.get("deal") == "checked":
+            checked += 1
+            deal["k"] = 1
+            if review["next"] == "checked":
+                deal["kx"] = 1
         if deal["t"] == "L":
             deal["xt"] = EXIT_TYPES[r["deal_exit_type"]]
             exit_year = _serial_year(r["deal_exit_date"], r)
@@ -134,6 +177,8 @@ def hospital_history(path: Path) -> tuple[dict[str, list[dict]], dict]:
                 deal["x"] = exit_year
             if _link(r["deal_exit_link"]) and deal["xt"] not in ("", "O"):
                 deal["xl"] = _link(r["deal_exit_link"])
+            still_held += deal["xt"] == "O"
+            no_next += deal["xt"] == ""
         bought = _link(r["deal_closing_link"]) or _link(r["deal_announcement_link"])
         if bought:
             deal["a"] = bought
@@ -151,7 +196,11 @@ def hospital_history(path: Path) -> tuple[dict[str, list[dict]], dict]:
         "rows": len(rows),
         "buyout_rows": sum(buyouts.values()),
         "other_rows": sum(others.values()),
-        "still_held_rows": sum(1 for r in rows if r["deal_type"] == "LBO" and r["deal_exit_type"] == "Ongoing"),
+        "buyout_hospitals": len(shown_hospitals),
+        "still_held_rows": still_held,
+        "no_next_rows": no_next,
+        "left_out_rows": left_out,
+        "checked_rows": checked,
         "no_purchase_link": no_link,
         "first_year": years[0],
         "last_year": years[-1],
@@ -237,15 +286,17 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--hospital-deals", type=Path, required=True)
     ap.add_argument("--confirmed", type=Path, default=CONFIRMED)
     ap.add_argument("--exited-from", type=Path, default=None)
+    ap.add_argument("--deal-checks", type=Path, default=CHECKS)
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
-    history, summary = hospital_history(args.hospital_deals)
+    checks = load_checks(args.deal_checks)
+    history, summary = hospital_history(args.hospital_deals, checks)
     bundle = build(
         args.raw_dir,
         load_reviewed(args.reviewed),
         load_confirmed(args.confirmed),
         load_exited(args.exited_from),
-        held_hospitals(args.hospital_deals),
+        held_hospitals(args.hospital_deals, checks),
         history,
     )
     bundle["hospital_deals"] = summary

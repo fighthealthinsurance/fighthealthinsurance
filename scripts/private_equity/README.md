@@ -92,8 +92,16 @@ Their only stated condition is to cite the tracker, which the page does.
 
 `build_lookup.py` also reads every row of the hospital deal list
 (`hospital_history`). For a hospital in today's Medicare enrollment file it
-stores each deal the list records: the year, whether it was a buyout, and for
-buyouts what came next and when. Source links are kept only when they are
+stores each buyout the list records: the year, what came next and when. Rows
+of other investments (stakes, growth equity) are counted in the summary and
+not shown.
+
+`deal_checks.csv` (here) is our own review of the list, one row per deal or
+per hospital in a deal (`ccn` blank means every hospital in the deal).
+`checked` means we opened a source that says the buyout happened; `next` is
+`checked` only when a source also supports what the list says came after.
+`left_out` drops a row a source did not support, with the reason. A deal
+with no row here is shown as the list has it and labelled unchecked. Source links are kept only when they are
 plain https addresses. The bundle's `hospital_deals` block counts the whole
 list by year, for the chart of buyouts by year. A past deal is never counted
 as a sign of today's owner: `signs` in `counts` leaves those hospitals out.

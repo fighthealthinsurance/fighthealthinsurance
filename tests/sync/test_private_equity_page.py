@@ -416,7 +416,10 @@ class PrivateEquityLookupPageTest(TestCase):
     def test_a_past_deal_is_never_called_todays_owner(self):
         self.assertIn("doesn't show who owns it today", _text(self.soup.find(id="lookup-history")))
         js = (ROOT / "fighthealthinsurance" / "static" / "js" / "private_equity.js").read_text()
-        self.assertIn("A past deal doesn't show who owns it today.", js)
+        self.assertIn("A past buyout doesn't show who owns it today.", js)
+        # A bankruptcy is not read as the day a private equity firm left.
+        self.assertIn("A private equity firm may have left earlier", js)
+        self.assertIn("From the research list; we haven't checked it.", js)
 
     def test_every_named_firm_shows_its_source(self):
         shown = self.soup.select("#lookup-firms li")
@@ -457,14 +460,14 @@ class PrivateEquityLookupBundleTest(TestCase):
 
     def test_a_deal_holds_years_types_and_https_links_only(self):
         for d in LOOKUP["deals"]:
-            self.assertLessEqual(set(d), {"y", "t", "x", "xt", "a", "xl", "u"})
-            self.assertIn(d["t"], "LGP")
+            self.assertLessEqual(set(d), {"y", "t", "x", "xt", "a", "xl", "u", "k", "kx"})
+            # Only buyouts are shown; stakes and other investments are left out.
+            self.assertEqual(d["t"], "L")
+            # "What came next" is never marked checked unless the buyout is.
+            self.assertTrue("kx" not in d or d.get("k") == 1, d)
             for link in (d.get("a"), d.get("xl")):
                 self.assertTrue(link is None or link.startswith("https://"), d)
-            if d["t"] != "L":
-                # Exits are tracked for buyouts only.
-                self.assertFalse({"x", "xt", "xl"} & set(d), d)
-            elif "x" in d:
+            if "x" in d:
                 self.assertGreaterEqual(d["x"], d["y"])
                 self.assertIn(d["xt"], "IPMBC")
 
@@ -489,12 +492,12 @@ class PrivateEquityLookupBundleTest(TestCase):
         self.assertEqual({(x["firm"], x["company"], x["url"]) for x in LOOKUP["firms"]}, ok)
 
 
-DEAL_COLS = ["hospital_id", "hospital_cms_id", "deal_year", "hospital_name", "deal_type", "deal_announcement_link", "deal_closing_link", "deal_exit_type", "deal_exit_date", "deal_exit_link", "lbo_ambigious_flag"]
+DEAL_COLS = ["deal_id", "hospital_id", "hospital_cms_id", "deal_year", "hospital_name", "deal_type", "deal_announcement_link", "deal_closing_link", "deal_exit_type", "deal_exit_date", "deal_exit_link", "lbo_ambigious_flag"]
 
 
-def _deal(ccn, year, kind, exit_type, bought="", exit_date="", exit_link=""):
+def _deal(ccn, year, kind, exit_type, bought="", exit_date="", exit_link="", deal_id=""):
     """One row of the research list, as its spreadsheet has it."""
-    return ["H-" + ccn, ccn, year, "Hospital " + ccn, kind, "", bought, exit_type, exit_date, exit_link, "0"]
+    return [deal_id or f"D-{year}-{ccn}", "H-" + ccn, ccn, year, "Hospital " + ccn, kind, "", bought, exit_type, exit_date, exit_link, "0"]
 
 
 class PrivateEquityLookupBuilderTest(TestCase):
@@ -566,10 +569,24 @@ class PrivateEquityLookupBuilderTest(TestCase):
                     _deal("010006", "2010", "LBO", "PE-to-PE", exit_date="44348", exit_link="https://example.com/sold"),
                     _deal("019999", "2018", "LBO", "IPO", exit_date="43800"),
                     _deal("010007", "2018", "PIPE", "", bought="not a link"),
+                    _deal("010007", "2005", "LBO", "M&A", bought="not a link", exit_date="39000", deal_id="D-A"),
+                    _deal("010007", "2012", "LBO", "Ongoing", deal_id="D-B"),
+                    _deal("010006", "2005", "LBO", "M&A", exit_date="39000", deal_id="D-A"),
                 ],
             )
-            history, summary = build.hospital_history(deals)
-            got = build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals), history)
+            checks = build.load_checks(
+                self._csv(
+                    raw / "checks.csv",
+                    ["deal_id", "ccn", "deal", "next", "source_url", "reason"],
+                    [
+                        ["D-A", "", "checked", "", "https://example.com/a", ""],
+                        ["D-A", "010007", "checked", "checked", "https://example.com/a", ""],
+                        ["D-B", "", "left_out", "", "", "The source is about another hospital."],
+                    ],
+                )
+            )
+            history, summary = build.hospital_history(deals, checks)
+            got = build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals, checks), history)
             got["hospital_deals"] = summary
             return got
 
@@ -598,27 +615,49 @@ class PrivateEquityLookupBuilderTest(TestCase):
         self.assertEqual(
             [got["deals"][i] for i in river["h"]],
             [
+                {"y": 2005, "t": "L", "k": 1, "xt": "M", "x": 2006},
                 {"y": 2010, "t": "L", "xt": "P", "x": 2021, "xl": "https://example.com/sold"},
                 {"y": 2021, "t": "L", "xt": "O", "a": "https://example.com/bought"},
             ],
         )
         self.assertEqual(river["k"], "2021")
 
-    def test_a_hospital_with_only_a_smaller_investment_is_listed_as_past_only(self):
+    def test_only_buyouts_we_did_not_leave_out_are_a_hospitals_history(self):
         got = self._build()
         lake = next(p for p in got["providers"] if p["n"] == "Lake Medical Center")
-        # No sign about today's owner, no exit fields, and a non-https link is dropped.
+        # No sign about today's owner: the left-out buyout marked "still held" gives none.
         self.assertEqual(lake, {"t": "H", "n": "Lake Medical Center", "c": "Akron", "s": "OH", "h": lake["h"]})
-        self.assertEqual([got["deals"][i] for i in lake["h"]], [{"y": 2018, "t": "P"}])
+        # The stake and the left-out buyout are gone; a non-https link is dropped.
+        # This hospital's own row says what came next was checked too.
+        self.assertEqual([got["deals"][i] for i in lake["h"]], [{"y": 2005, "t": "L", "k": 1, "kx": 1, "xt": "M", "x": 2006}])
+        self.assertTrue(all(d["t"] == "L" for d in got["deals"]))
         self.assertEqual({k: got["counts"]["hospitals"][k] for k in ("signs", "history", "history_only")}, {"signs": 1, "history": 2, "history_only": 1})
 
     def test_the_summary_counts_the_whole_list_by_year(self):
         summary = self._build()["hospital_deals"]
-        self.assertEqual((summary["rows"], summary["buyout_rows"], summary["other_rows"], summary["still_held_rows"]), (4, 3, 1, 1))
-        self.assertEqual(summary["years"][0], [2010, 1, 0])
+        self.assertEqual((summary["rows"], summary["buyout_rows"], summary["other_rows"], summary["still_held_rows"]), (7, 5, 1, 1))
+        self.assertEqual((summary["left_out_rows"], summary["checked_rows"], summary["no_next_rows"], summary["buyout_hospitals"]), (1, 2, 0, 3))
+        self.assertEqual(summary["years"][0], [2005, 2, 0])
         self.assertEqual(summary["years"][-1], [2021, 1, 0])
-        self.assertEqual(dict((y, (b, o)) for y, b, o in summary["years"])[2018], (1, 1))
-        self.assertEqual(len(summary["years"]), 12)
+        by_year = dict((y, (b, o)) for y, b, o in summary["years"])
+        self.assertEqual(by_year[2018], (1, 1))
+        # The left-out buyout is in no column.
+        self.assertEqual(by_year[2012], (0, 0))
+        self.assertEqual(len(summary["years"]), 17)
+
+    def test_a_checks_file_with_a_bad_row_stops_the_build(self):
+        build = _lookup_builder()
+        cols = ["deal_id", "ccn", "deal", "next", "source_url", "reason"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad in (
+                [["D-A", "", "left_out", "", "", ""]],
+                [["D-A", "", "checked", "", "http://example.com/a", ""]],
+                [["D-A", "", "maybe", "", "https://example.com/a", ""]],
+                [["D-A", "", "checked", "yes", "https://example.com/a", ""]],
+                [["D-A", "", "checked", "", "https://example.com/a", ""]] * 2,
+            ):
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    build.load_checks(self._csv(Path(tmp) / "checks.csv", cols, bad))
 
     def test_deal_rows_with_an_unknown_type_or_a_bad_year_stop_the_build(self):
         build = _lookup_builder()
@@ -838,8 +877,14 @@ class PrivateEquityTrendsTest(TestCase):
         )
         self.assertEqual(len(self.soup.select("#hospital-deals-chart .pe-col")), len(deals["years"]))
         card = _text(self.soup.find(id="hospital-deals-chart"))
-        self.assertIn(f"{deals['hospitals']:,} general hospitals", card)
-        self.assertIn(f"Of the {deals['buyout_rows']} buyouts on it, {deals['still_held_rows']} show no later sale", card)
+        self.assertIn(f"{deals['buyout_hospitals']:,} general hospitals bought in private equity buyouts", card)
+        self.assertIn(f"That makes {deals['buyout_rows']} records, one for each hospital in each buyout", card)
+        self.assertIn(f"marks {deals['still_held_rows']} as still held and records nothing later for {deals['no_next_rows']}.", card)
+        self.assertIn("not proof a firm's influence ended", card)
+        self.assertIn(f"{deals['other_rows']} records of other investments", card)
+        checked = _text(self.soup.find(id="lookup-checked"))
+        self.assertIn(f"We read a source for {deals['checked_rows']} of the {deals['buyout_rows']} records", checked)
+        self.assertIn(f"We left out {deals['left_out_rows']} that", checked)
         self.assertIn("How sure: medium", _text(self.soup.find(id="hospital-deals-sure")))
 
     def test_the_two_series_are_separate_charts(self):
