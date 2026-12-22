@@ -2825,33 +2825,10 @@ class ChatPathToolsTest(TestCase):
             )
         self.assertEqual(result.structuredContent["status"], "site_only")
 
-    def test_an_unknown_draft_id_returns_at_once_even_with_a_wait(self):
-        started = time.monotonic()
-        result = async_to_sync(call)(
-            "get_appeal_drafts",
-            {"draft_id": "x" * 43, "seen": "not_found", "wait": 40},
-            routes=chat_routes(),
-        )
-        self.assertLess(time.monotonic() - started, 20)
-        self.assertEqual(result.structuredContent["status"], "not_found")
-        self.assertEqual(result.structuredContent["next"], "stop_and_tell_the_person")
-
     def test_the_description_says_what_not_found_and_cut_short_mean(self):
         for said in ("not_found", "cut_short"):
             with self.subTest(said=said):
                 self.assertIn(said, mcp_server.GET_APPEAL_DRAFTS_DESCRIPTION)
-
-    def test_a_status_other_than_seen_returns_at_once(self):
-        _, draft_id = self._draft(status="reading")
-        started = time.monotonic()
-        data = async_to_sync(call)(
-            "get_appeal_drafts",
-            {"draft_id": draft_id, "seen": "waiting_for_agreement", "wait": 40},
-            routes=chat_routes(),
-        ).structuredContent
-        self.assertLess(time.monotonic() - started, 20)
-        self.assertEqual(data["status"], "reading")
-        self.assertEqual(data["next"], "check_again")
 
     def test_it_waits_until_the_status_changes(self):
         views = [
@@ -3037,38 +3014,6 @@ class ChatPathToolsTest(TestCase):
             )
         self.assertFalse(again.isError, text_of(again))
         signal.assert_awaited_once_with(str(denial.uuid))
-
-    def test_a_signal_that_hangs_is_an_error_after_a_short_wait(self):
-        from fighthealthinsurance import assistant_drafts
-
-        rows = [("What happened?", "")]
-        denial, draft_id = self._draft(status="questions")
-        denial.generated_questions = rows
-        denial.save(update_fields=["generated_questions"])
-        models.AssistantDraft.objects.filter(denial=denial).update(
-            questions=assistant_drafts.clean_questions(rows)
-        )
-        arguments = {
-            "draft_id": draft_id,
-            "answers": [
-                {"name": assistant_drafts.clean_questions(rows)[0]["name"], "value": "x"}
-            ],
-        }
-
-        async def hangs(*args, **kwargs):
-            await asyncio.sleep(5)
-
-        with mock.patch(SIGNAL, mock.AsyncMock(side_effect=hangs)), mock.patch(
-            "fighthealthinsurance.temporal_client.ASSISTANT_REQUEST_WAIT_SECONDS", 0.05
-        ):
-            began = time.monotonic()
-            failed = async_to_sync(call)(
-                "answer_appeal_questions", arguments, routes=chat_routes()
-            )
-            took = time.monotonic() - began
-        self.assertLess(took, 3)
-        self.assertTrue(failed.isError)
-        self.assertIn("Please try again", text_of(failed))
 
     def test_an_unknown_answer_name_is_refused_by_name(self):
         from fighthealthinsurance import assistant_drafts

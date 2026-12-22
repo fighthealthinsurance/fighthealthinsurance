@@ -1,11 +1,25 @@
 """The autouse fixtures tests/sync uses (no live Temporal, no real OCR), and
-one of its own: nothing here starts Ray."""
+two of its own: each worker stores files in its own folders, and nothing here
+starts Ray."""
 
 from unittest.mock import patch
 
 import pytest
 
 from tests.sync.conftest import _no_live_temporal, _ocr_reads_nothing  # noqa: F401
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _own_stored_file_folders(tmp_path_factory):
+    """Keep uploads in this worker's own folders, not the ones under the
+    repository that every worker would share."""
+    from fighthealthinsurance.storage_health import stored_file_storage
+
+    root = tmp_path_factory.mktemp("stored_files")
+    with pytest.MonkeyPatch.context() as patched:
+        for number, backend in enumerate(stored_file_storage().backends):
+            patched.setattr(backend, "location", str(root / str(number)))
+        yield
 
 
 @pytest.fixture(autouse=True)

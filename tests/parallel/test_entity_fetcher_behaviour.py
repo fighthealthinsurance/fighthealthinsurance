@@ -1,6 +1,6 @@
 """What the extraction page actually shows, run rather than read.
 
-The source-text assertions in ``tests/async-unit/test_entity_extract_frames``
+The source-text assertions in ``tests/parallel-unit/test_entity_extract_frames``
 catch a rule being deleted and nothing more: a reviewer restored the deleted
 auto-advance as ``form.requestSubmit()`` and every one of them still passed.
 

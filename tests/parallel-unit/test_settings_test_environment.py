@@ -17,7 +17,7 @@ MinIO settings, because loading Prod builds its storage client from them.
 The child is not under pytest, so under Dev or Prod get_env_variable would
 fall back to the repo's .env, a developer's real keys included. The child
 points that fallback at no file before it imports anything else, as the
-async-unit conftest does for this process, and reports every attempt to
+parallel-unit conftest does for this process, and reports every attempt to
 parse a .env without parsing it. Every case checks there were none.
 """
 

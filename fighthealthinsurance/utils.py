@@ -44,6 +44,7 @@ from email.utils import formataddr
 from urllib.parse import urlparse, urlunparse
 from uuid import UUID
 
+from asgiref.sync import AsyncToSync, SyncToAsync
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db.models import ForeignKey, Model
@@ -1475,6 +1476,26 @@ _fire_and_forget_threads: "set[threading.Thread]" = set()
 _fire_and_forget_threads_lock = threading.Lock()
 
 
+def _context_for_background_thread() -> contextvars.Context:
+    """A copy of the caller's context (the ML purpose, the spend channel, log
+    tags) without asgiref's record of the thread the caller's sync code runs on.
+
+    With that record, the background thread's ORM calls run on the caller's
+    thread and leave it pointing at the background event loop. The caller's
+    next ``async_to_sync`` is then handed to that loop, and waits forever if
+    the background work ends first. Once the caller has returned, the same ORM
+    calls raise "CurrentThreadExecutor already quit or is broken" instead.
+    """
+    callers_alone = (SyncToAsync.thread_sensitive_context, SyncToAsync.deadlock_context)
+    context = contextvars.Context()
+    for var, value in contextvars.copy_context().items():
+        if var not in callers_alone:
+            context.run(var.set, value)
+    # An asgiref Local, not a ContextVar, so it is cleared inside the copy.
+    context.run(setattr, AsyncToSync.executors, "current", None)
+    return context
+
+
 async def fire_and_forget_in_new_threadpool(task: Coroutine) -> None:
     """
     Runs an asynchronous coroutine in a separate thread with its own event loop.
@@ -1522,7 +1543,7 @@ async def fire_and_forget_in_new_threadpool(task: Coroutine) -> None:
     # The new thread keeps the caller's context: the ML purpose and the
     # spend channel.
     thread = threading.Thread(
-        target=contextvars.copy_context().run, args=(run_async_task,)
+        target=_context_for_background_thread().run, args=(run_async_task,)
     )
     thread.daemon = True  # Thread will exit when main thread exits
     with _fire_and_forget_threads_lock:

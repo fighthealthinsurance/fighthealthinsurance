@@ -29,7 +29,7 @@ cd "$CLAUDE_PROJECT_DIR"
 # Envs pre-built for the suites used most (see CLAUDE.md). The selenium,
 # sync-actor, and temporal envs are skipped to keep session start fast; the
 # first `tox -e` on one of those pays a one-time env install instead.
-TOX_ENVS="py313-django52-sync,py313-django52-parallel,py313-django52-integration,py313-django52-async-unit,py313-black,mypy"
+TOX_ENVS="py313-django52-sync,py313-django52-parallel,py313-django52-integration,py313-django52-parallel-unit,py313-black,mypy"
 
 # Everything the install work depends on, hashed into a stamp. A matching
 # stamp means the previous run's tox envs / node_modules are still valid, so

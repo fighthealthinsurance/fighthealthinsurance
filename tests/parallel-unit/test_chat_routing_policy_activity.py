@@ -8,7 +8,7 @@ the real close_old_connections without database access, which a test
 database left open by an earlier test would refuse.
 
 The aggregation and the policy rules have their own tests
-(tests/parallel/test_chat_policy_command.py, tests/async-unit/test_chat_policy.py);
+(tests/parallel/test_chat_policy_command.py, tests/parallel-unit/test_chat_policy.py);
 these check the Temporal wrapper: it writes one row marked "temporal" per
 workflow run however often an attempt is retried, returns the row id,
 rejects a bad input without retrying, reports failures by exception class

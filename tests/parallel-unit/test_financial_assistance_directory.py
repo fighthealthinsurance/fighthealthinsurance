@@ -23,7 +23,7 @@ def fake_state_help_module(get_state_help_return_value):
     """
     Inject a fake `fighthealthinsurance.state_help` into sys.modules.
 
-    The real module imports from Django; in async-unit tests we don't have
+    The real module imports from Django; in parallel-unit tests we don't have
     Django configured, so we substitute a stub with the single function
     `search()` consults.
     """

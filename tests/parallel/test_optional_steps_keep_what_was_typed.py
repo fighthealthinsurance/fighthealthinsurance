@@ -16,7 +16,7 @@ The textarea assertions here read the server's HTML only. They say nothing
 about what the browser then does: formPersistence.ts restores from localStorage
 into an EMPTY textarea on a GET, which is exactly the state a removal leaves
 behind. That half is covered in
-tests/async-unit/test_health_history_persistence_respects_removal.py.
+tests/parallel-unit/test_health_history_persistence_respects_removal.py.
 
 The two views are crossed relative to their names: PlanDocumentsView renders
 health_history.html under the URL name "hh", and DenialCollectedView renders
@@ -261,7 +261,7 @@ class ClearingTheBoxRemovesTheHistoryTest(OptionalStepsTestCase):
 
     def test_the_removed_history_is_gone_from_the_page_too(self):
         """The server half of the removal. What the browser does with its own
-        copy is pinned in the async-unit test named in the module docstring."""
+        copy is pinned in the parallel-unit test named in the module docstring."""
         payload = self.denial_ref()
         payload["health_history"] = ""
         self.client.post(reverse("hh"), payload)

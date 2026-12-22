@@ -94,7 +94,7 @@ not as U.S. coverage authority. The client is
   `NICE_API_KEY not set; skipping NICE search` log line. A `nice_context`
   already saved on the denial from an earlier run with the key is kept.
 - **Live tests:** `TestNICESyndicationLive` in
-  `tests/async-unit/test_nice_tools.py` skips when the key is unset. When it
+  `tests/parallel-unit/test_nice_tools.py` skips when the key is unset. When it
   is set, the tests build their own client pointed at the real API
   (`NICE_API_LIVE_URL`, default `https://api.nice.org.uk`), so they are the
   one test that calls it.

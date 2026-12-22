@@ -10,7 +10,7 @@ class AdvancedOcrOfferedTest(TestCase):
     @override_settings(ADVANCED_OCR_OFFERED=False)
     def test_the_option_is_absent_when_not_offered(self):
         # Explicit, so an ADVANCED_OCR_OFFERED in the caller's environment
-        # cannot fail this; the default itself is pinned in the async-unit
+        # cannot fail this; the default itself is pinned in the parallel-unit
         # source test (review).
         response = self.client.get(reverse("scan"))
         self.assertEqual(response.status_code, 200)

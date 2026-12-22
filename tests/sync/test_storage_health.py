@@ -48,6 +48,13 @@ class _StorageTestCase(TestCase):
         patcher = mock.patch.object(self.storage, "backends", self.backends)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Half full, so the level never depends on the disk of the machine
+        # running the tests.
+        patcher = mock.patch.object(
+            storage_health.shutil, "disk_usage", return_value=_Usage(100, 50, 50)
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         # By default the last backend is off the app's disk.
         self.set_off_disk(self.backends[2])
 

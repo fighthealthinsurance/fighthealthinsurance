@@ -132,10 +132,10 @@ narrow a run with `-k`, which matches test, class and module names.
 ```bash
 # from the repository root
 pip install tox                          # CI uses: uv tool install tox --with tox-uv
-tox -e py313-django52-async-unit         # one suite
+tox -e py313-django52-parallel-unit         # one suite
 tox -e py313-django52-selenium -- -k appeal_generation   # part of a suite
 tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any_template   # one test by name
-./scripts/good_to_go.sh --py 313         # pre-push: 9 envs in parallel, with a summary
+./scripts/good_to_go.sh --py 313         # pre-push: 8 envs in parallel, then sync alone
 ```
 
 | tox env | Tests | Settings class | Notes | CI job |
@@ -143,17 +143,16 @@ tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any
 | `py313-django52-sync` | `tests/sync/` | `TestSync` | One test at a time. Does not build the JS; see below. | `tests-sync` |
 | `py313-django52-parallel` | `tests/parallel/` | `TestSync` | `-n auto`. Does not build the JS; see below. | `tests-sync` |
 | `py313-django52-integration` | `tests/integration/` | `Test` | `-n auto` | `tests-integration` |
-| `py313-django52-async-unit` | `tests/async-unit/` | `Test` | `-n auto` | `tests-async-unit` |
+| `py313-django52-parallel-unit` | `tests/parallel-unit/` | `Test` | `-n auto` | `tests-parallel-unit` |
 | `py313-django52-sync-actor` | `tests/sync-actor/` | `TestActor` | Ray actor tests | `tests-sync-actor` |
 | `py313-django52-selenium` | `tests/selenium/` | `TestSync` | Real browser, one test at a time; failed tests rerun once | `tests-selenium` |
 | `py313-django52-temporal` | `tests/temporal/` | `Test` | Downloads the Temporal test server on first run | `tests-temporal` |
 
 - `py312-` and `py311-` variants exist too. CI runs only 3.13. Bare names
-  (`tox -e async-unit`) use the Python tox runs on.
+  (`tox -e parallel-unit`) use the Python tox runs on.
 - A new sync test goes in `tests/parallel/`, unless it flushes the database (a
-  `TransactionTestCase`, or `transaction=True`), writes to a storage folder
-  under the repository, starts Ray, reaches the network, or asserts how long
-  something took. Those go in `tests/sync/`.
+  `TransactionTestCase`, or `transaction=True`), starts Ray, reaches the
+  network, or asserts how long something took. Those go in `tests/sync/`.
 - Every test env except `sync` and `parallel` builds the JavaScript first
   (`scripts/test_setup.sh`). `tests/parallel/test_form_persistence_behaviour.py`
   runs the built `dist/formPersistence.bundle.js` under node and fails when it
@@ -168,10 +167,10 @@ tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any
   too (one kept only in `.env` does not). Tests must not read it. A test that
   needs a credential sets one with `patch.dict(os.environ, ...)` for that
   test only; a new env-configured model backend adds its variables to
-  `_AMBIENT_BACKEND_ENV_VARS` in `tests/async-unit/conftest.py`. The full rule
+  `_AMBIENT_BACKEND_ENV_VARS` in `tests/parallel-unit/conftest.py`. The full rule
   is in [AGENTS.md](AGENTS.md).
-- `good_to_go.sh` runs sync, parallel, integration, async-unit, sync-actor, selenium, black,
-  mypy and prettier. It does not run temporal.
+- `good_to_go.sh` runs parallel, integration, parallel-unit, sync-actor, selenium, black,
+  mypy and prettier together, then sync by itself. It does not run temporal.
 - Plain `tox` runs every env for every installed Python (3.11 to 3.13) plus the
   linters, which is slow. Pick the env for what you changed.
 
@@ -204,7 +203,7 @@ pull requests both added the next migration.
 | `types` | `tox -e mypy` on Python 3.13 |
 | `npm-build` | `./scripts/ci_npm_build.sh` |
 | `tests-sync` | `py313-django52-sync` and `py313-django52-parallel`, as two jobs |
-| `tests-integration`, `tests-async-unit`, `tests-sync-actor`, `tests-temporal` | The matching `py313-django52-*` env |
+| `tests-integration`, `tests-parallel-unit`, `tests-sync-actor`, `tests-temporal` | The matching `py313-django52-*` env |
 | `tests-selenium` | `py313-django52-selenium`, skipped when a pull request only touches `k8s/`, `charts/`, `docs/*.md`, top-level `*.md`, `mypy.ini` or `.gitignore` |
 
 Not in CI: the `prettier` env, pyright, and Python 3.11/3.12

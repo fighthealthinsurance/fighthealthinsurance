@@ -442,7 +442,7 @@ def _no_citation_registry_lookups():
     Citation generation now checks the identifiers in model-written
     citations against those registries (ml/citation_verification.py), and
     many tests feed backends that return DOIs. The checks are off unless a
-    test turns them on; tests/async-unit/test_citation_verification.py does,
+    test turns them on; tests/parallel-unit/test_citation_verification.py does,
     with the network faked.
     """
     from unittest.mock import patch
@@ -462,7 +462,7 @@ def _no_rxnav_lookups():
 
     A PubMed search first checks whether its words name a drug, so tests about
     something else reached RxNav on the way. It answers here that they do not;
-    tests/async-unit/test_rxnorm_tools.py puts its own replies in.
+    tests/parallel-unit/test_rxnorm_tools.py puts its own replies in.
     """
     from unittest.mock import patch
 
