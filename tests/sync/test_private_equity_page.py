@@ -790,6 +790,13 @@ class PrivateEquityZipCheckTest(TestCase):
                 self.assertIn(year, range(PRACTICES["first_year"], PRACTICES["last_year"] + 1))
                 self.assertGreater(n, 0)
 
+    def test_the_page_is_dated_at_the_top(self):
+        note = _text(self.soup.find(id="pe-checked"))
+        self.assertIn("one point in time", note)
+        self.assertTrue(note.endswith("Numbers and links checked December 21, 2026."), note)
+        # The date sits above the first numbers.
+        self.assertIsNotNone(self.soup.find(id="pe-checked").find_next(id="pe-numbers"))
+
     def test_the_form_is_labelled_and_says_what_a_record_is_not(self):
         form = self.soup.find(id="zip-form")
         self.assertIn("private_equity_practice_zips.json", form["data-src"])
