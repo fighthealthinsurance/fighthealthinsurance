@@ -483,8 +483,9 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         views.CoverageCostsView.as_view(),
         name="coverage-costs",
     ),
-    # Care navigator, phase 0 (an early work in progress): staying in
-    # network before care, and letters for when the network fails you.
+    # Insurance navigation (very early): staying in network before care, and
+    # letters for when the network fails you. Always routed, but 404 unless
+    # AVOIDING_THE_BILLS_PAGE_ENABLED is on (Dev/Test).
     path(
         "avoiding-the-bills",
         views.AvoidingTheBillsView.as_view(),

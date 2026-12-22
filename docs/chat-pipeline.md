@@ -722,7 +722,10 @@ the rules with their citations and which plans each reaches, the call
 script in short, the short versions of the page's reminders (taking an
 insurer is not being in network; the directory can be out of date, so
 record it), and the page's letters by title. The page (/avoiding-the-bills)
-and the block read the same module, so they can't disagree. Unlike the
+and the block read the same module, so they can't disagree. The page is
+staged behind AVOIDING_THE_BILLS_PAGE_ENABLED (404 in production, on in
+Dev/Test); the block names it only while it is on, and otherwise just offers
+to draft the letters. Unlike the
 Medicaid decision, llm_client's full-history call doesn't pass this one
 down, so a mention only in older history drops the block on a truncated
 call; the context summary usually carries the topic.

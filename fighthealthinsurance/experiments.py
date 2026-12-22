@@ -64,6 +64,15 @@ EXPERIMENTS: Tuple[Experiment, ...] = (
         live_check="fighthealthinsurance.utils.medicaid_eligibility_page_enabled",
     ),
     Experiment(
+        "AVOIDING_THE_BILLS_PAGE_ENABLED",
+        "Avoiding the Bills",
+        "The insurance navigation page, /avoiding-the-bills: checking a "
+        "network before care, fill-in letters, sliding-fee care and hospital "
+        "ownership. Off, it serves 404 and the chat doesn't mention it.",
+        PAGES,
+        live_check="fighthealthinsurance.utils.avoiding_the_bills_page_enabled",
+    ),
+    Experiment(
         "DENIAL_WATCH_PAGE_ENABLED",
         "Denial Watch",
         "The public-data denial trends page. Off, it serves 404 and stays out "

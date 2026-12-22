@@ -4089,6 +4089,11 @@ summary.fhi-nav-link::after {
 /* A link in a notice is the notice's ink, bold and underlined, so it
    stands out from the text around it by more than colour. */
 .fhi-notice a { color: inherit; font-weight: 700; text-decoration: underline; }
+/* On the red notice it keeps that ink when hovered or focused too: main.css's
+   green ink for a:hover ties the rule above, and is 4.49:1 on this fill. */
+.fhi-notice-danger a:hover,
+.fhi-notice-danger a:focus,
+.fhi-notice-danger a:active { color: inherit; }
 /* A list in a notice sits a step under the line that leads into it, and
    the notice's own padding, not the list's margin, closes the box. */
 .fhi-notice > ul { margin-block: var(--fhi-space-2) 0; }

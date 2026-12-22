@@ -9,10 +9,14 @@ a block that is sent only when it is.
 import re
 
 import pytest
+from django.test import override_settings
 
 from fighthealthinsurance import avoiding_bills
 from fighthealthinsurance.avoiding_bills import (
+    EMERGENCY_RULES,
     LETTERS,
+    LOWER_COST_CARE,
+    PAGE_PATH,
     PROTECTIONS,
     chat_mentions_network,
     chat_prompt_block,
@@ -36,7 +40,9 @@ def test_letter_slugs_are_unique():
 
 
 def test_protection_slugs_are_unique():
-    assert len({p.slug for p in PROTECTIONS}) == len(PROTECTIONS)
+    # Emergency rules share the page's rule-<slug> anchors with PROTECTIONS.
+    rules = PROTECTIONS + EMERGENCY_RULES
+    assert len({p.slug for p in rules}) == len(rules)
 
 
 @pytest.mark.parametrize("letter", LETTERS, ids=lambda letter: letter.slug)
@@ -92,7 +98,7 @@ def test_no_surprises_act_letters_say_which_plans_they_reach(slug):
 
 
 def test_every_protection_cites_a_section_and_links_its_source():
-    for protection in PROTECTIONS:
+    for protection in PROTECTIONS + EMERGENCY_RULES + LOWER_COST_CARE:
         assert "§" in protection.citation, protection.slug
         assert protection.source_url.startswith("https://"), protection.slug
 
@@ -196,3 +202,20 @@ def test_chat_block_says_to_check_directory_links_first():
 def test_reminder_slugs_are_unique():
     slugs = [r.slug for r in avoiding_bills.REMINDERS]
     assert len(set(slugs)) == len(slugs)
+
+
+@override_settings(AVOIDING_THE_BILLS_PAGE_ENABLED=True)
+def test_chat_block_names_the_page_while_it_is_live():
+    assert PAGE_PATH in chat_prompt_block()
+
+
+@override_settings(AVOIDING_THE_BILLS_PAGE_ENABLED=False)
+def test_chat_block_does_not_send_anyone_to_the_page_while_it_is_off():
+    assert PAGE_PATH not in chat_prompt_block()
+
+
+@override_settings(AVOIDING_THE_BILLS_PAGE_ENABLED=False)
+def test_chat_block_still_offers_every_letter_while_the_page_is_off():
+    block = chat_prompt_block()
+    for letter in LETTERS:
+        assert letter.title in block

@@ -194,6 +194,10 @@ class Base(Configuration):
     # so the URL is invisible in production. Dev/Test enable it so the page
     # and its tests stay exercised.
     MEDICAID_ELIGIBILITY_PAGE_ENABLED = _env_flag("MEDICAID_ELIGIBILITY_PAGE_ENABLED")
+    # Avoiding the Bills, the insurance navigation page (avoiding_bills.py).
+    # Off by default while it is this early: the page serves 404 and the chat
+    # doesn't mention it. Dev/Test enable it.
+    AVOIDING_THE_BILLS_PAGE_ENABLED = _env_flag("AVOIDING_THE_BILLS_PAGE_ENABLED")
     # MCP server for AI assistants at /mcp (mcp_server.py, wired in asgi.py):
     # read-only tools, plus the appeal tools behind the flags below. Off by
     # default: /mcp is then an ordinary 404 from Django and the MCP server is
@@ -1319,6 +1323,9 @@ class Dev(Base):
     # Keep the (production-hidden) experimental Medicaid eligibility landing
     # page routable locally and in the Test* configurations.
     MEDICAID_ELIGIBILITY_PAGE_ENABLED = True
+    # Keep the (production-hidden) Avoiding the Bills page routable locally
+    # and in the Test* configurations.
+    AVOIDING_THE_BILLS_PAGE_ENABLED = True
     # The MCP server at /mcp, on locally unless
     # MCP_SERVER_ENABLED=0 (only uvicorn serves it; runserver never loads
     # asgi.py).
