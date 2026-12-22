@@ -2,6 +2,7 @@ deal_id,ccn,deal,next,source_url,next_source_url,reason
 D-001,M100029,left_out,,https://www.sec.gov/Archives/edgar/data/70318/000007031821000032/thc-20210801.htm,,The seller's release calls the buyer physician-owned at the time.
 D-002,220028,checked,checked,https://www.sec.gov/Archives/edgar/data/0001045829/000104582905000026/june302005_10k.htm,https://investor.tenethealth.com/press-releases/press-release-details/2013/Tenet-Completes-Acquisition-of-Vanguard-Health-Systems/default.aspx,
 D-002,220089,checked,checked,https://www.sec.gov/Archives/edgar/data/0001045829/000104582905000026/june302005_10k.htm,https://thomaswicklaw.com/blog/hospital-metrowest-medical-closing/,
+D-005,,checked,,https://www.sec.gov/Archives/edgar/data/0001101723/000095013407018488/d49307exv99w1.htm,,
 D-009,010009,checked,checked,https://www.insidearm.com/news/00015283-pr-community-health-systems-to-sell-nine/,https://www.capellahealth.com/2012/news-releases/hartselle-medical-center-to-cease-operations/,
 D-009,010054,checked,checked,https://www.insidearm.com/news/00015283-pr-community-health-systems-to-sell-nine/,https://www.capellahealth.com/2012/investor-relations/capella-healthcare-finalizes-sale-of-parkway-medical-center-to-huntsville-hospital/,
 D-009,010143,checked,checked,https://www.insidearm.com/news/00015283-pr-community-health-systems-to-sell-nine/,https://cullmantimes.com/2009/07/14/woodland-finally-closes,
@@ -31,6 +32,7 @@ D-035,140049,checked,checked,https://www.sec.gov/Archives/edgar/data/1045829/000
 D-035,140240,checked,checked,https://www.sec.gov/Archives/edgar/data/1045829/000104582910000026/aug42010_8k.htm,https://investor.tenethealth.com/press-releases/press-release-details/2013/Tenet-Completes-Acquisition-of-Vanguard-Health-Systems/default.aspx,
 D-036,160089,checked,checked,https://www.ottumwacourier.com/news/local_news/hospital-sale-finalized/article_00c03d50-9272-5bd4-b2dc-c2d2d6868b83.html,https://ir.apollo.com/news-events/press-releases/detail/284/regionalcare-hospital-partners-to-be-acquired-by-funds,
 D-037,,checked,,https://www.cerberus.com/media-center/caritas-christi-health-care-system-to-be-acquired-by-cerberus-capital-management-l-p/,,
+D-038,,checked,,https://www.sec.gov/Archives/edgar/data/0001045829/000104582911000002/jan062011_8k.htm,,
 D-039,,checked,,https://www.waff.com/story/12730069/new-ownership-takes-over-eliza-coffee-memorial-hospital/,,
 D-040,110192,checked,checked,https://news.emory.edu/emory-report-archive/stories/2010/07/19/take_note_hospital.html,https://investor.hcahealthcare.com/news/news-details/2011/HCA-Announces-Pricing-of-its-Initial-Public-Offering/default.aspx,
 D-041,,checked,,https://www.cerberus.com/media-center/steward-health-care-acquire-eight-hospitals-community-health-systems/,,
@@ -69,7 +71,9 @@ D-083,410005,checked,checked,https://www.ri.gov/press/view/21985,https://en.wiki
 D-084,100029,left_out,,https://investor.tenethealth.com/press-releases/press-release-details/2021/Steward-Health-Care-to-Acquire-Five-Hospitals-in-the-Miami-DadeSouthern-Broward-Area-From-Tenet-Healthcare/default.aspx,,The seller's release calls the buyer physician-owned at the time.
 D-085,100187,left_out,,https://www.sec.gov/Archives/edgar/data/70318/000007031821000032/thc-20210801.htm,,The seller's release calls the buyer physician-owned at the time.
 D-089,440200,checked,checked,https://www.capellahealth.com/2011/news-releases/capella-healthcare-finalizes-partnership-with-cannon-county-hospital-llc/,https://www.chausa.org/news-and-publications/publications/catholic-health-world/archives/august-15-2015/ascension-acquires-full-ownership-in-four-tennessee-hospitals,
+D-092,,checked,,https://larson.house.gov/media-center/in-the-news/after-years-uncertainty-hartford-healthcare-marks-first-day-manchester,,
 D-095,,left_out,,,,The source for the deal is about a different hospital.
+D-096,,checked,,https://www.sec.gov/Archives/edgar/data/1411494/000141149416000030/apo-1231201510k.htm,,
 D-097,030030,checked,,https://www.fundinguniverse.com/company-histories/vanguard-health-systems-inc-history/,,
 D-098,030083,checked,checked,https://www.sec.gov/Archives/edgar/data/1045829/000095012310081328/c05431e10vk.htm,https://www.sec.gov/Archives/edgar/data/1045829/000095012310081328/c05431e10vk.htm,
 D-099,180007,checked,,https://www.sec.gov/Archives/edgar/data/1229505/000095014404003080/g88012e10vk.htm,,
@@ -101,6 +105,7 @@ D-124,450653,checked,checked,https://newswest9.com/article/news/steward-health-c
 D-125,290005,checked,checked,https://www.sec.gov/Archives/edgar/data/1101434/000095014404006971/g89657s4sv4.htm,https://www.sec.gov/Archives/edgar/data/1294632/000095014408000437/g11468e10vkza.htm,
 D-127,,checked,,https://uthealtheasttexas.com/2018/03/01/ardent-health-services-and-the-university-of-texas-system-finalize-agreement-to-form-ut-health-east-texas/,,
 D-128,,checked,,https://sec.gov/Archives/edgar/data/1245439/000095014404011023/g89657b3e424b3.htm,,
+D-130,,checked,,https://www.sec.gov/Archives/edgar/data/0001045829/000104582905000026/june302005_10k.htm,,
 D-133,190298,left_out,,https://www.iracapital.com/media/ira-capital-acquires-christus-health-surgical-hospital-for-42-million-2,,"The source describes the purchase of the building, not the hospital business."
 D-134,190259,checked,checked,https://www.irvingplacecapital.com/?p=865,https://privateequitywire.com/surgery-partners-completes-nsh-acquisition/,
 D-135,210007,left_out,,https://en.wikipedia.org/wiki/St._Joseph_Medical_Center_(Houston),,The source for the deal is about a hospital in another state.
