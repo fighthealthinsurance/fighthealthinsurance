@@ -33,6 +33,11 @@ from django.utils import timezone
 from loguru import logger
 from metapub import FindIt
 
+from fighthealthinsurance.article_text import (
+    is_page_source,
+    pmc_article_text,
+    printable,
+)
 from fighthealthinsurance.context_utils import truncate_at_boundary
 from fighthealthinsurance.microsites import get_microsite
 from fighthealthinsurance.ml import research_judging, spend
@@ -269,6 +274,8 @@ _PDF_READ_TIMEOUT_SECS = 30.0
 # fetched. 5,000 characters a page across _PDF_MAX_PAGES pages is more than a
 # full article holds.
 _PDF_MAX_TEXT_CHARS = 500_000
+# A PubMed Central article's XML is a few hundred KB, tables included.
+_PMC_XML_MAX_BYTES = 5 * 1024 * 1024  # 5MB
 
 # NCBI E-utilities REST API base URL, for direct E-utilities calls.
 _EUTILS_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
@@ -409,6 +416,18 @@ async def _ensure_session(
         return
     async with aiohttp.ClientSession(headers=_FETCH_HEADERS) as new_session:
         yield new_session
+
+
+def _article_text(article: PubMedArticleSummarized) -> str:
+    """The article's stored text, or "" when what is stored is a web page's
+    source."""
+    text = (article.text or "").strip()
+    return "" if is_page_source(text) else text
+
+
+def _for_pdf(text: Optional[str]) -> str:
+    """``text`` as markdown that prints as written with any PDF engine."""
+    return re.sub(r"([<>~^])", r"\\\1", markdown_escape(printable(text)))
 
 
 class PubMedTools(object):
@@ -1408,7 +1427,7 @@ class PubMedTools(object):
             a
             for a in articles
             if not (a.basic_summary or "").strip()
-            and ((a.abstract or "").strip() or (a.text or "").strip())
+            and ((a.abstract or "").strip() or _article_text(a))
         ]
         if not missing or budget <= 0:
             return
@@ -1419,7 +1438,7 @@ class PubMedTools(object):
                 summary = await ml_router.summarize(
                     title=article.title or "",
                     abstract=article.abstract,
-                    text=article.text,
+                    text=_article_text(article),
                     literature=True,
                 )
             if not (summary or "").strip():
@@ -1627,14 +1646,58 @@ class PubMedTools(object):
 
         return pubmed_docs
 
+    async def _fetch_pmc_text(
+        self,
+        pmcid: Optional[str],
+        session: aiohttp.ClientSession,
+        timeout_secs: float = 15.0,
+    ) -> str:
+        """Article text from NCBI's API for PubMed Central, or "" when the
+        article is not there or its publisher does not share the text.
+
+        ``pmcid`` is the number alone, as metapub gives it. PubMed Central's
+        own PDF links answer with a page that checks for a browser.
+        """
+        if not isinstance(pmcid, str) or not pmcid.isdigit():
+            return ""
+        params = urlencode({**_EUTILS_PARAMS, "db": "pmc", "id": pmcid})
+        url = f"{_EUTILS_BASE}/efetch.fcgi?{params}"
+
+        async def _attempt() -> Optional[bytes]:
+            async with session.get(url, headers=_FETCH_HEADERS) as response:
+                if response.status == 429 or response.status >= 500:
+                    raise _TransientFetchError(f"HTTP {response.status}")
+                if response.status != 200:
+                    return None
+                return await _read_body_within(response, _PMC_XML_MAX_BYTES)
+
+        try:
+            async with async_timeout(timeout_secs):
+                xml = await _retry_with_backoff(_attempt, label=f"PMC{pmcid}")
+        except Exception as e:
+            # The type alone: the message can repeat the whole request URL.
+            logger.debug(f"[PMC{pmcid}] text fetch failed: {type(e).__name__}")
+            return ""
+        if xml is None:
+            return ""
+        text = pmc_article_text(xml, _PDF_MAX_TEXT_CHARS)
+        if not text:
+            return ""
+        return (
+            f"{text}\n\nThis is the article's text from PubMed Central, without "
+            "its tables, figures and formulas. The full article is at "
+            f"https://pmc.ncbi.nlm.nih.gov/articles/PMC{pmcid}/"
+        )
+
     async def _fetch_text_from_url(
         self,
         url: str,
         session: aiohttp.ClientSession,
         timeout_secs: float = 15.0,
     ) -> str:
-        """Fetch article text from a URL, handling both PDF and HTML content.
+        """Fetch article text from a URL: a PDF's text, or plain text.
 
+        A web page gives "": its source is not the article's text.
         ``timeout_secs`` bounds the download. A PDF body over _PDF_MAX_BYTES
         is dropped; a PDF is read after the connection is released, under its
         own page cap, character cap and timeout.
@@ -1648,9 +1711,9 @@ class PubMedTools(object):
                     content_type = response.headers.get("Content-Type", "")
                     if self._is_pdf_response(url, content_type):
                         pdf_bytes = await _read_body_within(response, _PDF_MAX_BYTES)
-                    else:
+                    elif "html" not in content_type.lower():
                         text = (await response.text()).strip()
-                        if " " in text and len(text) > 50:
+                        if " " in text and len(text) > 50 and not is_page_source(text):
                             article_text = text
             if pdf_bytes is not None:
                 article_text = "".join(
@@ -1685,7 +1748,10 @@ class PubMedTools(object):
                         article_id, doi=doi, session=session
                     )
 
-                    if url is not None:
+                    article_text = await self._fetch_pmc_text(
+                        getattr(fetched, "pmc", None), session
+                    )
+                    if url is not None and not article_text:
                         article_text = await self._fetch_text_from_url(url, session)
 
                 if (
@@ -1779,6 +1845,34 @@ class PubMedTools(object):
             logger.debug(f"Error fetching PDF from {url}: {e}")
         return None
 
+    async def _reread_text(self, article: PubMedArticleSummarized) -> str:
+        """Text for an article stored without any, from PubMed Central, and
+        stored for next time. "" when there is none."""
+        try:
+            async with async_timeout(20.0):
+                fetched = await sync_to_async(pubmed_fetcher.article_by_pmid)(
+                    article.pmid
+                )
+                async with aiohttp.ClientSession(headers=_FETCH_HEADERS) as session:
+                    text = await self._fetch_pmc_text(
+                        getattr(fetched, "pmc", None), session
+                    )
+        except Exception as e:
+            logger.debug(f"[{article.pmid}] rereading failed: {type(e).__name__}")
+            return ""
+        if text and article.pk is not None:
+            changes: Dict[str, Optional[str]] = {"text": text}
+            if is_page_source(article.text) and not (article.abstract or "").strip():
+                # Its summary had only the page to go on.
+                changes["basic_summary"] = None
+            try:
+                await PubMedArticleSummarized.objects.filter(pk=article.pk).aupdate(
+                    **changes
+                )
+            except Exception as e:
+                logger.debug(f"[{article.pmid}] text not stored: {type(e).__name__}")
+        return text
+
     async def article_as_pdf(self, article: PubMedArticleSummarized) -> Optional[str]:
         """Return the best PDF we can find of the article."""
         article_id = article.pmid
@@ -1825,10 +1919,21 @@ class PubMedTools(object):
             logger.debug(f"Error {e} fetching article PDF for {article}")
 
         # Backup: markdown & pandoc -- but only if we have something to write
-        if article.abstract is None and article.text is None:
+        abstract = (article.abstract or "").strip()
+        text = _article_text(article) or await self._reread_text(article)
+        if not abstract and not text:
             return None
 
-        markdown_text = f"# {markdown_escape(article.title)} \n\n PMID {article.pmid} / DOI {article.doi}\n\n{markdown_escape(article.abstract)}\n\n---{markdown_escape(article.text)}"
+        markdown_text = "\n\n".join(
+            part
+            for part in (
+                f"# {_for_pdf(article.title)}",
+                f"PMID {article.pmid} / DOI {article.doi}",
+                _for_pdf(abstract),
+                _for_pdf(text),
+            )
+            if part
+        )
         with tempfile.NamedTemporaryFile(
             prefix=f"{article.pmid}",
             suffix=".md",

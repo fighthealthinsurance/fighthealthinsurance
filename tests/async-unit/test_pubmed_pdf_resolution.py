@@ -556,22 +556,36 @@ class TestFindArticleUrl:
 class TestFetchTextFromUrl:
     """Tests for _fetch_text_from_url method."""
 
-    async def test_extracts_text_from_html_response(self, tools):
+    async def test_returns_a_plain_text_response(self, tools):
         resp = _make_mock_response(
             text_data="This is a long enough article text that should be returned as content for the test",
-            content_type="text/html",
+            content_type="text/plain",
         )
         session = _make_mock_session(responses=[resp])
         result = await tools._fetch_text_from_url(
-            "https://example.com/article.html", session
+            "https://example.com/article.txt", session
         )
         assert "long enough article text" in result
 
-    async def test_returns_empty_string_on_short_text(self, tools):
-        resp = _make_mock_response(text_data="short", content_type="text/html")
+    @pytest.mark.parametrize("content_type", ["text/html; charset=utf-8", "text/plain"])
+    async def test_a_web_page_is_not_article_text(self, tools, content_type):
+        # What PubMed Central answers a request for a PDF with.
+        resp = _make_mock_response(
+            text_data="<html><head><title>Preparing to download ...</title></head>"
+            "<body><h1>Preparing to download ...</h1></body></html>",
+            content_type=content_type,
+        )
         session = _make_mock_session(responses=[resp])
         result = await tools._fetch_text_from_url(
-            "https://example.com/article.html", session
+            "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1234567/pdf/", session
+        )
+        assert result == ""
+
+    async def test_returns_empty_string_on_short_text(self, tools):
+        resp = _make_mock_response(text_data="short", content_type="text/plain")
+        session = _make_mock_session(responses=[resp])
+        result = await tools._fetch_text_from_url(
+            "https://example.com/article.txt", session
         )
         assert result == ""
 
@@ -642,6 +656,60 @@ class TestFetchTextFromUrl:
                 "https://example.com/paper.pdf", session
             )
         assert result == ""
+
+
+PMC_XML = (
+    b"<pmc-articleset><article><body><p>Fewer infections were seen.</p></body>"
+    b"</article></pmc-articleset>"
+)
+
+
+@pytest.mark.asyncio
+class TestFetchPmcText:
+    """Tests for _fetch_pmc_text method."""
+
+    async def test_gives_the_article_text_and_where_the_rest_is(self, tools):
+        session = _make_mock_session([_make_mock_response(content=PMC_XML)])
+        result = await tools._fetch_pmc_text("1234567", session)
+        assert result.startswith("Fewer infections were seen.\n\n")
+        assert result.endswith("https://pmc.ncbi.nlm.nih.gov/articles/PMC1234567/")
+
+    async def test_asks_the_api_rather_than_the_pdf_link(self, tools):
+        session = _make_mock_session([_make_mock_response(content=PMC_XML)])
+        await tools._fetch_pmc_text("1234567", session)
+        url = session.get.call_args.args[0]
+        assert url.startswith(f"{pubmed_tools._EUTILS_BASE}/efetch.fcgi?")
+        assert "db=pmc&id=1234567" in url
+
+    async def test_tries_again_when_the_api_is_busy(self, tools):
+        session = _make_mock_session(
+            [_make_mock_response(status=429), _make_mock_response(content=PMC_XML)]
+        )
+        with patch.object(pubmed_tools.asyncio, "sleep", AsyncMock()):
+            result = await tools._fetch_pmc_text("1234567", session)
+        assert "Fewer infections" in result
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"status": 400},
+            {"content": b"<pmc-articleset><article><front/></article></pmc-articleset>"},
+        ],
+    )
+    async def test_gives_nothing_when_there_is_no_text(self, tools, response):
+        session = _make_mock_session([_make_mock_response(**response)])
+        assert await tools._fetch_pmc_text("1234567", session) == ""
+
+    async def test_gives_nothing_over_the_byte_cap(self, tools):
+        session = _make_mock_session([_make_mock_response(content=PMC_XML)])
+        with patch.object(pubmed_tools, "_PMC_XML_MAX_BYTES", 10):
+            assert await tools._fetch_pmc_text("1234567", session) == ""
+
+    @pytest.mark.parametrize("pmcid", [None, "", "PMC12&db=x", MagicMock()])
+    async def test_asks_nothing_without_a_pmc_number(self, tools, pmcid):
+        session = _make_mock_session([])
+        assert await tools._fetch_pmc_text(pmcid, session) == ""
+        session.get.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -750,6 +818,7 @@ class TestNetworkErrorHandling:
             ("_try_pmc", ("12345",), {"timeout_secs": 5.0}, None),
             ("_try_europe_pmc", ("12345",), {"timeout_secs": 5.0}, None),
             ("_fetch_text_from_url", ("https://example.com/broken",), {}, ""),
+            ("_fetch_pmc_text", ("1234567",), {}, ""),
             ("_try_fetch_pdf_to_file", ("https://example.com/a.pdf", "t_"), {}, None),
         ],
     )
