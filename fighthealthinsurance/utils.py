@@ -430,7 +430,8 @@ def ensure_message_alternation(history: List[Dict[str, Any]]) -> List[Dict[str, 
     if result and len(result) > 0 and result[0]:
         if result[0].get("role") == "assistant":
             logger.warning(
-                f"History starts with assistant message, inserting user placeholder: {result}"
+                "History starts with assistant message, inserting user placeholder "
+                f"({len(result)} messages)"
             )
             result.insert(0, {"role": "user", "content": "Continuing a conversation:"})
         elif (
@@ -440,7 +441,8 @@ def ensure_message_alternation(history: List[Dict[str, Any]]) -> List[Dict[str, 
             and result[1].get("role") == "assistant"
         ):
             logger.warning(
-                f"Assistant message immediately after system, inserting user placeholder: {result}"
+                "Assistant message immediately after system, inserting user "
+                f"placeholder ({len(result)} messages)"
             )
             result.insert(1, {"role": "user", "content": "Continuing a conversation:"})
 

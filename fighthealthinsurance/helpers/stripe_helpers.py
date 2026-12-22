@@ -21,6 +21,7 @@ from fighthealthinsurance.models import (
     LostStripeSession,
     StripeWebhookEvents,
 )
+from fighthealthinsurance.utils import mask_email_for_logging
 
 
 class StripeWebhookHelper:
@@ -254,7 +255,8 @@ class StripeWebhookHelper:
 
             if existing_session:
                 logger.debug(
-                    f"Skipping duplicate lost stripe session notification for {email}"
+                    "Skipping duplicate lost stripe session notification for "
+                    f"{mask_email_for_logging(email)}"
                 )
                 return
 
@@ -281,7 +283,8 @@ class StripeWebhookHelper:
                             return
                 except Exception as e:
                     logger.opt(exception=True).warning(
-                        f"Error checking for active domains for user {email}: {e}"
+                        "Error checking for active domains for user "
+                        f"{mask_email_for_logging(email)}: {e}"
                     )
 
             # Client IP/ASN was stamped into the session metadata at checkout

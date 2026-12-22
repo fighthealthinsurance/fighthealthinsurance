@@ -259,7 +259,7 @@ class HealthHistoryViewSet(viewsets.ViewSet, CreateMixin):
     @extend_schema(responses=serializers.StatusResponseSerializer)
     def perform_create(self, request: Request, serializer) -> Response:
         """Update the denial record with provided health history context."""
-        logger.debug(f"Updating denial with {serializer.validated_data}")
+        logger.debug(f"Updating denial fields {sorted(serializer.validated_data)}")
         common_view_logic.DenialCreatorHelper.update_denial(
             **serializer.validated_data,
         )

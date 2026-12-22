@@ -129,7 +129,7 @@ class ProcessDenialRegex(DenialBase):
         self.templates = AppealTemplates.objects.all()
 
     async def get_procedure(self, text):
-        logger.debug(f"Getting procedure types for {text}")
+        logger.debug(f"Getting procedure types ({len(text)} chars)")
         procedure = None
         async for d in self.procedures:
             logger.debug(f"Exploring {d} w/ {d.regex}")

@@ -4424,7 +4424,8 @@ class RemoteOpenLike(RemoteModel):
                 return (procedure, diagnosis)
             else:
                 logger.debug(
-                    f"Non-understood response {model_response} for procedure/diagnosis."
+                    "Non-understood response for procedure/diagnosis "
+                    f"({len(model_response)} chars)"
                 )
         else:
             logger.debug(f"No model response for {self.model}")

@@ -4828,7 +4828,7 @@ class DenialCreatorHelper:
                 if await cls._fill_if_empty(denial_id, "claim_id", claim_id):
                     return EXTRACTION_OUTCOME_FOUND
                 return EXTRACTION_OUTCOME_KEPT_EXISTING
-            logger.debug(f"Rejected claim ID extraction: {claim_id}")
+            logger.debug(f"Rejected claim ID extraction ({len(claim_id or '')} chars)")
             return EXTRACTION_OUTCOME_NOTHING_FOUND
         except Exception as e:
             logger.opt(exception=True).warning(
