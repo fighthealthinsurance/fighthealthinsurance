@@ -720,6 +720,7 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
         "checked_hospital_rows": f"{deals['checked_hospital_rows']:,}",
         "checked_deals": f"{deals['checked_deals']:,}",
         "next_differs_rows": f"{deals['next_differs_rows']:,}",
+        "chain_named_deals": f"{deals['chain_named_deals']:,}",
         "first_year": deals["first_year"],
         "last_year": deals["last_year"],
         "years": _year_columns(buyouts, 4, 5),

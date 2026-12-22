@@ -25,6 +25,7 @@ from build_bundle import PE, SETTINGS, file_date, newest, read  # noqa: E402
 OUT = HERE.parents[1] / "fighthealthinsurance" / "static" / "private_equity_lookup.json"
 CONFIRMED = HERE / "confirmed_firms.csv"
 CHECKS = HERE / "deal_checks.csv"
+CHAINS = HERE / "chain_names.csv"
 
 # Roles that are ownership, not management, a mortgage or a board seat.
 OWNER_ROLES = ("OWNERSHIP", "PARTNERSHIP INTEREST")
@@ -104,6 +105,23 @@ def load_checks(path: Path | None) -> dict[tuple[str, str], dict]:
     return out
 
 
+def load_chains(path: Path | None, checks: dict) -> dict[str, tuple[str, str]]:
+    """Deal id to (role, hospital chain's name), for the deals where we name
+    the chain: "ran" the hospitals, or was the system "bought". Only a deal
+    we checked as a whole can carry a name."""
+    out: dict[str, tuple[str, str]] = {}
+    if path is None:
+        return out
+    for r in csv.DictReader(path.open(newline="")):
+        deal = r["deal_id"]
+        if deal in out or r["role"] not in ("ran", "bought") or not r["name"] or r["name"] != r["name"].strip() or not _link(r["source_url"]):
+            raise SystemExit(f"{path.name}: bad or repeated row for {deal!r}")
+        if checks.get((deal, ""), {}).get("deal") != "checked":
+            raise SystemExit(f"{path.name}: {deal} names a chain but the deal is not checked")
+        out[deal] = (r["role"], r["name"])
+    return out
+
+
 def _check(checks: dict, row: dict) -> dict:
     """The review that covers one hospital's row: its own, else the deal's.
     "own" says which, since a deal-wide check never looked at this hospital."""
@@ -149,11 +167,12 @@ def _link(text: str) -> str:
     return url if re.fullmatch(r"https://[^\s/]+\.[^\s/]+(/\S*)?", url) else ""
 
 
-def hospital_history(path: Path, checks: dict | None = None) -> tuple[dict[str, list[dict]], dict]:
+def hospital_history(path: Path, checks: dict | None = None, chains: dict | None = None) -> tuple[dict[str, list[dict]], dict]:
     """CCN to every buyout the research list records for that hospital, oldest
     first, and a summary of the whole list (hospitals with no CCN match too).
     Stakes and other investments are counted, not shown."""
-    checks = checks or {}
+    checks, chains = checks or {}, chains or {}
+    named = 0
     by_ccn: dict[str, list[dict]] = defaultdict(list)
     rows = list(csv.DictReader(path.open(newline="")))
     buyouts, others, no_link = Counter(), Counter(), 0
@@ -179,6 +198,10 @@ def hospital_history(path: Path, checks: dict | None = None) -> tuple[dict[str, 
             checked_own += review["own"]
             checked_deals.add(r["deal_id"])
             deal["k"] = 2 if review["own"] else 1
+            if r["deal_id"] in chains:
+                # cr: "r" the chain ran the hospitals, "b" it was the system bought.
+                deal["cr"], deal["cn"] = chains[r["deal_id"]][0][0], chains[r["deal_id"]][1]
+                named += 1
             if review["next"] == "checked":
                 deal["kx"] = 1
         if review.get("next") == "differs":
@@ -224,6 +247,8 @@ def hospital_history(path: Path, checks: dict | None = None) -> tuple[dict[str, 
         "checked_hospital_rows": checked_own,
         "checked_deals": len(checked_deals),
         "next_differs_rows": differs,
+        "chain_named_rows": named,
+        "chain_named_deals": len(chains),
         "no_purchase_link": no_link,
         "first_year": years[0],
         "last_year": years[-1],
@@ -310,10 +335,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--confirmed", type=Path, default=CONFIRMED)
     ap.add_argument("--exited-from", type=Path, default=None)
     ap.add_argument("--deal-checks", type=Path, default=CHECKS)
+    ap.add_argument("--chain-names", type=Path, default=CHAINS)
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     checks = load_checks(args.deal_checks)
-    history, summary = hospital_history(args.hospital_deals, checks)
+    history, summary = hospital_history(args.hospital_deals, checks, load_chains(args.chain_names, checks))
     bundle = build(
         args.raw_dir,
         load_reviewed(args.reviewed),

@@ -425,6 +425,10 @@ class PrivateEquityLookupPageTest(TestCase):
         self.assertIn("We read a source for this hospital's buyout, not for what came next.", js)
         self.assertIn("didn't match a source we read, so we leave it out", js)
         self.assertNotIn("still held", js)
+        # The chain is the one at the time of the buyout, worded by its role.
+        self.assertIn("' of '+d.cn", js)
+        self.assertIn("', when '+d.cn+' was sold'", js)
+        self.assertIn("not today's", _text(self.soup.find(id="method-chains")))
 
     def test_every_named_firm_shows_its_source(self):
         shown = self.soup.select("#lookup-firms li")
@@ -465,7 +469,9 @@ class PrivateEquityLookupBundleTest(TestCase):
 
     def test_a_deal_holds_years_types_and_https_links_only(self):
         for d in LOOKUP["deals"]:
-            self.assertLessEqual(set(d), {"y", "t", "x", "xt", "a", "xl", "u", "k", "kx", "xd"})
+            self.assertLessEqual(set(d), {"y", "t", "x", "xt", "a", "xl", "u", "k", "kx", "xd", "cn", "cr"})
+            # A chain is named only from our reviewed file, on a deal we checked as a whole.
+            self.assertTrue("cn" not in d or (d["k"] == 1 and d["cr"] in "rb" and d["cn"] in CHAIN_NAMES), d)
             self.assertIn(d.get("k"), (None, 1, 2))
             # "What came next" is checked only where the source names the hospital,
             # and nothing about it is shown where a source differed.
@@ -500,6 +506,7 @@ class PrivateEquityLookupBundleTest(TestCase):
         self.assertEqual({(x["firm"], x["company"], x["url"]) for x in LOOKUP["firms"]}, ok)
 
 
+CHAIN_NAMES = {r["name"] for r in csv.DictReader((ROOT / "scripts" / "private_equity" / "chain_names.csv").open(newline=""))}
 CHECK_COLS = ["deal_id", "ccn", "deal", "next", "source_url", "next_source_url", "reason"]
 DEAL_COLS = ["deal_id", "hospital_id", "hospital_cms_id", "deal_year", "hospital_name", "deal_type", "deal_announcement_link", "deal_closing_link", "deal_exit_type", "deal_exit_date", "deal_exit_link", "lbo_ambigious_flag"]
 
@@ -599,7 +606,8 @@ class PrivateEquityLookupBuilderTest(TestCase):
                     ],
                 )
             )
-            history, summary = build.hospital_history(deals, checks)
+            chains = build.load_chains(self._csv(raw / "chains.csv", ["deal_id", "role", "name", "source_url"], [["D-1", "ran", "Florence Nightingale Health", "https://example.com/a"]]), checks)
+            history, summary = build.hospital_history(deals, checks, chains)
             got = build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals, checks), history)
             got["hospital_deals"] = summary
             return got
@@ -630,7 +638,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
             [got["deals"][i] for i in river["h"]],
             [
                 # Checked for the deal as a whole: the source didn't name this hospital.
-                {"y": 2005, "t": "L", "k": 1, "xt": "M", "x": 2006},
+                {"y": 2005, "t": "L", "k": 1, "cr": "r", "cn": "Florence Nightingale Health", "xt": "M", "x": 2006},
                 {"y": 2010, "t": "L", "xt": "P", "x": 2021, "xl": "https://example.com/sold"},
                 {"y": 2021, "t": "L", "xt": "O", "a": "https://example.com/bought"},
             ],
@@ -644,7 +652,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
         self.assertEqual(lake, {"t": "H", "n": "Lake Medical Center", "c": "Akron", "s": "OH", "h": lake["h"]})
         # The stake and the left-out buyout are gone; a non-https link is dropped.
         # This hospital's own row says what came next was checked too.
-        self.assertEqual([got["deals"][i] for i in lake["h"]], [{"y": 2005, "t": "L", "k": 2, "kx": 1, "xt": "M", "x": 2006}])
+        self.assertEqual([got["deals"][i] for i in lake["h"]], [{"y": 2005, "t": "L", "k": 2, "kx": 1, "cr": "r", "cn": "Florence Nightingale Health", "xt": "M", "x": 2006}])
         self.assertTrue(all(d["t"] == "L" for d in got["deals"]))
         self.assertEqual({k: got["counts"]["hospitals"][k] for k in ("signs", "history", "history_only")}, {"signs": 1, "history": 2, "history_only": 1})
 
@@ -674,6 +682,27 @@ class PrivateEquityLookupBuilderTest(TestCase):
             self.assertEqual((summary["still_held_rows"], summary["next_differs_rows"]), (0, 2))
             self.assertEqual(build.held_hospitals(deals, checks), {})
             self.assertEqual(build.held_hospitals(deals), {"010006": "2020"})
+
+    def test_a_chain_is_named_only_for_a_deal_checked_as_a_whole(self):
+        build = _lookup_builder()
+        cols = ["deal_id", "role", "name", "source_url"]
+        with tempfile.TemporaryDirectory() as tmp:
+            checks = build.load_checks(
+                self._csv(Path(tmp) / "checks.csv", CHECK_COLS, [["D-1", "", "checked", "", "https://example.com/a", "", ""], ["D-2", "010006", "checked", "", "https://example.com/a", "", ""], ["D-3", "", "left_out", "", "", "", "Why."]])
+            )
+            good = ["D-1", "bought", "Elizabeth Blackwell System", "https://example.com/a"]
+            self.assertEqual(build.load_chains(self._csv(Path(tmp) / "chains.csv", cols, [good]), checks), {"D-1": ("bought", "Elizabeth Blackwell System")})
+            for bad in (
+                [["D-2", "ran", "Elizabeth Blackwell System", "https://example.com/a"]],  # checked for one hospital only
+                [["D-3", "ran", "Elizabeth Blackwell System", "https://example.com/a"]],  # left out
+                [["D-9", "ran", "Elizabeth Blackwell System", "https://example.com/a"]],  # never checked
+                [["D-1", "owner", "Elizabeth Blackwell System", "https://example.com/a"]],
+                [["D-1", "ran", "", "https://example.com/a"]],
+                [["D-1", "ran", "Elizabeth Blackwell System", "example.com"]],
+                [good, good],
+            ):
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    build.load_chains(self._csv(Path(tmp) / "chains.csv", cols, bad), checks)
 
     def test_a_checks_file_with_a_bad_row_stops_the_build(self):
         build = _lookup_builder()

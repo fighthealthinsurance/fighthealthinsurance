@@ -25,7 +25,8 @@ const EXITS={I:"its owner's shares began trading on the stock market. The list c
 function deal(ul,d){
   const li=el('li');
   if(d.t!=='L')return; // only buyouts are shown
-  li.append(`${d.y}: bought in a private equity buyout.`);
+  // A chain is named only from our reviewed list (scripts/private_equity/chain_names.csv).
+  li.append(`${d.y}: bought in a private equity buyout${d.cn?(d.cr==='r'?' of '+d.cn:', when '+d.cn+' was sold'):''}.`);
   if(d.u)li.append(' The researchers mark this deal as unclear.');
   if(d.t==='L'){
     if(d.xd)li.append(" What the list says came next didn't match a source we read, so we leave it out.");

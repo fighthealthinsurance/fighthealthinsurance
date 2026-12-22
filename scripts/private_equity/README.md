@@ -105,7 +105,12 @@ hospitals were in the deal. `next` is `checked` when a source
 (`next_source_url`) supports what the list says came after, and `differs`
 when a source contradicts it: then what came next is not shown and a "still
 held" row gives no sign of today's owner. `left_out` drops a row a source
-did not support, with the reason, from every count. A deal
+did not support, with the reason, from every count.
+
+`chain_names.csv` (here) names the hospital chain in a buyout, for deals
+checked as a whole: `ran` when the chain ran the hospitals ("a buyout of
+X"), `bought` when it was the system sold ("when X was sold"). The list's
+own system names are not used: some are the seller, or an older name. A deal
 with no row here is shown as the list has it and labelled unchecked. Source links are kept only when they are
 plain https addresses. The bundle's `hospital_deals` block counts the list
 by year, less the rows we leave out, for the chart of buyouts by year. A past deal is never counted
