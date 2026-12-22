@@ -786,8 +786,6 @@ def _private_equity_by_state(lookup: dict[str, typing.Any]) -> dict[str, typing.
             }
         )
     rows.sort(key=lambda r: r["name"])
-    top = sorted(rows, key=lambda r: -r["all"]["share_value"])[:10]
-    peak = top[0]["all"]["share_value"] or 1
     us = cell(
         sum(lookup["counts"][key]["signs"] for key, _, _ in kinds),
         sum(s["us"]["providers"] for _, _, s in kinds),
@@ -795,9 +793,6 @@ def _private_equity_by_state(lookup: dict[str, typing.Any]) -> dict[str, typing.
     return {
         "labels": [s["label"] for _, _, s in kinds],
         "rows": rows,
-        "top": [
-            {**r, "width": round(100 * r["all"]["share_value"] / peak, 1)} for r in top
-        ],
         "us": us,
         "us_kinds": [
             {

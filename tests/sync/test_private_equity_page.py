@@ -1008,14 +1008,14 @@ class PrivateEquityByStateTest(TestCase):
         us = _text(self.soup.select_one("#sign-us td"))
         self.assertTrue(us.startswith(f"{LOOKUP['counts']['hospitals']['signs']:,} of "), us)
 
-    def test_the_chart_is_the_ten_highest_shares(self):
-        shares = []
-        for abbr in self.by_key["hospitals"]["by_state"]:
-            n = sum(self._signs(abbr, letter) for _, letter in self.kinds)
-            of = sum(self.by_key[key]["by_state"][abbr]["providers"] for key, _ in self.kinds)
-            shares.append((n / of, f"{n:,} of {of:,}"))
-        top = [tag for _, tag in sorted(shares, key=lambda s: -s[0])[:10]]
-        self.assertEqual([_text(b.select_one(".dw-bar-tag")) for b in self.soup.select("#by-state-chart .dw-bar")], top)
+    def test_states_are_not_ranked(self):
+        self.assertIsNone(self.soup.find(id="by-state-chart"))
+        self.assertIn("We don't rank states.", _text(self.soup.find(id="by-state-sure")))
+        names = [_text(r.find("th")) for r in self.soup.select("#by-state-all-table tbody tr")]
+        self.assertEqual(names, sorted(names))
+
+    def test_the_zip_check_is_folded_away(self):
+        self.assertEqual(self.soup.find(id="zip-form").find_parent("details")["id"], "practices-zip-details")
 
     def test_the_headline_and_the_notes_call_it_a_floor(self):
         section = self.soup.find(id="by-state")

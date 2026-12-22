@@ -286,8 +286,10 @@
                     </div>
                     <p class="dw-note">The most were in {{ pe_practices.peak_year }}. These are locations in the year of each deal, not a running total of what private equity owns. <span>(Tracker, Brown University, 2026. How sure: medium)</span></p>
                 </div>
-                <div class="fhi-card" id="practices-zip">
-                    <h3 class="fhi-card-title">Check a ZIP code</h3>
+                <div class="fhi-accordion" id="practices-zip">
+                    <details class="fhi-accordion-item" id="practices-zip-details">
+                        <summary><h3 class="fhi-accordion-question">Check a ZIP code</h3></summary>
+                        <div class="fhi-accordion-body fhi-stack">
                     <p>See how many records Brown's data has for a ZIP code. It can't tell you which office, and it isn't a list of who owns an office today.</p>
                     <form class="pe-lookup" id="zip-form" data-src="{% versioned 'private_equity_practice_zips.json' %}">
                         <div class="fhi-field-group"><label class="fhi-label" for="zip-code">ZIP code</label>
@@ -298,6 +300,8 @@
                     <ul class="dw-list" id="zip-results"></ul>
                     <p class="dw-note" id="zip-source"><span>(Tracker, Brown University, 2026. How sure: low for one ZIP code. A record is one location for one kind of care in the year of a deal)</span></p>
                     <noscript><p class="dw-note">The check needs JavaScript. The state table below works without it.</p></noscript>
+                        </div>
+                    </details>
                 </div>
             </div>
             <div class="fhi-accordion">
@@ -329,18 +333,10 @@
 
         <section class="fhi-stack" id="by-state" aria-labelledby="by-state-section-title">
             <h2 id="by-state-section-title">State by state</h2>
-            <p class="dw-answer">Across the country, {{ pe_lookup.by_state.us.share }} of Medicare's hospitals, hospices and home health agencies show a sign of private equity ownership. In {{ pe_lookup.by_state.top.0.name }} it is {{ pe_lookup.by_state.top.0.all.share }}.</p>
+            <p class="dw-answer">Across the country, {{ pe_lookup.by_state.us.share }} of Medicare's hospitals, hospices and home health agencies show a sign of private equity ownership. The table below has every state.</p>
             <p>These count signs, not owners. A sign is any line from <a href="{% url 'who-owns-care' %}#lookup-meaning">our lookup</a> about today's owner. Most private equity owners leave no sign in these records, so the real shares are likely higher. Some signs are unconfirmed and may be out of date.</p>
             <p class="dw-how"><a href="#method-by-state">How we got these numbers<span class="fhi-visually-hidden">: State by state</span></a></p>
-            <div class="fhi-card" id="by-state-chart" role="group" aria-labelledby="by-state-chart-title">
-                <h3 class="fhi-card-title" id="by-state-chart-title">The ten states with the highest share showing a sign</h3>
-                <p class="dw-note">Hospitals, hospices and home health agencies together. Under each name: how many show a sign, out of all in the state.</p>
-                <div class="dw-bars pe-wide pe-low">
-                    {% for st in pe_lookup.by_state.top %}<div class="dw-bar"><div class="dw-bar-name">{{ st.name }}<span class="dw-bar-tag">{{ st.all.n }} of {{ st.all.of }}</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:{{ st.width }}%"></div></div><div class="dw-bar-value dw-num">{{ st.all.share }}</div></div>
-                    {% endfor %}
-                </div>
-                <p class="dw-note" id="by-state-sure">A state can rank high because its providers report owners more fully, not only because more are private equity-owned. A small state's share moves a lot with a few providers. <span>(FHI's count from Official records and a research list. How sure: low)</span></p>
-            </div>
+            <p class="dw-note" id="by-state-sure">We don't rank states. A state can look high because its providers report owners more fully, not only because more are private equity-owned. A small state's share moves a lot with a few providers. <span>(FHI's count from Official records and a research list. How sure: low)</span></p>
             <div class="fhi-card" id="by-state-add">
                 <h3 class="fhi-card-title">What can be added together, and what can't</h3>
                 <ul class="dw-list">
