@@ -165,6 +165,14 @@ class CommandTest(TestCase):
         self.assertFalse(kept)
         self.assertFalse(DenialBullshitRating.objects.exists())
 
+    def test_nothing_is_stored_while_the_persons_data_is_being_deleted(self):
+        denial = make_denial()
+        with patch.object(denial_bullshit, "person_lock", return_value=False):
+            kept = denial_bullshit.store(
+                denial.pk, LETTER, Verdict(92, "other", "Why.")
+            )
+        self.assertFalse(kept)
+
     def test_the_output_says_nothing_of_the_letter(self):
         make_denial()
         self.assertNotIn("symptoms", self.run_command())
@@ -245,13 +253,39 @@ class PageTest(TestCase):
             [("Big Mutual", "colonoscopy"), ("Tiny Health", "MRI")],
         )
 
-    def test_the_admin_can_record_the_answer(self):
-        self.rated(95, "wow")
-        rating = DenialBullshitRating.objects.get()
+    def answer_yes(self, denial, meanwhile=lambda: None):
+        """Opens the admin form, then saves a yes on it after ``meanwhile``.
+        Returns the permission that ends up stored."""
+        rating = DenialBullshitRating.objects.get(denial=denial)
         url = reverse(
             "admin:fighthealthinsurance_denialbullshitrating_change", args=[rating.pk]
         )
-        self.assertEqual(self.client.get(url).status_code, 200)
-        self.client.post(url, {"share_permission": "granted"})
+        form = self.client.get(url).context["adminform"].form
+        meanwhile()
+        self.client.post(
+            url,
+            {
+                "share_permission": "granted",
+                "rated_letter": form["rated_letter"].value(),
+            },
+        )
         rating.refresh_from_db()
-        self.assertEqual(rating.share_permission, "granted")
+        return rating.share_permission
+
+    def test_the_admin_can_record_the_answer(self):
+        self.assertEqual(self.answer_yes(self.rated(95, "wow")), "granted")
+
+    def test_a_yes_is_refused_once_the_letter_was_replaced(self):
+        denial = self.rated(95, "wow")
+        Denial.objects.filter(pk=denial.pk).update(denial_text=LETTER + "New.")
+        self.assertEqual(self.answer_yes(denial), "not_asked")
+
+    def test_a_yes_is_refused_when_a_new_letter_was_rated_meanwhile(self):
+        denial = self.rated(95, "wow")
+
+        def replace_and_rate():
+            new = LETTER + "New."
+            Denial.objects.filter(pk=denial.pk).update(denial_text=new)
+            denial_bullshit.store(denial.pk, new, Verdict(90, "other", "Why."))
+
+        self.assertEqual(self.answer_yes(denial, replace_and_rate), "not_asked")

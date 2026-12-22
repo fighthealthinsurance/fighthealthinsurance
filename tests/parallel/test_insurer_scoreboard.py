@@ -10,6 +10,10 @@ from django.test import TestCase
 from django.urls import reverse
 
 from fighthealthinsurance import insurer_scoreboard
+from fighthealthinsurance.denied_item_normalization import (
+    backfill,
+    normalized_or_typed,
+)
 from fighthealthinsurance.insurer_scoreboard import is_colonoscopy, parse_month
 from fighthealthinsurance.models import (
     Denial,
@@ -80,6 +84,17 @@ class WhatCountsTest(ScoreboardCase):
         self.deny(self.big, procedure="MRI", normalized_procedure="colonoscopy")
         self.deny(self.small, procedure="Colonoscopy", normalized_procedure="mri")
         self.assertEqual(self.counts(), {"Small Mutual": 1})
+
+    def test_a_copy_cut_to_the_column_width_still_counts_as_up_to_date(self):
+        # "\u0130" is two characters once lower-cased.
+        denial = self.deny(self.big, procedure="colonoscopy " + "\u0130" * 280)
+        backfill()
+        denial.refresh_from_db()
+        self.assertEqual(len(denial.normalized_procedure), 300)
+        self.assertEqual(
+            normalized_or_typed(denial.procedure, denial.normalized_procedure),
+            denial.normalized_procedure,
+        )
 
     def test_a_procedure_the_person_emptied_does_not_count(self):
         self.deny(

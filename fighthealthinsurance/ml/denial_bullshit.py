@@ -31,6 +31,7 @@ from fighthealthinsurance.chat.tools.json_followup_tool import extract_balanced_
 from fighthealthinsurance.condition_rankings import eligible_denials
 from fighthealthinsurance.denied_item_normalization import normalized_or_typed
 from fighthealthinsurance.insurer_scoreboard import with_denied_on
+from fighthealthinsurance.lifetime_counters import person_lock
 from fighthealthinsurance.ml.denial_triage import text_hash
 from fighthealthinsurance.ml.ml_inference import infer_with_fallback
 from fighthealthinsurance.models import Denial, DenialBullshitRating
@@ -183,11 +184,21 @@ async def rate(
 
 def store(denial_id: int, letter: str, verdict: Verdict) -> bool:
     """Keep ``verdict``, unless while the model read the letter the denial was
-    deleted, its email withdrawn, or its letter replaced. Whether it was kept.
+    deleted, its email withdrawn, or its letter replaced. Whether it was kept;
+    if not, the next run looks again.
 
     What the person said about sharing an earlier letter isn't about this one,
     so for a new letter they have to be asked again. A no stands."""
     with transaction.atomic():
+        # Delete-my-data holds this lock: a rating added while it runs would
+        # keep it from deleting the denial.
+        person = (
+            Denial.objects.filter(pk=denial_id)
+            .values_list("hashed_email", flat=True)
+            .first()
+        )
+        if person is None or not person_lock(person, blocking=False):
+            return False
         current = (
             contactable_denials()
             .select_for_update(of=("self",))

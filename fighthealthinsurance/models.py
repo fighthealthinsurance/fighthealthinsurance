@@ -913,7 +913,12 @@ class InsuranceCompany(models.Model):
         null=True, blank=True, help_text="The year approx_members is from"
     )
     approx_members_source = models.URLField(
-        max_length=500, blank=True, help_text="Where approx_members was published"
+        max_length=500,
+        blank=True,
+        default="",
+        # Workers of the version before this field add companies too.
+        db_default="",
+        help_text="Where approx_members was published",
     )
     # Company type flags to help with suggestions
     is_tpa = models.BooleanField(

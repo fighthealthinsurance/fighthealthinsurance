@@ -25,6 +25,8 @@ class Migration(migrations.Migration):
             name="approx_members_source",
             field=models.URLField(
                 blank=True,
+                db_default="",
+                default="",
                 help_text="Where approx_members was published",
                 max_length=500,
             ),
