@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
@@ -56,6 +58,17 @@ class FHISeleniumBase(BaseCase, TestCase):
     def setUp(self):
         configure_test_browser()
         super().setUp()
+
+    @contextmanager
+    def subTest(self, msg=None, **params):
+        """Run the block in place; its first failure fails the test.
+
+        seleniumbase's stand-in for unittest's _Outcome (still so in 4.60.4)
+        does not take the subTest argument that unittest passes it, so
+        unittest's own subTest raises a TypeError here. Under pytest 8 that
+        was never reached, and subTest did what this does.
+        """
+        yield
 
     def assert_title_eventually(self, desired_title):
         try:

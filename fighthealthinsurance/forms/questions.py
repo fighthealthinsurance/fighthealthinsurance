@@ -483,7 +483,9 @@ class GenderAffirmingCareQuestions(InsuranceQuestions):
                 text = ""
                 for bs_link in links:
                     if employer.lower() in bs_link.getText().lower():
-                        r = requests.get(bs_link["href"], timeout=HRC_TIMEOUT_SECONDS)
+                        r = requests.get(
+                            str(bs_link["href"]), timeout=HRC_TIMEOUT_SECONDS
+                        )
                         text = r.text
                         break
                 # Very hacky check to see if the employer should cover by HRC
