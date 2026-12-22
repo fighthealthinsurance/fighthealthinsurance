@@ -1,4 +1,4 @@
-Did your appeal win? Open the link for your answer, then press "Save Feedback":
+Did your appeal win? Open the link for your answer, then press Save on the page:
 
 Yes, we won: {{ followup_link }}?result=won
 We won in part: {{ followup_link }}?result=partial

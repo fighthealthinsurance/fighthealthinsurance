@@ -3497,6 +3497,20 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
     def chose_appeal(self):
         return self.appeal_text is not None and len(self.appeal_text) > 10
 
+    def follow_up_path(self) -> str:
+        """The path of this case's follow-up page, where the patient reports
+        how the appeal went."""
+        from django.urls import reverse
+
+        return reverse(
+            "followup",
+            kwargs={
+                "uuid": self.uuid,
+                "hashed_email": self.hashed_email,
+                "follow_up_semi_sekret": self.follow_up_semi_sekret,
+            },
+        )
+
     def appeal_finalized(self) -> bool:
         """Whether the appeal's result is in, so the case's pricing context
         (UCR) is kept as it was: any follow-up answer, as before outcomes

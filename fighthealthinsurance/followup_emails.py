@@ -9,7 +9,6 @@ from typing import Any, Optional
 from channels.db import database_sync_to_async
 from django.conf import settings
 from django.db.models import Q, QuerySet
-from django.urls import reverse
 from django.utils import timezone
 
 from loguru import logger
@@ -393,14 +392,7 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
             "appeal_level": appeal_level(denial),
             "patients_union_url": settings.PATIENTS_UNION_URL,
             "followup_link": "https://www.fighthealthinsurance.com"
-            + reverse(
-                "followup",
-                kwargs={
-                    "uuid": denial.uuid,
-                    "hashed_email": denial.hashed_email,
-                    "follow_up_semi_sekret": denial.follow_up_semi_sekret,
-                },
-            ),
+            + denial.follow_up_path(),
         }
 
         # Use type-specific template and subject when available,

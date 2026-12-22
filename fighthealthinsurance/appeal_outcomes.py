@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 from django.views import generic
 
@@ -45,6 +45,7 @@ from fighthealthinsurance.models import (
     FollowUp,
     FollowUpSched,
     LetterSent,
+    PlanSourceRelation,
     ProposedAppeal,
 )
 
@@ -82,8 +83,11 @@ class Case:
     edited: bool
     insurer: str
     category: str
+    plan_source: str
     outcome: Optional[str]
     source: str
+    # Filed through a professional's account, whoever reported the outcome.
+    professional_case: bool
     # Whether the outcome can be credited to the letter: False when the person
     # sent another one, or the outcome came before any letter was picked.
     credited: bool
@@ -115,16 +119,30 @@ def _letter_sent(replies: List[Reply], outcome: Optional[str]) -> Optional[str]:
     """Which letter a case's replies, oldest first, say its outcome is about:
     the latest answer up to the last reply that reported that outcome. A later
     reply can be about another letter, so one speaks for the outcome only if
-    it reported no other and nothing earlier answered."""
+    it reported no other and nothing earlier answered. "I haven't sent one"
+    from before the insurer decided is out of date by then: they sent one
+    since."""
     reported = [i for i, reply in enumerate(replies) if reply[0] == outcome]
     # No reply reported it when a professional recorded it: all count.
     end = reported[-1] + 1 if reported else len(replies)
+    before = [
+        reply
+        for reply in replies[:end]
+        if reply[0] == outcome or reply[1] != LetterSent.NONE
+    ]
     later = [reply for reply in replies[end:] if reply[0] is None]
-    for some in (replies[:end], later):
+    for some in (before, later):
         for _, letter in reversed(some):
             if letter:
                 return letter
     return None
+
+
+def _counted_denials() -> "QuerySet[Denial]":
+    """Every case but test accounts' and excluded ones."""
+    return Denial.objects.filter(
+        Q(flag_for_exclude=False) | Q(flag_for_exclude__isnull=True)
+    ).exclude(hashed_email__in=_excluded_hashed_emails())
 
 
 def cases() -> List[Case]:
@@ -141,15 +159,15 @@ def cases() -> List[Case]:
             "for_denial_id", "outcome"
         )
     )
+    plans: Dict[int, set] = defaultdict(set)
+    for denial_id, plan in PlanSourceRelation.objects.values_list(
+        "denial_id", "plan_source__name"
+    ):
+        plans[denial_id].add(plan)
     levels = dict(CONTEXT_LEVEL_CHOICES)
     out: Dict[int, Case] = {}
     for row in (
-        ProposedAppeal.objects.filter(chosen=True, for_denial__isnull=False)
-        .filter(
-            Q(for_denial__flag_for_exclude=False)
-            | Q(for_denial__flag_for_exclude__isnull=True)
-        )
-        .exclude(for_denial__hashed_email__in=_excluded_hashed_emails())
+        ProposedAppeal.objects.filter(chosen=True, for_denial__in=_counted_denials())
         .order_by("id")
         .values(
             "id",
@@ -165,6 +183,9 @@ def cases() -> List[Case]:
             "for_denial__triage_category",
             "for_denial__appeal_outcome",
             "for_denial__appeal_outcome_at",
+            "for_denial__creating_professional_id",
+            "for_denial__primary_professional_id",
+            "for_denial__domain_id",
         )
         .iterator()
     ):
@@ -186,6 +207,18 @@ def cases() -> List[Case]:
         if too_late and denial_id in out:
             continue
         letter_sent = _letter_sent(replies[denial_id], outcome)
+        professional_case = bool(
+            row["for_denial__creating_professional_id"]
+            or row["for_denial__primary_professional_id"]
+            or row["for_denial__domain_id"]
+        )
+        # Who reported a result or, with none yet, whose it is to report: a
+        # professional's case is not a patient who hasn't told us.
+        by_professionals = (
+            (denial_id, outcome) in by_professional
+            if outcome in AppealOutcome.decided()
+            else professional_case
+        )
         out[denial_id] = Case(
             denial_id=denial_id,
             person=row["for_denial__hashed_email"],
@@ -206,13 +239,24 @@ def cases() -> List[Case]:
             category=(row["for_denial__triage_category"] or NOT_RECORDED).replace(
                 "_", " "
             ),
+            plan_source=" + ".join(sorted(plans[denial_id])) or NOT_RECORDED,
             outcome=outcome,
-            source=(
-                PROFESSIONAL if (denial_id, outcome) in by_professional else PATIENT
-            ),
+            source=PROFESSIONAL if by_professionals else PATIENT,
+            professional_case=professional_case,
             credited=not too_late and letter_sent not in LetterSent.not_ours(),
         )
     return list(out.values())
+
+
+def decided_without_a_letter() -> int:
+    """Decided cases with no letter picked here, which ``cases`` leaves out:
+    there is no letter to credit."""
+    return (
+        _counted_denials()
+        .filter(appeal_outcome__in=AppealOutcome.decided())
+        .exclude(proposedappeal__chosen=True)
+        .count()
+    )
 
 
 def beta_interval(a: float, b: float) -> Tuple[float, float]:
@@ -306,13 +350,7 @@ def reply_funnel(selected: Iterable[Case]) -> List[Dict[str, Any]]:
     People, not emails: one follow-up covers all of a person's cases, and the
     ones it stands in for are marked sent too. Professionals' cases are left
     out, since their outcomes do not come from these emails."""
-    pro = set(
-        Denial.objects.filter(
-            Q(creating_professional__isnull=False)
-            | Q(primary_professional__isnull=False)
-        ).values_list("pk", flat=True)
-    )
-    mine = [c for c in selected if c.source == PATIENT and c.denial_id not in pro]
+    mine = [c for c in selected if c.source == PATIENT and not c.professional_case]
     picked = {c.person for c in mine}
     emailed = picked & set(
         FollowUpSched.objects.filter(follow_up_sent=True).values_list(
@@ -362,16 +400,28 @@ def wins_by_model(
     return {model: (wins[model], n) for model, n in decided.items()}
 
 
-BREAKDOWNS: Tuple[Tuple[str, Callable[[Case], str]], ...] = (
-    ("Model", lambda c: c.model),
-    ("Prompt version", lambda c: c.prompt_version),
-    ("Context level", lambda c: c.context_level),
+# Label, group, and for the kinds of case a query parameter: their rows open
+# the page for that kind alone, so letters are compared on like cases.
+BREAKDOWNS: Tuple[Tuple[str, Callable[[Case], str], str], ...] = (
+    ("Model", lambda c: c.model, ""),
+    ("Prompt version", lambda c: c.prompt_version, ""),
+    ("Context level", lambda c: c.context_level, ""),
     (
         "Edited before it was picked",
         lambda c: "Edited" if c.edited else "As generated",
+        "",
     ),
-    ("Insurer", lambda c: c.insurer),
-    ("Denial reason", lambda c: c.category),
+    ("Insurer", lambda c: c.insurer, "insurer"),
+    ("Denial reason", lambda c: c.category, "reason"),
+    ("Plan source", lambda c: c.plan_source, "plan"),
+)
+
+# How many days back the letters were picked.
+PERIODS = (
+    ("", "All time"),
+    ("365", "Last year"),
+    ("180", "180 days"),
+    ("90", "90 days"),
 )
 
 
@@ -447,19 +497,46 @@ class AppealOutcomesView(generic.TemplateView):
 
     template_name = "appeal_outcomes.html"
 
+    def _link(self, param: str, value: str = "") -> str:
+        """This page with ``param`` changed, or dropped with no value."""
+        query = self.request.GET.copy()
+        query.pop(param, None)
+        if value:
+            query[param] = value
+        return f"?{query.urlencode()}"
+
     def get_context_data(self, **kwargs: Any) -> Dict[str, Any]:
         ctx = super().get_context_data(**kwargs)
+        every = cases()
         source = self.request.GET.get("source")
         if source not in dict(SOURCES):
             source = "all"
-        every = cases()
-        selected = [c for c in every if source in ("all", c.source)]
+        days = self.request.GET.get("days", "")
+        if days not in dict(PERIODS):
+            days = ""
+        kinds = [
+            (label, key, param, self.request.GET[param])
+            for label, key, param in BREAKDOWNS
+            if self.request.GET.get(param)
+        ]
+        alike = [c for c in every if all(key(c) == v for _, key, _, v in kinds)]
+        if days:
+            since = timezone.now() - datetime.timedelta(days=int(days))
+            alike = [c for c in alike if c.picked_at and c.picked_at >= since]
+        selected = [c for c in alike if source in ("all", c.source)]
         # A case whose outcome is not about our letter leaves the breakdowns
         # as undecided would: its letter's result is unknown.
         letters = [
             c if c.credited or c.won is None else replace(c, outcome=None)
             for c in selected
         ]
+        breakdowns = []
+        for label, key, param in BREAKDOWNS:
+            rows = breakdown(letters, key)
+            for row in rows:
+                if param and not row["small"]:
+                    row["href"] = self._link(param, row["label"])
+            breakdowns.append({"label": label, "rows": rows})
         ctx.update(
             title="Appeal Outcomes",
             generated_at=timezone.now(),
@@ -467,7 +544,7 @@ class AppealOutcomesView(generic.TemplateView):
             sources=SOURCES,
             overall=tally(selected),
             by_source=[
-                {**tally([c for c in every if c.source == s]), "label": label}
+                {**tally([c for c in alike if c.source == s]), "label": label}
                 for s, label in SOURCES
                 if s != "all"
             ],
@@ -476,10 +553,19 @@ class AppealOutcomesView(generic.TemplateView):
             ),
             funnel=reply_funnel(every),
             months=by_month(selected),
-            breakdowns=[
-                {"label": label, "rows": breakdown(letters, key)}
-                for label, key in BREAKDOWNS
+            breakdowns=breakdowns,
+            days=days,
+            periods=PERIODS,
+            kinds=[
+                {
+                    "label": label,
+                    "param": param,
+                    "value": value,
+                    "remove": self._link(param),
+                }
+                for label, _, param, value in kinds
             ],
+            without_a_letter=decided_without_a_letter(),
             min_group=MIN_GROUP_DECIDED,
             prior_cases=int(PRIOR_CASES),
             word_model=word_model_panel(),
