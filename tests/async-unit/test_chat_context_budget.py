@@ -25,7 +25,8 @@ from fighthealthinsurance.chat.llm_client import build_llm_calls
 from fighthealthinsurance.context_utils import estimate_tokens
 from fighthealthinsurance.medicaid_api import (
     _KNOWN_ELIGIBILITY_FIELDS,
-    DEFAULT_TARGET_YEAR,
+    current_eligibility_year,
+    default_target_year,
 )
 from fighthealthinsurance.ml.ml_models import (
     CHAT_MESSAGE_OVERHEAD_TOKENS,
@@ -162,7 +163,8 @@ def test_eligibility_prompt_asks_for_one_check_per_reply():
 
 
 def test_eligibility_prompt_states_the_checkers_default_year():
-    assert f"(default {DEFAULT_TARGET_YEAR})" in _parameters_section()
+    assert default_target_year() == current_eligibility_year()
+    assert "(default: this year)" in _parameters_section()
 
 
 # --- fitting history --------------------------------------------------------
