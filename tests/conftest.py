@@ -178,6 +178,35 @@ def pytest_configure(config):
     )
 
 
+def _as_sendable(value):
+    """value if xdist can send it between processes as it is, else its repr.
+
+    Exact types: execnet refuses subclasses too, such as a StrEnum member.
+    """
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    return repr(value)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_report_to_serializable():
+    """Let subTest(day=some_date) run under xdist.
+
+    pytest 9.0 reports each subTest with its arguments, and an xdist worker
+    fails the test with a DumpError if one is a date, an enum or a model
+    instance. pytest 9.1 fixes this (pytest #13963), so drop this hook once
+    seleniumbase's pin lets us have it.
+    """
+    data = yield
+    context = data.get("_subtest.context") if data else None
+    if context:
+        context["msg"] = _as_sendable(context["msg"])
+        context["kwargs"] = {
+            name: _as_sendable(value) for name, value in context["kwargs"].items()
+        }
+    return data
+
+
 def pytest_runtest_setup(item):
     if item.get_closest_marker(STRIPE_E2E_MARKER) is not None:
         reason = _stripe_e2e_skip_reason_lazy()
