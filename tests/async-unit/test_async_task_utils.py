@@ -5,7 +5,10 @@ import inspect
 import threading
 import time
 import warnings
+from contextlib import nullcontext
 from typing import Awaitable, TypeVar, Any
+
+from asgiref.sync import ThreadSensitiveContext, async_to_sync, sync_to_async
 
 from fighthealthinsurance.utils import (
     DEMOTION_MARGIN,
@@ -20,9 +23,71 @@ from fighthealthinsurance.utils import (
     best_two_within_timelimit,
     best_within_timelimit,
     execute_critical_optional_fireandforget,
+    join_fire_and_forget_threads,
 )
 
 T = TypeVar("T")
+
+
+class TestFireAndForgetLeavesItsCallersThreadAlone:
+    """Background work's sync calls (every ORM call is one) must not go to the
+    thread that started it. They left that thread pointing at the background
+    event loop, and its next async_to_sync could wait on that loop forever."""
+
+    @staticmethod
+    def _start_work(seen: list, after: threading.Event) -> None:
+        """As a view does: start work that makes one sync call now and one once
+        ``after`` is set, noting each one's thread. The second is the one that
+        went wrong: asgiref shows a thread what it inherited after its first."""
+
+        async def work() -> None:
+            seen.append(await sync_to_async(threading.current_thread)())
+            await asyncio.to_thread(after.wait, 5)
+            seen.append(await sync_to_async(threading.current_thread)())
+
+        async_to_sync(fire_and_forget_in_new_threadpool)(work())
+
+    def test_the_callers_next_async_to_sync_returns(self):
+        second_started, returned = threading.Event(), threading.Event()
+
+        async def work() -> None:
+            for _ in range(2):
+                await sync_to_async(threading.current_thread)()
+            await asyncio.to_thread(second_started.wait, 5)
+
+        async def first() -> None:
+            await fire_and_forget_in_new_threadpool(work())
+            await asyncio.sleep(0.3)
+
+        async def second() -> None:
+            second_started.set()
+            await asyncio.sleep(0.3)
+
+        def caller() -> None:
+            async_to_sync(first)()
+            async_to_sync(second)()
+            returned.set()
+
+        # In a thread of its own, so a failure here is not a hung run.
+        threading.Thread(target=caller, daemon=True).start()
+        assert returned.wait(5)
+
+    @pytest.mark.parametrize("own_thread", [True, False], ids=["request", "websocket"])
+    def test_work_outlives_the_connection_that_started_it(self, own_thread):
+        """Django gives each web request a thread of its own; a websocket's
+        sync code runs on the thread the whole process shares."""
+        seen: list = []
+        after = threading.Event()
+
+        async def connection() -> None:
+            async with ThreadSensitiveContext() if own_thread else nullcontext():
+                await sync_to_async(self._start_work)(seen, after)
+
+        asyncio.run(connection())
+        after.set()
+        join_fire_and_forget_threads(timeout=5)
+        # Both calls ran, on the shared thread rather than the request's.
+        assert len(seen) == 2 and seen[0] is seen[1]
 
 
 class TestAsyncTaskUtils:
