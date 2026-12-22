@@ -9,25 +9,33 @@ Follow Up On Your Health Insurance Appeal
 {% endblock scriptmagic %}
 {% block content %}
 <div class="fhi-page">
-{% include "partials/page_title.html" with title="Provide Feedback on your Fight Health Insurance Process" %}
+{% include "partials/page_title.html" with title="How did your appeal go?" %}
 <div class="fhi-stack">
-<p>Thank you so much for taking the time to let us know a bit about how your experience using fight health insurance went. The most important things for us to know are:
-</p>
-<ul>
-  <li>Did your appeal win?</li>
-  <li>Which letter did you send?</li>
-  <li>Anything else you'd like to tell us</li>
-</ul>
-<p>Every question is optional, and an answer is saved only when you press &ldquo;Save Feedback&rdquo;. Still waiting? You can come back to this link when you hear.</p>
+<p>Won, lost or still waiting, your answers help us learn which letters work. Every question is optional, and nothing is saved until you press Save. Still waiting? You can come back to this link when you hear.</p>
 <section class="scan-section">
   <form class="fhi-stack" action="{{ request.get_full_path }}" method="post" enctype="multipart/form-data">
     {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+    {% include "partials/radio_question.html" with field=form.appeal_result %}
+    {% if request.method == "GET" and form.initial.appeal_result %}
+    <p role="status" id="answer-filled-in">We've filled in the answer you picked. Press Save to send it to us.</p>
+    {% endif %}
+    {% include "partials/radio_question.html" with field=form.letter_sent %}
+    <button type="submit" id="submit-result" class="fhi-button fhi-button-primary">Save</button>
+
+    <h2>Tell us more (optional)</h2>
     <div class="scroll-x">
 	<table class="fhi-form-table">
-	  {{ form.as_table }}
+	  {% for field in form.visible_fields %}{% if field.name != "appeal_result" and field.name != "letter_sent" %}
+	  <tr>
+	    <th>{{ field.label_tag }}</th>
+	    <td>{{ field.errors }}{{ field }}{% if field.help_text %}<br><span class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</span>{% endif %}</td>
+	  </tr>
+	  {% endif %}{% endfor %}
 	</table>
     </div>
-    <button type="submit" id="submit" class="fhi-button fhi-button-primary">Save Feedback</button>
+    <button type="submit" id="submit" class="fhi-button fhi-button-primary">Save</button>
   </form>
 </section>
 <p>

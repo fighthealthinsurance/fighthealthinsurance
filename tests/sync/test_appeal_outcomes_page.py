@@ -1,12 +1,16 @@
 """The staff Appeal Outcomes page and the numbers behind it."""
 
 import datetime
+from io import StringIO
 
+from bs4 import BeautifulSoup
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from fhi_users.models import ProfessionalUser
 from fighthealthinsurance import appeal_outcomes
 from fighthealthinsurance.constants import TEST_ACCOUNT_EMAILS
 from fighthealthinsurance.models import (
@@ -14,6 +18,8 @@ from fighthealthinsurance.models import (
     Denial,
     FollowUp,
     FollowUpSched,
+    PlanSource,
+    PlanSourceRelation,
     ProposedAppeal,
 )
 from fighthealthinsurance.staff_views import _pick_counts
@@ -86,6 +92,40 @@ class TestCases(OutcomesCase):
                 denial_id=denial, appeal_outcome=outcome, letter_sent=letter
             )
         self.assertFalse(self.only_case().credited)
+
+    def test_having_sent_nothing_yet_is_out_of_date_once_the_result_is_in(self):
+        denial = self.case("won")
+        for outcome, letter in (("pending", "none"), ("won", None)):
+            FollowUp.objects.create(
+                denial_id=denial, appeal_outcome=outcome, letter_sent=letter
+            )
+        self.assertTrue(self.only_case().credited)
+
+    def test_a_result_reported_with_no_letter_sent_credits_no_letter(self):
+        denial = self.case("won")
+        FollowUp.objects.create(
+            denial_id=denial, appeal_outcome="won", letter_sent="none"
+        )
+        self.assertFalse(self.only_case().credited)
+
+    def test_a_professionals_case_with_no_result_is_not_a_silent_patient(self):
+        user = get_user_model().objects.create_user(username="pro", password="pw123")
+        self.case(
+            None,
+            creating_professional=ProfessionalUser.objects.create(
+                user=user, active=True
+            ),
+        )
+        self.assertEqual(self.only_case().source, "professional")
+
+    def test_every_plan_source_of_a_case_is_named(self):
+        denial = self.case("won")
+        for name in ("Union", "Employer"):
+            PlanSourceRelation.objects.create(
+                denial=denial,
+                plan_source=PlanSource.objects.create(name=name, regex=name),
+            )
+        self.assertEqual(self.only_case().plan_source, "Employer + Union")
 
     def test_reporting_the_same_result_again_keeps_its_letter(self):
         denial = self.case("won", model="first", picked=30, decided=20)
@@ -220,6 +260,37 @@ class TestPage(OutcomesCase):
         self.case("lost")
         self.assertEqual(self.page(source="patient").context["overall"]["wins"], 0)
 
+    def test_a_kind_of_case_can_be_opened_from_its_row(self):
+        for _ in range(appeal_outcomes.MIN_GROUP_DECIDED):
+            self.case("won", insurance_company="Acme & Sons")
+        self.case("lost", insurance_company="Other")
+        soup = BeautifulSoup(self.page().content, "html.parser")
+        link = soup.find("a", string="Acme & Sons")
+        ctx = self.client.get(link["href"]).context
+        self.assertEqual((ctx["overall"]["wins"], ctx["overall"]["lost"]), (5, 0))
+
+    def test_changing_the_period_keeps_the_kind_of_case(self):
+        self.case("won", insurance_company="Acme")
+        soup = BeautifulSoup(self.page(insurer="Acme").content, "html.parser")
+        kept = soup.select_one('form.source-picker input[name="insurer"]')
+        self.assertEqual(kept["value"], "Acme")
+
+    def test_a_period_leaves_out_letters_picked_before_it(self):
+        self.case("won", picked=10)
+        self.case("lost", picked=100)
+        self.assertEqual(self.page(days="90").context["overall"]["decided"], 1)
+
+    def test_filters_the_page_does_not_know_are_ignored(self):
+        self.case("won")
+        ctx = self.page(days="abc", insurer="Nobody", source="x", plan="").context
+        self.assertEqual(ctx["overall"]["decided"], 1)
+
+    def test_results_with_no_letter_picked_are_mentioned(self):
+        self.case("won", picked=None)
+        response = self.page()
+        self.assertEqual(response.context["without_a_letter"], 1)
+        self.assertContains(response, 'id="without-a-letter"')
+
     def test_an_uncredited_result_counts_overall_but_not_for_its_letter(self):
         FollowUp.objects.create(denial_id=self.case("won"), letter_sent="different")
         ctx = self.page().context
@@ -235,3 +306,16 @@ class TestPage(OutcomesCase):
         self.case("won", picked=3)
         self.case("lost", picked=3)
         self.assertContains(self.client.get(reverse("model_usage_dashboard")), "1 of 2")
+
+
+class TestBackfillCommand(OutcomesCase):
+    def test_a_reply_stored_without_an_outcome_gets_one(self):
+        denial = self.case()
+        Denial.objects.filter(pk=denial.pk).update(appeal_result="Yes")
+        out = StringIO()
+        call_command("backfill_appeal_outcomes", stdout=out)
+        denial.refresh_from_db()
+        self.assertEqual(denial.appeal_outcome, "won")
+        self.assertIn(
+            "1 stored answers had no outcome; 0 still have none.", out.getvalue()
+        )

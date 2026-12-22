@@ -314,10 +314,14 @@ class TestFollowUpAnswers(TestCase):
     def _initial_answer(self, query: str = ""):
         return self.client.get(self.path + query).context["form"]["appeal_result"]
 
+    def test_no_letter_is_chosen_for_the_person(self):
+        letter = self.client.get(self.path).context["form"]["letter_sent"]
+        self.assertNotIn("checked", str(letter))
+
     def test_no_answer_is_chosen_for_the_person(self):
         """It used to open on "Do not wish to disclose", so a form sent for
         its comments alone was stored as a refusal to answer."""
-        self.assertIn('<option value="" selected', str(self._initial_answer()))
+        self.assertNotIn("checked", str(self._initial_answer()))
 
     def test_an_email_answer_link_fills_the_answer_in(self):
         for result, answer in (

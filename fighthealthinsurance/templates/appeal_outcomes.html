@@ -55,8 +55,14 @@ same measure, a success rate.
     <select id="source-select" name="source" onchange="this.form.submit()">
       {% for value, label in sources %}<option value="{{ value }}"{% if value == source %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
+    <label for="days-select">Letter picked:</label>
+    <select id="days-select" name="days" onchange="this.form.submit()">
+      {% for value, label in periods %}<option value="{{ value|default:'' }}"{% if value == days %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% for kind in kinds %}<input type="hidden" name="{{ kind.param }}" value="{{ kind.value }}">{% endfor %}
     <noscript><button type="submit">Show</button></noscript>
   </form>
+  {% if kinds %}<p class="note" id="only-cases">Only cases with {% for kind in kinds %}{% if not forloop.first %}, {% endif %}{{ kind.label|lower }} <strong>{{ kind.value }}</strong> (<a href="{{ kind.remove }}">show all</a>){% endfor %}.</p>{% endif %}
 
   <div class="section" id="overall">
     <h2>Success rate</h2>
@@ -78,7 +84,7 @@ same measure, a success rate.
       <thead><tr><th>Source</th><th class="num">Won</th><th class="num">Decided</th><th class="num">Success rate</th><th>0 to 100%</th></tr></thead>
       <tbody>{% for row in by_source %}<tr><td>{{ row.label }}</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.decided }}</td>{% include "appeal_outcomes_rate_partial.html" %}</tr>{% endfor %}</tbody>
     </table>
-    <p class="note">These are reports, not a sample: people who write back may have done better or worse than those who don't. The interval covers chance only, not that.</p>
+    <p class="note">These are reports, not a sample: people who write back may have done better or worse than those who don't. The interval covers chance only, not that.{% if without_a_letter %} <span id="without-a-letter">{{ without_a_letter }} more decided case{{ without_a_letter|pluralize }} had no letter picked here, so {{ without_a_letter|pluralize:"it is,they are" }} not counted, whatever is chosen above.</span>{% endif %}</p>
   </div>
 
   <div class="section" id="funnel">
@@ -107,14 +113,14 @@ same measure, a success rate.
       Each case counts once, under the last letter picked before its result was reported.
       Each rate starts from {{ prior_cases }} cases at the overall rate, so small groups sit near the average until their own results build up; groups with fewer than {{ min_group }} decided are folded together.
       {% if not_credited %}{{ not_credited }} decided case{{ not_credited|pluralize }} left out as undecided here: the person sent a different letter, or reported before picking one.{% endif %}
-      A difference is a lead, not proof: one model's cases may simply be easier.
+      A difference is a lead, not proof: one model's cases may simply be easier. Follow an insurer, denial reason or plan source to compare letters on that kind of case alone.
     </p>
     {% for part in breakdowns %}
     <h3>{{ part.label }}</h3>
     {% if part.rows %}
     <table class="counts">
       <thead><tr><th>{{ part.label }}</th><th class="num">Cases</th><th class="num">Won</th><th class="num">Decided</th><th class="num">Adjusted rate</th><th>0 to 100%</th></tr></thead>
-      <tbody>{% for row in part.rows %}<tr><td>{{ row.label }}</td><td class="num">{{ row.cases }}</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.decided }}</td>{% include "appeal_outcomes_rate_partial.html" %}</tr>{% endfor %}</tbody>
+      <tbody>{% for row in part.rows %}<tr><td>{% if row.href %}<a href="{{ row.href }}">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}</td><td class="num">{{ row.cases }}</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.decided }}</td>{% include "appeal_outcomes_rate_partial.html" %}</tr>{% endfor %}</tbody>
     </table>
     {% else %}<p><em>No data.</em></p>{% endif %}
     {% endfor %}

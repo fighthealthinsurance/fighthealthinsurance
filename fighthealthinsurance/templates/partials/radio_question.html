@@ -1,0 +1,10 @@
+{% comment %}
+One question of a form as radio buttons under its label, none picked unless
+the form says so (field: a bound RadioSelect field).
+{% endcomment %}<fieldset class="fhi-field-group">
+  <legend class="fhi-label">{{ field.label }}</legend>
+  {{ field.errors }}
+  {% for radio in field %}
+  <div class="fhi-check-row">{{ radio.tag }}<label for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label></div>
+  {% endfor %}
+</fieldset>

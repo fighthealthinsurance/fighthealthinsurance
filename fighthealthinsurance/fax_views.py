@@ -43,6 +43,8 @@ from fighthealthinsurance.views import (
 # The follow-up links opened, as [ref, fax pk] pairs, the newest last.
 FAX_FOLLOWUP_SESSION_KEY = "fax_followup"
 FAX_SENT_SESSION_KEY = "fax_sent"  # what SendFaxHelper.remote_send_fax returned
+# The faxed case's follow-up page, where FaxReportResultView goes.
+FAX_SENT_FOLLOW_UP_KEY = "fax_sent_follow_up"
 # How many follow-up links the session keeps, so each page's form still
 # re-sends its own fax when one browser opens several.
 FAX_FOLLOWUPS_KEPT = 10
@@ -275,9 +277,14 @@ class SendFaxView(View):
             return fax_link_not_found(request)
         if SendFaxHelper.link_expired(fax):
             request.session.pop(FAX_SENT_SESSION_KEY, None)
+            request.session.pop(FAX_SENT_FOLLOW_UP_KEY, None)
         else:
             request.session[FAX_SENT_SESSION_KEY] = SendFaxHelper.remote_send_fax(
                 **self.kwargs
+            )
+            denial = fax.denial_id
+            request.session[FAX_SENT_FOLLOW_UP_KEY] = (
+                denial.follow_up_path() if denial is not None else None
             )
         return _fax_link_headers(redirect("fax-sent"))
 
@@ -293,8 +300,27 @@ class FaxSentView(View):
         if result not in ("already_sent", "dispatched"):
             return render(request, "fax_thankyou.html", {"missing": True}, status=404)
         return render(
-            request, "fax_thankyou.html", {"already_sent": result == "already_sent"}
+            request,
+            "fax_thankyou.html",
+            {
+                "already_sent": result == "already_sent",
+                "follow_up_path": _report_result_path(request.session),
+            },
         )
+
+
+def _report_result_path(session) -> Optional[str]:
+    """The thank-you page's "Report your result" link, or None with no case to
+    open. The page holds no ids, so it goes through FaxReportResultView."""
+    return reverse("fax-report-result") if session.get(FAX_SENT_FOLLOW_UP_KEY) else None
+
+
+@method_decorator(never_cache, name="dispatch")
+class FaxReportResultView(View):
+    """Opens the follow-up page of the case this session faxed last."""
+
+    def get(self, request):
+        return redirect(request.session.get(FAX_SENT_FOLLOW_UP_KEY) or "fax-sent")
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -382,6 +408,7 @@ class FaxPaymentCancelledView(View):
                 "user_email": fax.email,
                 "denial_id": denial.denial_id,
                 "semi_sekret": denial.semi_sekret,
+                "follow_up_path": denial.follow_up_path(),
                 "fax_form": fax_form,
                 "fax_payment_cancelled": True,
                 "fax_status": fax_status,
@@ -579,6 +606,13 @@ class StageFaxView(generic.FormView):
                 )
                 ctx.setdefault("denial_id", self.request.POST.get("denial_id"))
                 ctx.setdefault("user_email", self.request.POST.get("email"))
+                denial = common_view_logic.get_denial_for_action(
+                    self.request.POST.get("denial_id"),
+                    self.request.POST.get("email", ""),
+                    self.request.POST.get("semi_sekret", ""),
+                )
+                if denial is not None:
+                    ctx.setdefault("follow_up_path", denial.follow_up_path())
             return ctx
         except Exception as e:
             logger.exception(f"Failed to build template context for StageFaxView: {e}")
@@ -647,7 +681,12 @@ class StageFaxView(generic.FormView):
                 uuid=staged.uuid,
                 hashed_email=staged.hashed_email,
             )
-            return render(self.request, "fax_thankyou.html")
+            self.request.session[FAX_SENT_FOLLOW_UP_KEY] = denial.follow_up_path()
+            return render(
+                self.request,
+                "fax_thankyou.html",
+                {"follow_up_path": _report_result_path(self.request.session)},
+            )
 
         # Cancelling brings the person back to their letter, not the home
         # page. The address names the staged fax only through a reference

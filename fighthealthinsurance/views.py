@@ -249,6 +249,9 @@ class FollowUpView(generic.FormView):
 
     template_name = "followup.html"
     form_class = core_forms.FollowUpForm
+    # The address opens the case, so the page and its thank-you, shown at the
+    # same address, load no outside tags to report it.
+    extra_context = {"no_third_party_scripts": True}
 
     def post(self, request, *args, **kwargs):
         # Counted before any file is checked.
@@ -286,7 +289,7 @@ class FollowUpView(generic.FormView):
 
     def form_valid(self, form):
         common_view_logic.FollowUpHelper.store_follow_up_result(**form.cleaned_data)
-        return render(self.request, "followup_thankyou.html")
+        return render(self.request, "followup_thankyou.html", self.extra_context)
 
 
 def _pro_signup_redirect() -> HttpResponseRedirect:
@@ -2067,6 +2070,9 @@ class ChooseAppeal(View):
                 "user_email": form.cleaned_data["email"],
                 "denial_id": form.cleaned_data["denial_id"],
                 "semi_sekret": form.cleaned_data["semi_sekret"],
+                "follow_up_path": (
+                    denial.follow_up_path() if denial is not None else None
+                ),
                 "appeal_info_extract": appeal_info_extracted,
                 "fax_form": fax_form,
                 "current_step": 8,

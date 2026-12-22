@@ -1,0 +1,13 @@
+{% comment %}
+Where a patient reports how the appeal went, for the pages they see as they
+send it. follow_up_path is Denial.follow_up_path(), or on the fax
+thank-you page an address that leads to it. People who left no email
+get no check-ins, so this link is their only way back to it.
+{% endcomment %}{% if follow_up_path %}<div class="alert-box alert-box-info" id="report-result">
+  <div class="fhi-stack">
+  <h2 class="fhi-callout-title">When you hear back, tell us how it went</h2>
+  <p>Approved or denied, your answer helps us learn which letters work, so the next person's is stronger. It takes a minute.</p>
+  <p><a href="{{ follow_up_path }}" class="fhi-button fhi-button-secondary" id="report-result-link">Report your result</a></p>
+  <p>An answer can take weeks, so bookmark that page or keep its link with your letter. The link is private to your case: anyone who has it can answer for you.</p>
+  </div>
+</div>{% endif %}

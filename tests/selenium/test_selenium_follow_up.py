@@ -232,7 +232,7 @@ class SeleniumFollowUp(BaseCase, StaticLiveServerTestCase):
         self.open(f"{self.live_server_url}/{mylink}")
         self.assert_title("Follow Up On Your Health Insurance Appeal")
         self.type("textarea#id_user_comments", "Insurer reversed the denial.")
-        self.select_option_by_value("select#id_appeal_result", "Yes")
+        self.click('input[name="appeal_result"][value="Yes"]')
         self.click("button#submit")
         self.assert_title("Thank you!")
         followup = FollowUp.objects.get(denial_id=denial)
