@@ -27,6 +27,7 @@ Left alone:
 - plan documents whose insurer staff set, or that was copied from an appeal and
   not yet checked against the file
 - rows whose plan belongs to a different company
+- names staff ignored, or whose decision they undid
 
 ### "BCBS" or "Blue Cross" on its own
 
@@ -49,8 +50,11 @@ same name are linked by the next run. Undo is on the same page: the name
 then waits until staff decide again. A company added by mistake stays on the
 list until it is deleted in Django admin.
 
-A waiting name is deleted on the next run once no row gives it, for example
-after a data removal request.
+A name, waiting or decided, is deleted on the next run once no row gives it, for
+example after a data removal request. If someone gives it again, staff are asked
+again. The exception is a decided Blue Cross or Blue Shield name of the kind read
+from letters, such as "Blue Cross of Idaho": it holds nothing a person typed, and
+the rows it came from may say only "BCBS".
 
 ## Companies staff add
 

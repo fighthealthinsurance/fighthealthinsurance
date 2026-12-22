@@ -2,12 +2,15 @@
 
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import IntegrityError
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from fighthealthinsurance import insurance_company_names, pa_requirements
 from fighthealthinsurance.insurance_company_names import (
@@ -51,6 +54,12 @@ class NamesTestCase(TestCase):
         row.refresh_from_db()
         return row.insurance_company_obj
 
+    def undo(self, entry):
+        entry.refresh_from_db()
+        return insurance_company_names.undo_decision(
+            entry.pk, entry.decided_at.isoformat()
+        )
+
     def waiting(self):
         return {
             entry.name: entry.row_count
@@ -88,6 +97,13 @@ class NormalizeTest(NamesTestCase):
             insurance_company=self.zenith, plan_name="Gold"
         )
         self.assert_links("Acme Health", None, insurance_plan_obj=plan)
+
+    def test_dry_run_does_not_count_a_row_with_another_companys_plan(self):
+        plan = InsurancePlan.objects.create(
+            insurance_company=self.zenith, plan_name="Gold"
+        )
+        make_denial("Acme Health", insurance_plan_obj=plan)
+        self.assertEqual(normalize().linked_rows, 0)
 
     def test_typed_text_is_not_changed(self):
         denial = make_denial("acme mutual")
@@ -225,6 +241,21 @@ class SharedBrandLetterTest(NamesTestCase):
         self.assertEqual(normalize().linked_from_letter, 1)
         self.assertIsNone(self.company_of(denial))
 
+    def test_letter_replaced_after_it_was_read_is_not_linked(self):
+        denial = make_denial("BCBS", "Blue Cross Blue Shield of Texas")
+        source = insurance_company_names._sources()[0]
+        read = [(denial.pk, denial.denial_text)]
+        Denial.objects.filter(pk=denial.pk).update(denial_text="Another letter")
+        self.assertEqual(source.link("BCBS", self.texas, read), 0)
+
+    def test_decision_on_a_name_from_a_letter_is_kept(self):
+        make_denial("BCBS", "Blue Cross of Idaho has denied")
+        normalize(apply=True)
+        entry = InsuranceCompanyNameReview.objects.get()
+        insurance_company_names.match_to_company(entry.pk, self.texas, "staffer")
+        normalize(apply=True)
+        self.assertTrue(InsuranceCompanyNameReview.objects.filter(pk=entry.pk).exists())
+
     def test_decision_links_rows_by_letter_and_undo_unlinks_them(self):
         by_letter = make_denial("BCBS", "Blue Cross of Idaho has denied")
         by_name = make_denial("Blue Cross of Idaho")
@@ -236,7 +267,7 @@ class SharedBrandLetterTest(NamesTestCase):
         )
         self.assertEqual(linked, 2)
         self.assertEqual(self.company_of(by_letter), idaho)
-        self.assertEqual(insurance_company_names.undo_decision(entry.pk), 2)
+        self.assertEqual(self.undo(entry), 2)
         self.assertIsNone(self.company_of(by_letter))
         self.assertIsNone(self.company_of(by_name))
 
@@ -254,6 +285,9 @@ class StaffPageTest(NamesTestCase):
         self.entry = InsuranceCompanyNameReview.objects.get()
 
     def post(self, action, **data):
+        if action == "undo" and "decided_at" not in data:
+            self.entry.refresh_from_db()
+            data["decided_at"] = self.entry.decided_at.isoformat()
         return self.client.post(
             self.url, {"action": action, "entry": self.entry.pk, **data}, follow=True
         )
@@ -311,6 +345,68 @@ class StaffPageTest(NamesTestCase):
         normalize(apply=True)
         self.assertEqual(self.waiting(), {})
         self.assertIsNone(self.company_of(self.denial))
+
+    def test_ignored_name_is_not_linked_to_a_company_added_later(self):
+        self.post("ignore")
+        InsuranceCompany.objects.create(name="Borealis Plan")
+        normalize(apply=True)
+        self.assertIsNone(self.company_of(self.denial))
+
+    def test_decided_names_go_once_no_row_gives_them(self):
+        for action in ("ignore", "match"):
+            with self.subTest(action):
+                self.post(action, company=self.zenith.pk)
+                Denial.objects.all().delete()
+                normalize(apply=True)
+                self.assertFalse(InsuranceCompanyNameReview.objects.exists())
+                make_denial("Borealis Plan")
+                normalize(apply=True)
+                self.entry = InsuranceCompanyNameReview.objects.get()
+
+    def test_undo_during_a_run_is_not_reversed_by_it(self):
+        self.post("match", company=self.zenith.pk)
+        matcher = insurance_company_names.CompanyMatcher()
+        self.post("undo")
+        source = insurance_company_names._sources()[0]
+        linked = insurance_company_names._link_as_decided(
+            matcher, self.entry.name_key, source, "Borealis Plan", self.zenith
+        )
+        self.assertEqual(linked, 0)
+
+    def test_undo_from_a_stale_page_keeps_the_newer_decision(self):
+        self.post("match", company=self.acme.pk)
+        self.entry.refresh_from_db()
+        stale = self.entry.decided_at.isoformat()
+        self.post("undo")
+        self.post("match", company=self.zenith.pk)
+        self.assertContains(self.post("undo", decided_at=stale), "decided that name")
+        self.assertEqual(self.company_of(self.denial), self.zenith)
+
+    def test_undo_form_on_the_page_carries_the_decision(self):
+        self.post("match", company=self.zenith.pk)
+        self.entry.refresh_from_db()
+        self.assertContains(
+            self.client.get(self.url), f'value="{self.entry.decided_at.isoformat()}"'
+        )
+
+    def test_older_decisions_are_on_later_pages(self):
+        self.post("ignore")
+        for n in range(25):
+            InsuranceCompanyNameReview.objects.create(
+                name_key=f"other {n}",
+                name=f"Other {n}",
+                ignored=True,
+                decided_at=timezone.now(),
+            )
+        self.assertNotContains(self.client.get(self.url), "Borealis Plan")
+        self.assertContains(self.client.get(self.url + "?decided=2"), "Borealis Plan")
+
+    def test_add_at_the_same_moment_as_another_is_refused(self):
+        with patch.object(
+            InsuranceCompany.objects, "create", side_effect=IntegrityError
+        ):
+            self.assertContains(self.post("add", name="Borealis"), "try again")
+        self.assertEqual(self.waiting(), {"Borealis Plan": 1})
 
     def test_undo_unlinks_the_rows_and_queues_the_name(self):
         self.post("match", company=self.zenith.pk)

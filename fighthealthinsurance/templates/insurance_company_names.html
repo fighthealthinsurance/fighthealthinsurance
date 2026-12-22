@@ -87,9 +87,9 @@
     </table>
     {% if page.has_other_pages %}
     <p class="pager">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">&larr; Previous</a>{% endif %}
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}&amp;decided={{ decided.number }}">&larr; Previous</a>{% endif %}
       Page {{ page.number }} of {{ page.paginator.num_pages }}
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next &rarr;</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}&amp;decided={{ decided.number }}">Next &rarr;</a>{% endif %}
     </p>
     {% endif %}
     {% else %}
@@ -97,13 +97,13 @@
     {% endif %}
   </div>
 
-  {% if decided %}
+  {% if decided.object_list %}
   <div class="panel">
-    <h2>Latest decisions</h2>
+    <h2>Decisions ({{ decided.paginator.count }})</h2>
     <p class="muted">Undo puts the name back in the list above and unlinks its rows from that company. A company you added stays on the list until you delete it in Django admin.</p>
     <table>
       <tr><th>Name</th><th>Decision</th><th>By</th><th></th></tr>
-      {% for entry in decided %}
+      {% for entry in decided.object_list %}
       <tr>
         <td class="name">{{ entry.name }}</td>
         <td>{% if entry.company %}<a href="{% url 'admin:fighthealthinsurance_insurancecompany_change' entry.company.pk %}">{{ entry.company.name }}</a>{% else %}Not an insurer{% endif %}</td>
@@ -112,12 +112,20 @@
           <form method="post">
             {% csrf_token %}
             <input type="hidden" name="entry" value="{{ entry.pk }}">
+            <input type="hidden" name="decided_at" value="{{ entry.decided_at.isoformat }}">
             <button type="submit" name="action" value="undo" class="quiet" aria-label="Undo the decision on {{ entry.name }}">Undo</button>
           </form>
         </td>
       </tr>
       {% endfor %}
     </table>
+    {% if decided.has_other_pages %}
+    <p class="pager">
+      {% if decided.has_previous %}<a href="?page={{ page.number }}&amp;decided={{ decided.previous_page_number }}">&larr; Newer</a>{% endif %}
+      Page {{ decided.number }} of {{ decided.paginator.num_pages }}
+      {% if decided.has_next %}<a href="?page={{ page.number }}&amp;decided={{ decided.next_page_number }}">Older &rarr;</a>{% endif %}
+    </p>
+    {% endif %}
   </div>
   {% endif %}
 </body>

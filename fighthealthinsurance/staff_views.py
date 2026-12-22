@@ -6264,12 +6264,15 @@ class InsuranceCompanyNamesView(View):
 
     template_name = "insurance_company_names.html"
     page_size = 25
-    decided_shown = 25
 
     def get(self, request) -> HttpResponse:
         page = Paginator(
             insurance_company_names.waiting_names(), self.page_size
         ).get_page(request.GET.get("page"))
+        decided = Paginator(
+            insurance_company_names.decided_names().order_by("-decided_at", "pk"),
+            self.page_size,
+        ).get_page(request.GET.get("decided"))
         matcher = insurance_company_names.CompanyMatcher()
         return render(
             request,
@@ -6282,9 +6285,7 @@ class InsuranceCompanyNamesView(View):
                     for entry in page.object_list
                 ],
                 "companies": matcher.companies.values(),
-                "decided": insurance_company_names.decided_names().order_by(
-                    "-decided_at"
-                )[: self.decided_shown],
+                "decided": decided,
             },
         )
 
@@ -6338,7 +6339,9 @@ class InsuranceCompanyNamesView(View):
             insurance_company_names.ignore_name(entry_id, actor)
             done = "Marked as not an insurer."
         elif action == "undo":
-            unlinked = insurance_company_names.undo_decision(entry_id)
+            unlinked = insurance_company_names.undo_decision(
+                entry_id, request.POST.get("decided_at", "")
+            )
             done = f"Decision undone; {unlinked} row(s) unlinked."
         else:
             raise refused("Unknown action.")
