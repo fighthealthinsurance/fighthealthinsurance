@@ -2,6 +2,7 @@
 pipes only, within a page budget and the server OCR's pixel cap."""
 
 import asyncio
+import glob
 import os
 import stat
 import struct
@@ -109,25 +110,29 @@ async def test_a_pdf_that_will_not_open_is_reported_by_the_child():
         await pdf_text.aocr_pdf_pages(b"%PDF-1.7 not a PDF after all", [0], 100, 200, 50_000_000, 30, 60)
 
 
+def _tesseract_files():
+    """What Leptonica, tesseract's image library, has written to disk."""
+    return set(glob.glob("/tmp/lept/**", recursive=True))
+
+
 @skip_if_no_tesseract
 @pytest.mark.asyncio
-async def test_a_scanned_page_is_read_and_nothing_is_written_to_disk():
-    scratch = tempfile.gettempdir()
-    before = set(os.listdir(scratch))
+async def test_a_scanned_page_is_read_and_nothing_is_written_to_disk(
+    tmp_path, monkeypatch
+):
+    # A temporary folder of its own, for this process and the child: tests on
+    # other workers leave files in the shared one. Tesseract isn't given
+    # TMPDIR, but its image library writes in one fixed folder.
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    before = _tesseract_files()
     got = await pdf_text.aocr_pdf_pages(
         make_scanned_pdf_bytes([PLAN_TEXT]), [0], 100_000, 200, 50_000_000, 60, 120
     )
     (number, text), = got["texts"]
     assert number == 0 and "deductible" in text.lower() and "network" in text.lower()
-    # Tests on other workers share this folder, and their own temporary files
-    # come and go while this one runs. A file this reading left would stay.
-    left = set(os.listdir(scratch)) - before
-    for _ in range(300):
-        if not left:
-            break
-        await asyncio.sleep(0.1)
-        left &= set(os.listdir(scratch))
-    assert not left
+    assert os.listdir(tmp_path) == []
+    assert _tesseract_files() - before == set()
 
 
 def _state(pid):

@@ -421,9 +421,10 @@ class TestRedact:
         import time
 
         text = "a" * 48_000 + "@" + "b" * 48_000  # no final dot, no email
-        started = time.perf_counter()
+        # CPU time, so a busy CI runner cannot fail this by pausing it.
+        started = time.process_time()
         out = lq.redact(text, [])
-        assert time.perf_counter() - started < 0.5
+        assert time.process_time() - started < 0.5
         assert out == text
         assert lq._email_spans("x jane.doe@example.org, y") == [(2, 22)]
         assert lq._email_spans("bad@nodot or @lone or a@b.c") == []

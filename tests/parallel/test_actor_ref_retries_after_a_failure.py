@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from django.test import SimpleTestCase
 
 from fighthealthinsurance.base_actor_ref import BaseActorRef
+from tests.integration.test_actor_health_status import _patched_actor_refs
 
 
 class _Options:
@@ -131,7 +132,9 @@ class ARefThatFailedRetriesTest(SimpleTestCase):
 
         ref.has_run_method = True  # relaunch_actors unpacks (actor, task)
 
-        with patch(
+        # relaunch_actors launches every polling actor. The other refs are
+        # stubbed as well: a real one starts Ray in this process.
+        with _patched_actor_refs(), patch(
             "fighthealthinsurance.email_polling_actor_ref.email_polling_actor_ref",
             ref,
         ), patch.object(
