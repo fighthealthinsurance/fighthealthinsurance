@@ -404,6 +404,23 @@ class StaffPageTest(NamesTestCase):
         )
         self.assertEqual(linked, 0)
 
+    def test_name_undone_while_a_run_reads_the_rows_still_waits(self):
+        self.post("match", company=self.zenith.pk)
+        names = insurance_company_names.NameSource.names
+        undos = iter([lambda: self.undo(self.entry)])
+
+        def undone_after_reading(source, rows):
+            found = names(source, rows)
+            next(undos, lambda: None)()
+            return found
+
+        with patch.object(
+            insurance_company_names.NameSource, "names", undone_after_reading
+        ):
+            normalize(apply=True)
+        self.entry.refresh_from_db()
+        self.assertTrue(self.entry.undone)
+
     def test_undo_from_a_stale_page_keeps_the_newer_decision(self):
         self.post("match", company=self.acme.pk)
         self.entry.refresh_from_db()

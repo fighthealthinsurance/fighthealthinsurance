@@ -328,6 +328,9 @@ def normalize(apply: bool = False) -> NormalizeResult:
     bring the names waiting for staff up to date. Writes only with ``apply``.
     Safe to run again, or to cut off part way."""
     matcher = CompanyMatcher()
+    # Before the rows are read: a name undone meanwhile is not one of these, so
+    # it is not taken for one no row gives.
+    known = set(waiting_names().values_list("name_key", flat=True))
     result = NormalizeResult()
     waiting: dict[str, Counter[str]] = defaultdict(Counter)
     for source in _sources():
@@ -380,7 +383,6 @@ def normalize(apply: bool = False) -> NormalizeResult:
         ).values_list("name_key", flat=True)
     )
     waiting = {key: names for key, names in waiting.items() if key not in decided}
-    known = set(waiting_names().values_list("name_key", flat=True))
     result.waiting_names = len(waiting)
     result.waiting_rows = sum(names.total() for names in waiting.values())
     result.new_names = len(waiting.keys() - known)
