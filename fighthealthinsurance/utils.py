@@ -6,6 +6,7 @@ import hashlib
 import os
 import random
 import re
+import smtplib
 import string
 import threading
 import time
@@ -609,6 +610,38 @@ def build_fallback_email(
     return msg
 
 
+# Tries after the first. A mail server that drops a connection or is briefly
+# busy usually takes the same message a second or two later.
+EMAIL_SEND_RETRIES = 2
+EMAIL_RETRY_DELAY_SECONDS = 1.0
+
+
+def _mail_refused_for_good(error: OSError) -> bool:
+    """True for a 5xx reply: the same message would get the same answer."""
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        return all(code >= 500 for code, _ in error.recipients.values())
+    return isinstance(error, smtplib.SMTPResponseException) and error.smtp_code >= 500
+
+
+def send_with_retries(msg: EmailMultiAlternatives) -> None:
+    """Send ``msg``, trying EMAIL_SEND_RETRIES more times if the mail server
+    drops, times out or asks us to come back. Raises the last error."""
+    for attempt in range(EMAIL_SEND_RETRIES + 1):
+        try:
+            msg.send()
+            return
+        # Every smtplib error is an OSError, as are the socket's own.
+        except OSError as e:
+            if attempt == EMAIL_SEND_RETRIES or _mail_refused_for_good(e):
+                raise
+            # Only the type: SMTP refusals carry the full address in their text.
+            logger.warning(
+                f"Email send failed ({type(e).__name__}); "
+                f"retry {attempt + 1} of {EMAIL_SEND_RETRIES}"
+            )
+            time.sleep(EMAIL_RETRY_DELAY_SECONDS * (attempt + 1))
+
+
 def send_fallback_email(
     subject: str,
     template_name: str,
@@ -646,7 +679,7 @@ def send_fallback_email(
     logger.debug(
         f"Sending email to {mask_email_for_logging(to_email)} with subject {subject}"
     )
-    msg.send()
+    send_with_retries(msg)
     try:
         # The same class, so the copy carries the inline logo the same way.
         second_msg = type(msg)(
@@ -661,7 +694,7 @@ def send_fallback_email(
             second_msg.attach_alternative(content, mimetype)
         for attachment in msg.attachments:
             second_msg.attach(attachment)
-        second_msg.send()
+        send_with_retries(second_msg)
     except Exception as e:
         logger.error(f"Error sending email to BCC: {e}")
         pass
