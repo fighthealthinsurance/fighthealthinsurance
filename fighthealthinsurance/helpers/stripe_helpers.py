@@ -292,7 +292,7 @@ class StripeWebhookHelper:
                 email=email,
                 session_id=session_id,
                 metadata=metadata,
-                # ip_address comes verbatim from the client-controlled
+                # ip_address can come verbatim from the client-controlled
                 # X-Forwarded-For header (never validated), so it may be
                 # malformed/spoofed. Store it bounded (LostStripeSession.ip_address
                 # is a CharField) so a bad value can't raise and make Stripe retry

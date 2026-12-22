@@ -39,6 +39,7 @@ from fighthealthinsurance.ml.model_identity import TEMPLATE_MODEL_NAME
 from fighthealthinsurance.models import (
     Appeal,
     ChatTurn,
+    ChatType,
     Denial,
     OngoingChat,
     ProposedAppeal,
@@ -1603,6 +1604,21 @@ class MultiCallAndErrorStripTest(APITestCase):
         )
         self.assertNotIn("create_or_update_appeal", result)
         self.assertNotIn("hasn't been saved", result)
+
+
+class ChatAppealNetworkTest(APITestCase):
+    async def test_an_appeal_started_in_a_patient_chat_keeps_the_chats_network(self):
+        chat = await OngoingChat.objects.acreate(
+            chat_type=ChatType.PATIENT,
+            is_patient=True,
+            hashed_email=Denial.get_hashed_email("chat-asn@example.com"),
+            asn_name="HOME-ISP",
+        )
+        await AppealTool(AsyncMock(), AsyncMock()).handle(
+            '**create_or_update_appeal**{"procedure": "MRI"}', "", chat=chat
+        )
+        appeal = await Appeal.objects.select_related("for_denial").aget(chat=chat)
+        self.assertEqual(appeal.for_denial.asn_name, "HOME-ISP")
 
 
 class LetterDeadlineClampTest(APITestCase):

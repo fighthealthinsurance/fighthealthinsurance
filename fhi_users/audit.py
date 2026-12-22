@@ -29,6 +29,8 @@ from django.http import HttpRequest
 from django.contrib.auth.models import AnonymousUser
 from loguru import logger
 
+from fighthealthinsurance import client_network
+
 if typing.TYPE_CHECKING:
     from rest_framework.request import Request as DRFRequest
 
@@ -126,7 +128,16 @@ def is_audit_enabled() -> bool:
 
 
 def get_client_ip(request: Union[HttpRequest, "DRFRequest"]) -> Optional[str]:
-    """Extract client IP from request, handling proxies."""
+    """The address the client is connecting from.
+
+    The one Cloudflare saw when it sent one. The forwarded address can be
+    Cloudflare's own edge, so it is used only without that header (local
+    dev, a request that didn't come through Cloudflare).
+    """
+    cf_ip = client_network.cf_ip_from_meta(request.META)
+    if cf_ip:
+        return cf_ip
+
     x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
     if x_forwarded_for:
         ip = str(x_forwarded_for).split(",")[0].strip()
@@ -141,10 +152,34 @@ def get_client_ip(request: Union[HttpRequest, "DRFRequest"]) -> Optional[str]:
     return str(remote_addr) if remote_addr else None
 
 
-# Client IPs come from the unvalidated, client-controlled X-Forwarded-For header
-# and are stored in CharField(max_length=64) columns (and Stripe metadata, which
-# Stripe caps at 500 chars). Bound the value so a garbage/over-long header can't
-# overflow the column or the metadata limit and fail the write.
+def get_client_ip_from_scope(scope: Optional[dict] = None) -> Optional[str]:
+    """get_client_ip for a websocket scope."""
+    if scope is None:
+        return None
+
+    cf_ip = client_network.cf_ip_from_scope(scope)
+    if cf_ip:
+        return cf_ip
+
+    headers = typing.cast(dict[bytes, bytes], dict(scope.get("headers", [])))
+    if b"x-forwarded-for" in headers:
+        forwarded = headers[b"x-forwarded-for"].decode("utf-8", errors="ignore")
+        return forwarded.split(",")[0].strip()
+    if b"x-real-ip" in headers:
+        return headers[b"x-real-ip"].decode("utf-8", errors="ignore").strip()
+
+    client = scope.get("client")
+    if isinstance(client, (list, tuple)) and client and client[0] is not None:
+        return str(client[0])
+
+    logger.warning("Unable to determine client IP from websocket scope")
+    return None
+
+
+# Client IPs can come from the unvalidated, client-controlled X-Forwarded-For
+# header and are stored in CharField(max_length=64) columns (and Stripe metadata,
+# which Stripe caps at 500 chars). Bound the value so a garbage/over-long header
+# can't overflow the column or the metadata limit and fail the write.
 CLIENT_IP_MAX_LENGTH = 64
 
 
@@ -321,7 +356,7 @@ def get_user_agent(request: Union[HttpRequest, "DRFRequest"]) -> str:
 def _parse_ip_literal(ip_address: Optional[str]) -> Optional[str]:
     """Validate a client-supplied address before it reaches the geo parser.
 
-    The callers derive this from X-Forwarded-For / X-Real-IP, which are
+    The callers can derive this from X-Forwarded-For / X-Real-IP, which are
     client-supplied and never validated upstream, so reject anything that is
     not a literal IP address and bound the work an arbitrary header value can
     cause. Returns the stripped literal, or None if it isn't one.
@@ -759,19 +794,7 @@ def extract_tracking_info_from_scope(
     if b"user-agent" in headers:
         user_agent = headers[b"user-agent"].decode("utf-8", errors="ignore")[:500]
 
-    # Extract IP from scope
-    ip_address: Optional[str] = None
-    # Check X-Forwarded-For first (for proxied connections)
-    if b"x-forwarded-for" in headers:
-        forwarded = headers[b"x-forwarded-for"].decode("utf-8", errors="ignore")
-        ip_address = forwarded.split(",")[0].strip()
-    elif b"x-real-ip" in headers:
-        ip_address = headers[b"x-real-ip"].decode("utf-8", errors="ignore").strip()
-    else:
-        # Fall back to client address from scope
-        client = scope.get("client")
-        if client:
-            ip_address = client[0]
+    ip_address = get_client_ip_from_scope(scope)
 
     # Get ASN info for privacy-preserving location tracking
     asn, asn_name = get_asn_info(ip_address)
