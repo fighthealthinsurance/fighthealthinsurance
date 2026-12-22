@@ -593,6 +593,49 @@ class PlanDocumentsDashboardView(generic.TemplateView):
         return ctx
 
 
+class InsurerScoreboardView(generic.TemplateView):
+    """Staff scoreboard of the insurers behind the denials people bring us:
+    colonoscopies denied in one month (``?month=YYYY-MM``), as counted and per
+    million members, and the worst insurer overall (insurer_scoreboard.py)."""
+
+    template_name = "insurer_scoreboard.html"
+
+    def get_context_data(self, **kwargs):
+        from fighthealthinsurance import insurer_scoreboard
+
+        ctx = super().get_context_data(**kwargs)
+        month = insurer_scoreboard.parse_month(
+            self.request.GET.get("month")
+        ) or timezone.localdate().replace(day=1)
+        ctx["title"] = "Insurer Scoreboard"
+        ctx["month"] = month
+        ctx["previous_month"] = month - relativedelta(months=1)
+        ctx["next_month"] = month + relativedelta(months=1)
+        ctx["board"] = insurer_scoreboard.scoreboard(month)
+        return ctx
+
+
+@method_decorator(never_cache, name="dispatch")
+class BullshitDenialsView(generic.TemplateView):
+    """The most bullshit denials, as rated by ``rate_bullshit_denials``, from
+    people who let us keep their email, so staff can ask to share them.
+    ``?month=YYYY-MM`` narrows to one month."""
+
+    template_name = "bullshit_denials.html"
+
+    def get_context_data(self, **kwargs):
+        from fighthealthinsurance import insurer_scoreboard
+        from fighthealthinsurance.ml import denial_bullshit
+
+        ctx = super().get_context_data(**kwargs)
+        month = insurer_scoreboard.parse_month(self.request.GET.get("month"))
+        ctx["title"] = "Most Bullshit Denials"
+        ctx["month"] = month
+        ctx["ratings"] = denial_bullshit.top_ratings(month)
+        ctx["contactable"] = denial_bullshit.contactable_denials().count()
+        return ctx
+
+
 def _lifetime_counters() -> Dict[str, Any]:
     """The lifetime numbers: counters that only go up (lifetime_counters.py)
     plus the running deletion count. Raises on failure; the caller renders

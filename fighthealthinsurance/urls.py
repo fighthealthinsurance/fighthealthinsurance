@@ -226,6 +226,16 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         name="plan_documents_dashboard",
     ),
     path(
+        "timbit/help/insurer_scoreboard",
+        staff_member_required(staff_views.InsurerScoreboardView.as_view()),
+        name="insurer_scoreboard",
+    ),
+    path(
+        "timbit/help/bullshit_denials",
+        staff_member_required(staff_views.BullshitDenialsView.as_view()),
+        name="bullshit_denials",
+    ),
+    path(
         "timbit/help/storage",
         staff_member_required(staff_views.StorageHealthView.as_view()),
         name="storage_health",
