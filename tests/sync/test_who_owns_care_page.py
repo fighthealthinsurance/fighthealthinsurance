@@ -116,6 +116,9 @@ class WhoOwnsCarePageTest(TestCase):
         lookup = self._section("lookup")
         self.assertIn("It names no owner.", lookup)
         self.assertIn("No sign doesn't mean no private equity.", lookup)
+        self.assertIn("No sign of private equity found in our sources. That doesn\\u2019t mean there is none.", SCRIPT)
+        self.assertIn("not assessed for nursing homes", SCRIPT)
+        self.assertIn("data.as_of", SCRIPT)
         self.assertIn("textContent", SCRIPT)
         self.assertNotIn("innerHTML", SCRIPT)
 

@@ -7,7 +7,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const places = JSON.parse(data.textContent);
   const at = (row, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), row);
   const draw = () => {
-    const place = places[pick.value] || places.US;
+    // A place the page doesn't carry is never drawn as another one.
+    if (!places[pick.value]) pick.value = 'US';
+    const place = places[pick.value];
     const name = pick.options[pick.selectedIndex].text;
     document.querySelectorAll('[data-oc-place]').forEach((el) => { el.textContent = name; });
     document.querySelectorAll('[data-oc-kind]').forEach((box) => {
@@ -59,7 +61,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const words = name.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hits = data.providers.filter(([k, n, c]) => (!kind.value || k === kind.value) && words.every((w) => `${n} ${c}`.toLowerCase().includes(w)));
     if (!hits.length) { status.textContent = 'No match in Medicare\u2019s files for this state. Try fewer words, or the legal name.'; return; }
-    status.textContent = hits.length > MAX ? `Showing ${MAX} of ${hits.length.toLocaleString()}. Add a name or city to narrow it.` : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}.`;
+    const when = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const dates = [...new Set(Object.values(data.as_of).map(when))].join(' and ');
+    const count = hits.length > MAX ? `Showing the first ${MAX} of ${hits.length.toLocaleString()}, A to Z. Add a name or city to narrow it.` : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}.`;
+    status.textContent = `${count} Medicare records from ${dates}.`;
     for (const [k, n, c, t, sign, , ccn] of hits.slice(0, MAX)) {
       const li = el('li', 'oc-hit');
       // A provider number shows only where two records share this name and city.
@@ -75,6 +80,8 @@ document.addEventListener('DOMContentLoaded', () => {
         li.append(p);
       } else if (k === 'N') {
         li.append(el('p', 'dw-note', 'Private equity signs: not assessed for nursing homes.'));
+      } else {
+        li.append(el('p', 'dw-note', 'No sign of private equity found in our sources. That doesn\u2019t mean there is none.'));
       }
       out.append(li);
     }
