@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
 from django.apps import apps as django_apps
+from django.db import DatabaseError
 from django.test import TestCase
 from metapub.pubmedarticle import PubMedArticle
 
@@ -115,6 +116,24 @@ class ArticlePdfTest(ArticleTextTestCase):
         article.refresh_from_db()
         self.assertEqual(article.text, PMC_TEXT)
 
+    def test_a_summary_of_only_the_web_page_goes_with_it(self):
+        self._stand_in_for_pandoc()
+        for abstract, summary in (("", None), (ABSTRACT, "Fewer infections.")):
+            with self.subTest(abstract=abstract):
+                article = self._article(text=PAGE, abstract=abstract)
+                self._pdf(article)
+                article.refresh_from_db()
+                self.assertEqual(article.basic_summary, summary)
+
+    def test_article_text_that_cannot_be_stored_is_still_printed(self):
+        self._stand_in_for_pandoc()
+        article = self._article(text=PAGE)
+        with patch(
+            "fighthealthinsurance.pubmed_tools.PubMedArticleSummarized.objects.filter",
+            side_effect=DatabaseError("locked"),
+        ):
+            self.assertIn("Infections fell", self._pdf(article))
+
     def test_a_stored_web_page_with_no_article_text_leaves_the_abstract(self):
         self._stand_in_for_pandoc()
         self.pmc_text.return_value = ""
@@ -160,5 +179,9 @@ class ClearPageSourceMigrationTest(ArticleTextTestCase):
                 )
 
     def test_article_text_is_kept(self):
-        text = "Methods: we compared <b>two</b> groups, p < 0.05."
-        self.assertEqual(self._migrated(text=text).text, text)
+        for text in (
+            "Methods: we compared <b>two</b> groups, p < 0.05.",
+            "<LOD (below the limit of detection) in both groups.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self._migrated(text=text).text, text)

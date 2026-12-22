@@ -15,7 +15,10 @@ from django.db.models import Q
 BATCH = 500
 
 # Frozen copy of article_text._PAGE_SOURCE.
-PAGE_SOURCE = "^[\\s\ufeff]*<[!?a-z]"
+PAGE_SOURCE = (
+    "^[\\s\ufeff]*<(!doctype|!--|[?]xml|"
+    "(html|head|body|title|meta|link|script|style|div)(\\s[^<>]*)?/?>)"
+)
 
 
 def clear_page_source(apps, schema_editor):

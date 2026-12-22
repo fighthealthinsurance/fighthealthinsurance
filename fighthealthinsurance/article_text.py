@@ -15,9 +15,14 @@ from typing import Optional
 
 from lxml import etree
 
-#: Text that opens with a tag, a doctype or an XML declaration. Migration 0297
-#: has its own copy.
-_PAGE_SOURCE = re.compile("^[\\s\ufeff]*<[!?a-z]", re.IGNORECASE)
+#: Text that opens with a doctype, a comment, an XML declaration or a whole tag
+#: that a page or a part of one opens with. An article can open with "<LOD", for
+#: below the limit of detection. Migration 0297 has its own copy.
+_PAGE_SOURCE = re.compile(
+    "^[\\s\ufeff]*<(!doctype|!--|[?]xml|"
+    "(html|head|body|title|meta|link|script|style|div)(\\s[^<>]*)?/?>)",
+    re.IGNORECASE,
+)
 
 _PARAGRAPHS = frozenset(
     ["p", "sec", "title", "list", "list-item", "def-item", "disp-quote", "boxed-text"]

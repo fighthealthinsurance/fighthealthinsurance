@@ -1857,14 +1857,21 @@ class PubMedTools(object):
                     text = await self._fetch_pmc_text(
                         getattr(fetched, "pmc", None), session
                     )
-            if text and article.pk is not None:
-                await PubMedArticleSummarized.objects.filter(pk=article.pk).aupdate(
-                    text=text
-                )
-            return text
         except Exception as e:
             logger.debug(f"[{article.pmid}] rereading failed: {type(e).__name__}")
             return ""
+        if text and article.pk is not None:
+            changes: Dict[str, Optional[str]] = {"text": text}
+            if is_page_source(article.text) and not (article.abstract or "").strip():
+                # Its summary had only the page to go on.
+                changes["basic_summary"] = None
+            try:
+                await PubMedArticleSummarized.objects.filter(pk=article.pk).aupdate(
+                    **changes
+                )
+            except Exception as e:
+                logger.debug(f"[{article.pmid}] text not stored: {type(e).__name__}")
+        return text
 
     async def article_as_pdf(self, article: PubMedArticleSummarized) -> Optional[str]:
         """Return the best PDF we can find of the article."""
