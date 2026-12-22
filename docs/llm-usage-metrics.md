@@ -92,7 +92,7 @@ no key.
   iCloud Private Relay and Cloudflare WARP users land in `hosting`, since they
   egress from those providers. Background work's class comes from
   `Denial.asn_name` (or the chat's), which falls back to `X-Forwarded-For`
-  when a request has no `CF-Connecting-IP`. Rows saved before 2026-12-21 used
+  when a request has no `CF-Connecting-IP`. Rows saved before 2026-12-22 used
   only `X-Forwarded-For`, so they can name Cloudflare's own network or
   whatever a client claimed.
 - **ASN name and country:** from the GeoIP database
