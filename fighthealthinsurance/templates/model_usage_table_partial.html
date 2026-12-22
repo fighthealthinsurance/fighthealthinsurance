@@ -19,6 +19,7 @@ branch with a literal class so the contrast gate can measure every tag.
       <th class="num" title="Picks of this model's draft">Chosen</th>
       <th class="num" title="Times this model's drafts were on screen at a pick, once per draft per pick">Presented</th>
       <th class="num" title="Chosen / presented">Win rate</th>
+      <th class="num" title="Appeals the insurer decided, among the letters picked in this window: won in whole or in part / decided, as reported back to us. Each case counts once, under its last letter picked before the result">Reported wins</th>
       {% elif kind == "votes" %}
       <th class="num" title="Votes cast for this model's candidate">Votes won</th>
       <th class="num" title="Votes where this model's candidate was on screen">Votes shown in</th>
@@ -103,6 +104,7 @@ branch with a literal class so the contrast gate can measure every tag.
       {% else %}
       <td class="num">{{ r.win_rate|floatformat:1 }}%</td>
       {% endif %}
+      {% if r.reported_decided %}<td class="num">{{ r.reported_wins }} of {{ r.reported_decided }}</td>{% else %}<td class="num">&mdash;</td>{% endif %}
       {% elif kind == "calls" %}
       <td class="num">{{ r.calls }}</td>
       <td class="num">{{ r.ok }}</td>

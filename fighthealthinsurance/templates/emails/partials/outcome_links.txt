@@ -1,0 +1,7 @@
+Did your appeal win? Open the link for your answer, then press "Save Feedback":
+
+Yes, we won: {{ followup_link }}?result=won
+We won in part: {{ followup_link }}?result=partial
+No, it was denied again: {{ followup_link }}?result=lost
+Still waiting for an answer: {{ followup_link }}?result=pending
+

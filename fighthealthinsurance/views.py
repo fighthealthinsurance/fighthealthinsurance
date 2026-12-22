@@ -275,7 +275,14 @@ class FollowUpView(generic.FormView):
             from django.http import Http404
 
             raise Http404("Could not find denial for follow-up link")
-        return self.kwargs
+        initial = dict(self.kwargs)
+        if self.request.method == "GET":
+            # The follow-up emails' answer links fill the answer in; only
+            # sending the form stores it, since mail scanners open links.
+            initial["appeal_result"] = models.AppealOutcome.followup_answer_for(
+                self.request.GET.get("result")
+            )
+        return initial
 
     def form_valid(self, form):
         common_view_logic.FollowUpHelper.store_follow_up_result(**form.cleaned_data)

@@ -31,6 +31,7 @@ If you still need help with your denial, we're here for you. Health insurance de
 <p>
 Please share your experience with us. Hearing about outcomes helps us improve and helps others in similar situations know what to expect.
 </p>
+{% if selected_appeal or generated_proposals %}{% include "emails/partials/outcome_links.html" %}{% endif %}
 {% include "emails/partials/button.html" with href=followup_link label="Tell us how it turned out" %}
 {% include "emails/partials/patients_union.html" %}
 {% include "emails/partials/how_to_help.html" %}

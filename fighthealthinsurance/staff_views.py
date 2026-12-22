@@ -61,6 +61,7 @@ from dateutil.relativedelta import relativedelta
 from loguru import logger
 from urllib3.exceptions import ReadTimeoutError
 
+from fighthealthinsurance import appeal_outcomes
 from fighthealthinsurance import common_view_logic, forms as core_forms
 from fighthealthinsurance import experiments
 from fighthealthinsurance import letter_review, letter_review_highlight
@@ -141,8 +142,11 @@ from fighthealthinsurance.context_utils import (
 )
 from fighthealthinsurance.ml.model_identity import (
     LEGACY_UNATTRIBUTED_LABEL,
+    SHARED_APPEAL_LABEL,
     SYNTHESIZED_MODEL_NAME,
     TEMPLATE_MODEL_NAME,
+    TEMPLATE_PICK_LABEL,
+    UNKNOWN_MODEL_LABEL,
     normalize_model_label,
 )
 from fighthealthinsurance.proconnector import (
@@ -2631,24 +2635,6 @@ class SendInterestedProfessionalMailView(_SendBulkMailView):
         return self._distinct_email_count(mailable_interested_professionals())
 
 
-# Bucket label for chosen ProposedAppeal rows whose model_name is NULL and
-# whose created_at is set, i.e. a pick recorded after model tracking began
-# that still couldn't be attributed back to a generated draft (heavy edit
-# with multiple models in play). Surfacing them keeps the dashboard's
-# total-picks number honest. Rows predating tracking (created_at NULL) or
-# explicitly stamped by the backfill are reported under
-# LEGACY_UNATTRIBUTED_LABEL instead so legacy gaps stay distinguishable.
-UNKNOWN_MODEL_LABEL = "(unattributed)"
-
-# Two kinds of NULL-model pick are not attribution misses at all, so they get
-# buckets of their own instead of UNKNOWN_MODEL_LABEL: the non-AI template
-# letter, which is saved with model_name=None by design, and text a user
-# pasted into the share-appeal form (editted=True), which may never have
-# been a draft. A template pick sent through the share form stays a template
-# pick, because the template level says more about where the text came from.
-TEMPLATE_PICK_LABEL = "(template, non-AI)"
-SHARED_APPEAL_LABEL = "(shared-appeal text)"
-
 # The context-level table's bucket for rows with no level. Its key stays
 # UNKNOWN_MODEL_LABEL; only the label shown differs, because a missing level
 # (rows from before levels were recorded) is not a missing model.
@@ -3912,6 +3898,13 @@ class ModelUsageDashboardView(generic.TemplateView):
         for rows in model_tables:
             for r in rows:
                 r["state"] = states[r["model_name"]]
+        outcome_cases = appeal_outcomes.cases()
+        for w, (_slug, _label, since, until) in zip(windows_ctx, windows):
+            wins = appeal_outcomes.wins_by_model(outcome_cases, since, until)
+            for r in w["proposed_appeal"]:
+                r["reported_wins"], r["reported_decided"] = wins.get(
+                    r["model_name"], (0, 0)
+                )
         ctx["title"] = "ML Model Usage Dashboard"
         ctx["windows"] = windows_ctx
         ctx["view"] = view

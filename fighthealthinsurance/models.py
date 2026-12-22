@@ -468,6 +468,15 @@ class AppealOutcome(models.TextChoices):
         return _FOLLOWUP_ANSWER_OUTCOMES.get(answer.strip(), cls.OTHER)
 
     @classmethod
+    def followup_answer_for(cls, outcome: typing.Optional[str]) -> str:
+        """The follow-up form's answer for an outcome named in a link
+        (``?result=won``), or "" when it names none the form offers."""
+        for answer, value in _FOLLOWUP_ANSWER_OUTCOMES.items():
+            if value == outcome:
+                return answer
+        return ""
+
+    @classmethod
     def success_for(cls, outcome: typing.Optional[str]) -> typing.Optional[bool]:
         """``Appeal.success`` for an outcome: True for a win in whole or in
         part, False for a loss, None while the insurer has not decided."""
@@ -518,6 +527,22 @@ _OUTCOME_RANK: dict[str, int] = {
     AppealOutcome.UNDISCLOSED: 1,
     AppealOutcome.OTHER: 1,
 }
+
+
+class LetterSent(models.TextChoices):
+    """Which letter a reported outcome is the insurer's answer to. Without it
+    a win is credited to the letter we recorded as picked, which the person
+    may never have sent."""
+
+    AS_WRITTEN = "as_written", "The letter from this site, as written"
+    EDITED = "edited", "The letter from this site, with my changes"
+    DIFFERENT = "different", "A different letter"
+    NONE = "none", "I haven't sent one"
+
+    @classmethod
+    def not_ours(cls) -> "tuple[LetterSent, ...]":
+        """Answers that say the outcome is not about our letter."""
+        return (cls.DIFFERENT, cls.NONE)
 
 
 class OutcomeFieldsMixin:
@@ -635,6 +660,10 @@ class FollowUp(models.Model):
     # answered. appeal_result keeps the answer as the form gave it.
     appeal_outcome = models.CharField(
         max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
+    # Which letter they sent; null when they did not say.
+    letter_sent = models.CharField(
+        max_length=16, choices=LetterSent.choices, null=True, blank=True
     )
     response_date = models.DateField(auto_now=False, auto_now_add=True)
 
@@ -3511,7 +3540,10 @@ class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Mo
             stored = AppealOutcome.supersedes(outcome, current)
             if stored:
                 fields["appeal_outcome"] = outcome
-                fields["appeal_outcome_at"] = now
+                # The same result reported again keeps its first time, so a
+                # letter picked in between is not taken for the one it is about.
+                if outcome != current:
+                    fields["appeal_outcome_at"] = now
                 if appeal_result is not None:
                     fields["appeal_result"] = appeal_result
             Denial.objects.filter(pk=self.pk).update(**fields)
@@ -3812,6 +3844,60 @@ class ProposedAppeal(ExportModelOperationsMixin("ProposedAppeal"), models.Model)
         levels = list(base_qs.values_list("context_level", flat=True).distinct()[:2])
         context_level = levels[0] if len(levels) == 1 else None
         return (model_name, synthesized, context_level)
+
+
+class AppealWordCounts(models.Model):
+    """Word counts of one letter at one pick, for the staff word model
+    (ml/appeal_words.py, which writes these and says what the bags are).
+
+    Each pick has one ``sent`` row, the text the person took. A pick whose
+    page reported its drafts also has a row for each draft shown. Rows go with
+    the pick, and so with the case.
+    """
+
+    class Role(models.TextChoices):
+        SENT = "sent", "Sent: the text the person took, edits included"
+        PICKED = "picked", "Picked: the draft it came from, as generated"
+        PASSED_OVER = "passed_over", "Passed over: on screen and not picked"
+
+    id = models.BigAutoField(primary_key=True)
+    pick = models.ForeignKey(
+        ProposedAppeal, on_delete=models.CASCADE, related_name="word_counts"
+    )
+    role = models.CharField(max_length=12, choices=Role.choices)
+    # The draft's ProposedAppeal id and its place on the page, from 0. Null on
+    # the ``sent`` row.
+    proposal_id = models.IntegerField(null=True, blank=True)
+    position = models.PositiveSmallIntegerField(null=True, blank=True)
+    new_words = models.JSONField(default=dict)
+    matching_words = models.JSONField(default=dict)
+    tokenizer_version = models.PositiveSmallIntegerField()
+    # Counted later by backfill_appeal_word_counts, against the case as it
+    # stood then rather than at the pick.
+    backfilled = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            # Every pick's rows include one of these, so two writers cannot
+            # both record a pick.
+            models.UniqueConstraint(
+                fields=["pick"],
+                condition=models.Q(role="sent"),
+                name="uniq_appealwordcounts_sent_per_pick",
+            ),
+        ]
+
+
+class AppealWordModelRun(models.Model):
+    """One fit of the staff word model (ml/appeal_word_model.evaluate), added
+    by fit_appeal_word_model and never edited. Its words are only ones that
+    several different people's letters used, so a run outlives any one case.
+    """
+
+    id = models.AutoField(primary_key=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    results = models.JSONField()
 
 
 class AppealGenerationLease(models.Model):
