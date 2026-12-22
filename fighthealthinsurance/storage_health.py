@@ -508,7 +508,10 @@ def _disk(backend: Storage) -> Optional[Dict[str, Any]]:
         )
     except OSError as e:  # TimeoutError included
         return {"error": e.strerror or str(e), "level": WARN}
-    percent = round(100.0 * usage.used / usage.total, 1) if usage.total else 0.0
+    # Of the space the app can use, as df counts it. The total also holds
+    # blocks kept back for root, so a share of that reads too low.
+    usable = usage.used + usage.free
+    percent = round(100.0 * usage.used / usable, 1) if usable else 0.0
     if percent >= DISK_FAIL_PERCENT:
         level = FAIL
     elif percent >= DISK_WARN_PERCENT:

@@ -339,6 +339,13 @@ class BackendRowsTest(_StorageTestCase):
         ):
             self.assertEqual(self.rows()[0]["level"], storage_health.FAIL)
 
+    def test_space_kept_back_for_root_does_not_count_as_room(self):
+        # 92 of the 95 blocks the app can use are taken, though 92% of all 100.
+        with mock.patch.object(
+            storage_health.shutil, "disk_usage", return_value=_Usage(100, 92, 3)
+        ):
+            self.assertEqual(self.rows()[0]["level"], storage_health.FAIL)
+
     def test_placement_marks_off_disk_backends(self):
         self.assertEqual([r["off_disk"] for r in self.rows()], [False, False, True])
 
