@@ -284,7 +284,8 @@ citations to an appeal ([`ml/web_search_context.py`](../fighthealthinsurance/ml/
   timeout or missing key just means no web citations.
 - **Results are judged before they are used.** The model's own answer is
   thrown away; only the pages the search returned (title, URL, excerpt) are
-  kept. Each is asked the same three questions research judging asks of a
+  kept. A page that is only a "verify you're not a robot" check is left out
+  by a pattern match, before any model is asked. Each of the rest is asked the same three questions research judging asks of a
   PubMed article (on topic? supports the treatment? argues against it?), by
   Jev when `TYPESAFE_RESEARCH_JUDGING_ENABLED` is on and the person allowed
   outside models (`Denial.use_external`, read again first), else by our own

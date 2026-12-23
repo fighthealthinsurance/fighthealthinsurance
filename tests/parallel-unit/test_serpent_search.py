@@ -111,6 +111,12 @@ class TestSearch:
         get.assert_not_called()
 
 
+# What the live service returned for an AHRQ PDF (2026-12-23).
+AHRQ_BOT_CHECK = (
+    "JavaScript is disabled. In order to continue, we need to verify that you're "
+    "not a robot. This requires JavaScript. Enable JavaScript and then reload the "
+    "page."
+)
 TREATMENT_QUERY = (
     "Lumbar MRI Low back pain clinical guidelines coverage policy medical necessity"
 )
@@ -155,7 +161,9 @@ class TestInsurerSearchCitations:
             patch.object(
                 serpent_search, "search", AsyncMock(return_value=[])
             ) as self.search,
-            patch.object(web_search_context, "judge_result", side_effect=judge),
+            patch.object(
+                web_search_context, "judge_result", side_effect=judge
+            ) as self.judge,
         ):
             yield
 
@@ -187,6 +195,24 @@ class TestInsurerSearchCitations:
         self.search.return_value = _results("https://a.org/x")
         self.judgments = {"https://a.org/x": OFF_TOPIC}
         assert await self._cited() == []
+
+    @pytest.mark.asyncio
+    async def test_a_bot_check_page_is_left_out_without_being_judged(self):
+        self.search.return_value = [
+            WebCitation("Untitled", "https://a.org/x", AHRQ_BOT_CHECK)
+        ]
+        assert await self._cited() == []
+        self.judge.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_bot_check_pages_do_not_use_up_the_judging_slots(self):
+        walls = [
+            WebCitation("Just a moment...", f"https://a.org/{n}", "")
+            for n in range(web_search_context.MAX_JUDGED_WITH_SERPENT)
+        ]
+        self.search.return_value = walls + _results("https://b.org/real")
+        (cited,) = await self._cited()
+        assert "https://b.org/real" in cited
 
     @pytest.mark.asyncio
     async def test_a_page_both_searches_found_is_cited_once(self):
@@ -242,6 +268,36 @@ class TestInsurerSearchCitations:
         with patch.dict(os.environ, {"APISERPANT_KEY": ""}):
             await self._cited()
         self.insurer.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "title, excerpt",
+    [
+        ("Untitled", AHRQ_BOT_CHECK),
+        ("Just a moment...", ""),
+        ("Attention Required! | Cloudflare", ""),
+        ("Access Denied", "You don't have permission to access this page."),
+        ("aetna.com", "Verify you are human by completing the action below."),
+        ("Policy", "Please enable JavaScript to view this page."),
+    ],
+)
+def test_bot_check_pages_are_recognized(title, excerpt):
+    page = WebCitation(title, "https://a.org/x", excerpt)
+    assert web_search_context._is_bot_check(page)
+
+
+@pytest.mark.parametrize(
+    "title, excerpt",
+    [
+        ("Robotic Surgery - Clinical Policy", "Robot-assisted prostatectomy is..."),
+        ("Access Denied: How Insurers Block MRI", "Patients were refused care."),
+        ("Security Check-in for Patients", "Bring your card."),
+        ("Lumbar MRI", "A human study verified that the scan is accurate."),
+    ],
+)
+def test_real_pages_are_not_taken_for_bot_checks(title, excerpt):
+    page = WebCitation(title, "https://a.org/x", excerpt)
+    assert not web_search_context._is_bot_check(page)
 
 
 def test_interleaving_gives_each_search_its_turn():

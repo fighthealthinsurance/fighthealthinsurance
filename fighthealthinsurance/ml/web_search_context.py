@@ -90,7 +90,8 @@ JEV_SHARE_OF_JUDGING = 0.5
 
 # Counts, for tests and the shell: searches, results found, kept, dropped
 # (judged off topic or against), set aside (probably off topic, beside
-# enough on topic: research_judging.focus) and unjudged (dropped too).
+# enough on topic: research_judging.focus), unjudged (dropped too) and
+# bot_check (left out before judging, and not in found: _is_bot_check).
 outcomes: Dict[str, int] = {
     "searched": 0,
     "skipped": 0,
@@ -100,6 +101,7 @@ outcomes: Dict[str, int] = {
     "dropped": 0,
     "set_aside": 0,
     "unjudged": 0,
+    "bot_check": 0,
 }
 
 
@@ -325,6 +327,36 @@ async def _insurer_search(
     )
 
 
+# What a site shows a search engine's crawler in place of the page. Phrases,
+# not words: "robot" alone is in every page about robotic surgery.
+_BOT_CHECK_TEXT_RE = re.compile(
+    r"(?:not|aren.?t) a (?:ro)?bot\b"
+    r"|(?:verify|confirm|prove|checking (?:if|that)|make sure) (?:that )?you(?: are|.re) "
+    r"(?:a )?human"
+    r"|are you (?:a )?(?:human|robot)\b"
+    r"|(?:complete|solve|enter) (?:the|this|a) captcha"
+    r"|(?:checking|verifying) your browser"
+    r"|unusual traffic from your"
+    r"|please (?:enable|turn on) javascript"
+    r"|enable javascript and (?:cookies|then reload)",
+    re.IGNORECASE,
+)
+_BOT_CHECK_TITLE_RE = re.compile(
+    r"^\W*(?:just a moment|attention required|access denied|robot check"
+    r"|security check(?:point)?|human verification)\b\W*(?:\|\W*cloudflare\W*)?$",
+    re.IGNORECASE,
+)
+
+
+def _is_bot_check(result: WebCitation) -> bool:
+    """Whether the search engine was shown a "verify you're not a robot"
+    page, so there is nothing of the real one to judge."""
+    return bool(
+        _BOT_CHECK_TITLE_RE.search(result.page_title)
+        or _BOT_CHECK_TEXT_RE.search(f"{result.page_title}\n{result.excerpt}")
+    )
+
+
 def _interleave(lists: List[List[WebCitation]]) -> List[WebCitation]:
     """The first of each list, then the second of each, and so on, one per
     URL: only so many are judged, and no search should crowd out another."""
@@ -390,9 +422,10 @@ async def _search_and_judge(
         else:
             found.append(answer)
     _count("searched", len(found))
-    results = _interleave(found)[
-        : MAX_JUDGED_WITH_SERPENT if use_serpent else MAX_JUDGED
-    ]
+    results = _interleave(found)
+    readable = [r for r in results if not _is_bot_check(r)]
+    _count("bot_check", len(results) - len(readable))
+    results = readable[: MAX_JUDGED_WITH_SERPENT if use_serpent else MAX_JUDGED]
     _count("found", len(results))
     if not results:
         return []
