@@ -106,21 +106,24 @@ elif [ -n "$TEMPORAL_WORKER" ]; then
   # propagate for clean Kubernetes shutdown.
   exec python manage.py run_temporal_worker
 fi
-# Same for dev _except_ we don't exit when were done since we use the locally created sqllite db to party on.
-if [ "$ENVIRONMENT" == "Dev" ]; then
-  python manage.py migrate || (sleep 600; exit 1)
-  python manage.py loaddata initial
-  python manage.py loaddata followup
-  python manage.py loaddata plan_source
-  python manage.py loaddata insurance_companies
-  python manage.py loaddata known_non_fax_numbers
-  python manage.py loaddata pa_requirements
-  python manage.py ensure_adminuser --no-input
-fi
-# Start gunicorn
 # Needed for https://github.com/MacHu-GWU/uszipcode-project/blob/21242cad7cbb7eaf73235086b89499bd90c36531/uszipcode/db.py#L23
+# and set before the dev setup too, since www-data cannot use root's home.
 HOME=$(pwd)
 export HOME
+# Same for dev _except_ we don't exit when were done since we use the locally created sqllite db to party on.
+# Run as www-data, the user uvicorn runs as below: whoever runs migrate creates
+# and owns the sqlite file, and one owned by root is read-only to the server.
+if [ "$ENVIRONMENT" == "Dev" ]; then
+  sudo -E -u www-data python manage.py migrate || (sleep 600; exit 1)
+  sudo -E -u www-data python manage.py loaddata initial
+  sudo -E -u www-data python manage.py loaddata followup
+  sudo -E -u www-data python manage.py loaddata plan_source
+  sudo -E -u www-data python manage.py loaddata insurance_companies
+  sudo -E -u www-data python manage.py loaddata known_non_fax_numbers
+  sudo -E -u www-data python manage.py loaddata pa_requirements
+  sudo -E -u www-data python manage.py ensure_adminuser --no-input
+fi
+# Start gunicorn
 PYTHONUNBUFFERED=1
 export PYTHONUNBUFFERED
 # UVICORN_WORKERS defaults to 2 for standalone use; prod sets 1 so each pod is
