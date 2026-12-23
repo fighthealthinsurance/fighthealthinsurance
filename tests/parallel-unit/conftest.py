@@ -27,6 +27,7 @@ _AMBIENT_BACKEND_ENV_VARS = (
     "AZURE_OPENAI_API_KEY",
     "AZURE_OPENAI_ENDPOINT",
     "AZURE_OPENAI_MODELS",
+    "APISERPANT_KEY",
     "DEEPINFRA_API",
     # Not a key, but an allow-list that omits a model keeps it out of routing.
     "ENABLED_REMOTE_MODELS",
@@ -67,6 +68,7 @@ _AMBIENT_BACKEND_ENV_VARS = (
     # Not a router backend, but the same hazard: a developer's TypeSafe key in
     # the environment must never let a unit test score a letter for real.
     "TYPESAFE_API_KEY",
+    "SERPENT_API_KEY",
     "TYPESAFE_LETTER_RANKING_ENABLED",
     "TYPESAFE_TIMEOUT_SECONDS",
     "TYPESAFE_API_URL",

@@ -611,9 +611,10 @@ class MLCitationsHelper:
         cms_task = asyncio.create_task(
             cls.generate_cms_coverage_citations(denial=denial)
         )
-        # OpenRouter's web search, when it is configured, also alongside the
-        # backends. It sends only the procedure and diagnosis, as the PubMed
-        # search does, so it runs with or without use_external. Its own time
+        # The web searches, when configured, also alongside the backends.
+        # They send only the procedure and diagnosis, as the PubMed search
+        # does, and (Serpent's) the matched insurance company's name, so they
+        # run with or without use_external. Their own time
         # box ends before this run's, so awaiting it below never makes the
         # run longer than ``timeout``; with nothing to search or nothing
         # judged relevant it gives [] (see ml/web_search_context.py).

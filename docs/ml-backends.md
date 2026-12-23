@@ -303,6 +303,33 @@ citations to an appeal ([`ml/web_search_context.py`](../fighthealthinsurance/ml/
   a search returns. Each search costs OpenRouter's search fee on top of the
   model's tokens (about a cent).
 
+**Serpent API, and searching for the insurer.** With `APISERPANT_KEY`
+(spelled that way) or `SERPENT_API_KEY` set, [Serpent API](https://apiserpent.com/docs) is asked up to three
+searches per appeal: the treatment (procedure and diagnosis, as OpenRouter's
+search is), the insurance company with the procedure, and the insurance
+company with the diagnosis
+([`ml/serpent_search.py`](../fighthealthinsurance/ml/serpent_search.py)).
+It works with or without OpenRouter's search and runs beside it, in the same
+time box. The results are judged together under the rules above: up to eight
+are judged instead of five, and still at most three are kept.
+
+- The insurer's name is sent only once the denial is matched to an
+  `InsuranceCompany`, and as that table spells it. The free text in
+  `Denial.insurance_company` can hold anything, so it is never sent; an
+  insurer we have no match for is not searched for. The match can still be
+  being made when a speculative run starts, so it is waited for, up to six
+  seconds, beside the other searches.
+- No search runs without a procedure, since there would be nothing to judge
+  the results against.
+- After HTTP 401, 402 or 403 the process stops asking for 15 minutes, and
+  after a 429 for one minute.
+- Serpent's privacy policy says it stores the first 200 characters of each
+  query and deletes them after 90 days (read 2026-12-23).
+- The Appeal Arena's cases have no insurer, so they get the treatment search
+  only.
+- The searches run at once. An account that has never paid is allowed one at a
+  time, so expect 429s on one.
+
 **Fallback keys.** Every key above except LunaRoute's can be paired with a
 second key for the same provider, set as `SECONDARY_<name>` (`SECONDARY_ANTHROPIC_API_KEY`,
 `SECONDARY_OPENROUTER_API_KEY`,
