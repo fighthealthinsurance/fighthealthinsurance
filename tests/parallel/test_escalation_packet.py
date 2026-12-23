@@ -24,6 +24,7 @@ from fighthealthinsurance.escalation_addresses import (
     EscalationRecipient,
     appeal_level,
     get_recipients_for_denial,
+    public_plan_overseer,
     regulator_escalation_reasons,
 )
 from fighthealthinsurance.generate_regulator_letter import (
@@ -72,6 +73,7 @@ class _FakeDenial:
         qa_context="",
         urgent=False,
         denial_types=(),
+        plan_sources=(),
     ):
         self.your_state = state
         self.state = state
@@ -93,7 +95,7 @@ class _FakeDenial:
 
         class _PlanSourceManager:
             def all(self):
-                return []
+                return [type("PS", (), {"name": name})() for name in plan_sources]
 
         self.plan_source = _PlanSourceManager()
 
@@ -152,7 +154,7 @@ class EscalationAddressesTest(TestCase):
         self.assertNotIn("dol_ebsa", types)
 
         doi = next(r for r in recipients if r.recipient_type == "doi")
-        self.assertEqual(doi.name, "California Department of Insurance")
+        self.assertEqual(doi.name, "California Department of Managed Health Care")
         self.assertTrue(doi.extra["external_review_available"])
 
     def test_recipients_without_state_still_includes_medical_director(self):
@@ -165,10 +167,29 @@ class EscalationAddressesTest(TestCase):
     @patch("fighthealthinsurance.escalation_addresses.get_state_help_by_abbreviation")
     def test_doi_recipient_includes_consumer_phone_number(self, mock_state):
         mock_state.return_value = StateHelp(CALIFORNIA_DATA)
-        denial = _FakeDenial(state="CA")
+        denial = _FakeDenial(
+            state="CA",
+            denial_text="You may contact the California Department of Insurance.",
+        )
         recipients = get_recipients_for_denial(denial)
         doi = next(r for r in recipients if r.recipient_type == "doi")
         self.assertEqual(doi.phone, "800-927-4357")
+
+    @patch("fighthealthinsurance.escalation_addresses.get_state_help_by_abbreviation")
+    def test_doi_recipient_links_the_complaint_page(self, mock_state):
+        mock_state.return_value = StateHelp(CALIFORNIA_DATA)
+        denial = _FakeDenial(
+            state="CA",
+            denial_text="You may contact the California Department of Insurance.",
+        )
+        doi = get_recipients_for_denial(denial)[0]
+        self.assertEqual(doi.url, "https://cdi.ca.gov/complaint")
+
+    def test_state_regulators_never_show_a_web_page_as_an_address(self):
+        for state in ("CA", "NY", "TX"):
+            with self.subTest(state=state):
+                doi = get_recipients_for_denial(_FakeDenial(state=state))[0]
+                self.assertEqual(doi.address, "")
 
     def test_medical_director_uses_insurer_appeal_contact_info(self):
         denial = _FakeDenial(state="", insurance_company="Aetna")
@@ -229,6 +250,121 @@ class EscalationAddressesTest(TestCase):
         recipients = get_recipients_for_denial(denial)
         types = [r.recipient_type for r in recipients]
         self.assertIn("dol_ebsa", types)
+
+
+def _recipient_types(**kwargs):
+    return {
+        r.recipient_type for r in get_recipients_for_denial(_FakeDenial(**kwargs))
+    }
+
+
+class RecipientRoutingByPlanTest(TestCase):
+    """Which regulators a plan's own kind brings in, with a state on file."""
+
+    def test_regulators_by_plan_source(self):
+        # The names are the PlanSource fixture's.
+        expected = {
+            "Employer -- Private": {"doi", "dol_ebsa"},
+            "Union": {"doi", "dol_ebsa"},
+            "Employer -- State Government": {"doi"},
+            "Employer -- Other Government": {"doi"},
+            "State Marketplace / Affordable Care Act": {"doi"},
+            "Other Group": {"doi"},
+            "Other": {"doi"},
+            "Don't know": {"doi"},
+            "Medicare Advantage": set(),
+            "Medicare Regular": set(),
+            "Medicaid": set(),
+            "Employer -- Federal Government": set(),
+            "Veterans Affairs": set(),
+        }
+        for source, regulators in expected.items():
+            with self.subTest(source=source):
+                self.assertEqual(
+                    _recipient_types(state="NY", plan_sources=(source,)),
+                    regulators | {"medical_director"},
+                )
+
+    def test_a_self_funded_employer_plan_skips_the_state(self):
+        types = _recipient_types(
+            state="NY", is_tpa=True, plan_sources=("Employer -- Private",)
+        )
+        self.assertEqual(types, {"medical_director", "dol_ebsa"})
+
+    def test_an_administrator_alone_keeps_the_state(self):
+        self.assertIn("doi", _recipient_types(state="NY", is_tpa=True))
+
+    def test_a_government_plan_with_an_administrator_is_not_erisa(self):
+        types = _recipient_types(
+            state="NY", is_tpa=True, plan_sources=("Employer -- State Government",)
+        )
+        self.assertNotIn("dol_ebsa", types)
+
+    def test_erisa_in_the_letter_does_not_override_medicare(self):
+        types = _recipient_types(
+            state="NY",
+            regulator=_fake_regulator("DOL", alt_name="ERISA"),
+            plan_sources=("Medicare Advantage",),
+        )
+        self.assertEqual(types, {"medical_director"})
+
+    def test_medicare_beside_an_employer_plan_keeps_the_state(self):
+        types = _recipient_types(
+            state="NY", plan_sources=("Medicare Regular", "Employer -- Private")
+        )
+        self.assertIn("doi", types)
+
+    def test_a_tricare_regulator_skips_the_state(self):
+        regulator = _fake_regulator("Defense Health Agency", alt_name="TRICARE")
+        self.assertNotIn("doi", _recipient_types(state="NY", regulator=regulator))
+
+    def test_an_administrator_does_not_hide_a_federal_program(self):
+        regulator = _fake_regulator("Defense Health Agency", alt_name="TRICARE")
+        types = _recipient_types(state="NY", regulator=regulator, is_tpa=True)
+        self.assertEqual(types, {"medical_director"})
+
+    def test_a_cms_regulator_alone_keeps_the_state(self):
+        regulator = _fake_regulator("Centers for Medicare", alt_name="CMS")
+        self.assertIn("doi", _recipient_types(state="NY", regulator=regulator))
+
+    def test_tricare_overseer_has_its_website(self):
+        regulator = _fake_regulator("Defense Health Agency", alt_name="TRICARE")
+        overseer = public_plan_overseer(_FakeDenial(regulator=regulator))
+        self.assertEqual(overseer.website, "https://tricare.mil/appeals")
+
+    def test_medicaid_overseer_is_the_state_agency(self):
+        overseer = public_plan_overseer(
+            _FakeDenial(state="CA", plan_sources=("Medicaid",))
+        )
+        self.assertEqual(overseer.alt_name, "CA Medicaid")
+
+
+class CaliforniaRegulatorTest(TestCase):
+    DMHC = "California Department of Managed Health Care"
+    CDI = "California Department of Insurance"
+
+    def _name(self, **kwargs):
+        recipients = get_recipients_for_denial(_FakeDenial(state="CA", **kwargs))
+        return next(r.name for r in recipients if r.recipient_type == "doi")
+
+    def test_the_letter_naming_the_cdi_decides(self):
+        self.assertEqual(self._name(denial_text=f"Contact the {self.CDI}."), self.CDI)
+
+    def test_the_letter_naming_the_cdi_in_capitals_decides(self):
+        text = f"CONTACT THE {self.CDI.upper()}."
+        self.assertEqual(self._name(denial_text=text), self.CDI)
+
+    def test_a_linked_cdi_regulator_decides_when_the_letter_does_not(self):
+        regulator = _fake_regulator(self.CDI, alt_name="CDI")
+        self.assertEqual(self._name(regulator=regulator), self.CDI)
+
+    def test_the_letter_wins_over_the_linked_regulator(self):
+        regulator = _fake_regulator(self.CDI, alt_name="CDI")
+        name = self._name(regulator=regulator, denial_text="Call the DMHC.")
+        self.assertEqual(name, self.DMHC)
+
+    def test_a_c_difficile_infection_is_not_the_department(self):
+        self.assertEqual(self._name(denial_text="Treatment for CDI."), self.DMHC)
 
 
 class RegulatorEscalationReasonsTest(TestCase):
@@ -797,6 +933,25 @@ class RegulatorLetterPromptTest(TestCase):
         prompt = make_regulator_letter_prompt(denial, recipient)
         self.assertIn("peer-to-peer", prompt.lower())
 
+    def _prompt_for_letter(self, denial_text):
+        recipient = EscalationRecipient(recipient_type="doi", name="Regulator")
+        return make_regulator_letter_prompt(
+            _FakeDenial(denial_text=denial_text), recipient
+        )
+
+    def test_a_first_denial_says_an_appeal_is_being_pursued(self):
+        prompt = self._prompt_for_letter("Not medically necessary.")
+        self.assertIn("An internal appeal is being pursued", prompt)
+
+    def test_a_second_level_denial_says_one_appeal_was_turned_down(self):
+        prompt = self._prompt_for_letter("We denied your first-level appeal.")
+        self.assertIn("already turned down one internal appeal", prompt)
+
+    def test_a_final_denial_never_says_an_appeal_is_being_pursued(self):
+        prompt = self._prompt_for_letter("This is our final adverse determination.")
+        self.assertIn("Do NOT say that an internal appeal is pending", prompt)
+        self.assertNotIn("in parallel", prompt)
+
 
 class RecipientConstantsTest(TestCase):
     """The escalation_addresses module re-exports model constants."""
@@ -908,7 +1063,81 @@ class EscalationPacketViewTest(TestCase):
             back_link(self.client, "escalation_packet", self.denial, self.email)
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "800-927-4357")
+        self.assertContains(response, "1-888-466-2219")
+
+    def _set_plan_source(self, name):
+        from fighthealthinsurance.models import PlanSource
+
+        source, _ = PlanSource.objects.get_or_create(
+            name=name, defaults={"regex": "zzznever", "negative_regex": "zzznever"}
+        )
+        self.denial.plan_source.add(source)
+
+    def test_the_state_regulator_link_says_what_it_is_for(self):
+        self.assertContains(self._post_packet(), ">File your complaint online</a>")
+
+    def test_a_medicare_plan_shows_its_overseer(self):
+        self._set_plan_source("Medicare Advantage")
+        response = self._post_packet()
+        self.assertContains(response, 'id="escalation-overseer"')
+        self.assertContains(response, "Centers for Medicare and Medicaid")
+
+    def test_a_medicare_plan_is_not_asked_for_a_state(self):
+        self._set_plan_source("Medicare Advantage")
+        self.denial.your_state = ""
+        self.denial.save()
+        response = self._post_packet()
+        self.assertNotContains(response, 'id="escalation-state-picker"')
+
+    def _medicaid_without_a_state(self):
+        self._set_plan_source("Medicaid")
+        self.denial.your_state = ""
+        self.denial.save()
+
+    def test_a_medicaid_plan_is_asked_for_its_state(self):
+        self._medicaid_without_a_state()
+        self.assertContains(self._post_packet(), "Which state is your Medicaid plan in?")
+
+    def test_a_medicaid_plans_picked_state_shows_its_agency(self):
+        self._medicaid_without_a_state()
+        response = self._post_packet(your_state="AL")
+        self.assertContains(response, "Alabama Medicaid Agency")
+        self.assertNotContains(response, 'id="escalation-state-picker"')
+
+    def test_saving_a_letter_keeps_contact_details_refreshed_meanwhile(self):
+        escalation = RegulatorEscalation.objects.create(
+            for_denial=self.denial,
+            hashed_email=self.denial.hashed_email,
+            recipient_type=RegulatorEscalation.RECIPIENT_DOI,
+            recipient_url="https://example.com/old",
+            letter_text="draft",
+        )
+        load = RegulatorEscalation.objects.get
+
+        def load_then_refresh(**kwargs):
+            row = load(**kwargs)
+            RegulatorEscalation.objects.filter(pk=row.pk).update(
+                recipient_url="https://example.com/new"
+            )
+            return row
+
+        with patch.object(
+            RegulatorEscalation.objects, "get", side_effect=load_then_refresh
+        ):
+            EscalationPacketHelper.save_chosen_letter(
+                escalation_uuid=str(escalation.uuid),
+                denial_id=self.denial.denial_id,
+                email=self.email,
+                semi_sekret=self.denial.semi_sekret,
+                letter_text="edited",
+            )
+        escalation.refresh_from_db()
+        self.assertEqual(escalation.recipient_url, "https://example.com/new")
+        self.assertEqual(escalation.letter_text, "edited")
+
+    def test_a_private_plan_shows_no_overseer(self):
+        self._set_plan_source("Employer -- Private")
+        self.assertNotContains(self._post_packet(), 'id="escalation-overseer"')
 
     def _post_packet(self, **extra):
         return self.client.post(
@@ -1091,6 +1320,45 @@ class EscalationPacketViewTest(TestCase):
         self.assertTrue(escalation.edited)
         self.assertEqual(escalation.letter_text, "User-edited text.")
 
+    def _review_state_letter(self, recipient_name):
+        """The review page for a saved California letter with an old link."""
+        self.denial.your_state = "CA"
+        self.denial.save()
+        escalation = RegulatorEscalation.objects.create(
+            for_denial=self.denial,
+            hashed_email=self.denial.hashed_email,
+            recipient_type=RegulatorEscalation.RECIPIENT_DOI,
+            recipient_name=recipient_name,
+            recipient_url="https://example.com/old",
+            letter_text="Original draft.",
+        )
+        return self.client.post(
+            reverse("choose_escalation_letter"),
+            {
+                "denial_id": str(self.denial.denial_id),
+                "email": self.email,
+                "semi_sekret": self.denial.semi_sekret,
+                "escalation_uuid": escalation.uuid,
+                "letter_text": "Final text.",
+            },
+        )
+
+    def test_review_page_shows_current_contact_details(self):
+        current = next(
+            r
+            for r in get_recipients_for_denial(self.denial)
+            if r.recipient_type == RegulatorEscalation.RECIPIENT_DOI
+        )
+        response = self._review_state_letter(current.name)
+        self.assertNotContains(response, "https://example.com/old")
+        self.assertContains(response, current.url)
+        self.assertContains(response, "ready to send")
+
+    def test_review_page_flags_a_letter_to_a_former_recipient(self):
+        response = self._review_state_letter("California Department of Insurance")
+        self.assertContains(response, 'id="escalation-recipient-changed"')
+        self.assertNotContains(response, "ready to send")
+
     def test_review_page_does_not_linkify_non_http_stored_url(self):
         """Stored recipient URLs are linkified on the review page; a
         non-http(s) scheme (e.g. from hand-edited data) must not render."""
@@ -1200,6 +1468,69 @@ class EscalationStreamReusesExistingTest(TestCase):
             RegulatorEscalation.objects.filter(for_denial=self.denial).count(),
             1,
         )
+
+    def test_a_reused_draft_gets_the_current_contact_details(self):
+        """Drafts saved before regulators linked their complaint page hold it
+        as the address."""
+        self.denial.your_state = "NY"
+        self.denial.save()
+        doi = get_recipients_for_denial(self.denial)[0]
+        existing = RegulatorEscalation.objects.create(
+            for_denial=self.denial,
+            hashed_email=self.denial.hashed_email,
+            recipient_type=doi.recipient_type,
+            recipient_name=doi.name,
+            recipient_address="https://example.com/complaint",
+            recipient_url="https://example.com/",
+            letter_text="My edited letter.",
+        )
+        with patch(
+            "fighthealthinsurance.generate_regulator_letter.generate_regulator_letter",
+            new=AsyncMock(return_value="A fresh letter."),
+        ):
+            _collect_stream(self._params())
+        existing.refresh_from_db()
+        self.assertEqual(
+            (existing.recipient_address, existing.recipient_url, existing.letter_text),
+            ("", doi.url, "My edited letter."),
+        )
+
+    def test_a_failed_contact_refresh_still_delivers_the_letter(self):
+        RegulatorEscalation.objects.create(
+            for_denial=self.denial,
+            hashed_email=self.denial.hashed_email,
+            recipient_type=RegulatorEscalation.RECIPIENT_MEDICAL_DIRECTOR,
+            recipient_name="Medical Director, Aetna",
+            recipient_phone="old",
+            letter_text="My letter.",
+        )
+        with patch.object(
+            RegulatorEscalation, "asave", new=AsyncMock(side_effect=RuntimeError)
+        ):
+            results = _collect_stream(self._params())
+        contents = [r["content"] for r in results if r.get("type") == "letter"]
+        self.assertEqual(contents, ["My letter."])
+        self.assertTrue(results[-1]["complete"])
+
+    def test_a_draft_to_another_regulator_is_not_reused(self):
+        """A draft addressed to one state's regulator is never shown as the
+        letter to another's."""
+        self.denial.your_state = "NY"
+        self.denial.save()
+        RegulatorEscalation.objects.create(
+            for_denial=self.denial,
+            hashed_email=self.denial.hashed_email,
+            recipient_type=RegulatorEscalation.RECIPIENT_DOI,
+            recipient_name="Texas Department of Insurance",
+            letter_text="Dear Texas.",
+        )
+        with patch(
+            "fighthealthinsurance.generate_regulator_letter.generate_regulator_letter",
+            new=AsyncMock(return_value="A fresh letter."),
+        ):
+            results = _collect_stream(self._params())
+        contents = [r["content"] for r in results if r.get("type") == "letter"]
+        self.assertEqual(contents, ["A fresh letter."] * 2)
 
     def test_missing_recipient_is_generated_existing_is_reused(self):
         # Pre-seed only the medical_director letter; pretend the denial is

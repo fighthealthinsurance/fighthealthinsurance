@@ -2439,6 +2439,9 @@ class GenerateEscalationPacket(View):
         from fighthealthinsurance.escalation_addresses import (
             RECIPIENT_DOI,
             get_recipients_for_denial,
+            medicaid_plan_needs_state,
+            public_plan_overseer,
+            state_regulator_applies,
         )
         from fighthealthinsurance.state_help import (
             get_state_help_by_abbreviation,
@@ -2453,30 +2456,34 @@ class GenerateEscalationPacket(View):
 
         recipients = get_recipients_for_denial(denial)
         has_doi = any(r.recipient_type == RECIPIENT_DOI for r in recipients)
+        # Medicaid needs a state to name its agency. For Medicare and the like
+        # a state changes nothing, so the page doesn't ask for one.
+        for_medicaid = medicaid_plan_needs_state(denial)
+        wants_state = for_medicaid or (not has_doi and state_regulator_applies(denial))
         # The page's state picker posts back here. It only fills a state we
         # could not use: a stale picker from another tab never overwrites
-        # one the packet already drafts for (the stream reuses a drafted
-        # letter by recipient type, so it would name one state and send the
-        # other's letter). A known state is saved on the denial, both the
-        # column of record and its mirror as the review page does, because
-        # the streaming backend recomputes the recipients from the row.
+        # one the packet already drafts for. A known state is saved on the
+        # denial, both the column of record and its mirror as the review page
+        # does, because the streaming backend recomputes the recipients from
+        # the row.
         picked = (picked_state or "").strip().upper()
         if (
             picked
-            and not has_doi
+            and wants_state
             and get_state_help_by_abbreviation(picked) is not None
         ):
             denial.your_state = picked
             denial.state = picked
             denial.save(update_fields=["your_state", "state"])
             recipients = get_recipients_for_denial(denial)
-            has_doi = any(r.recipient_type == RECIPIENT_DOI for r in recipients)
+            # A known state is all the page was missing.
+            wants_state = False
         # No state on file means no Department of Insurance letter; offer
         # the states so the person can add one instead of losing it.
         state_choices = (
-            []
-            if has_doi
-            else [(s.abbreviation, s.name) for s in get_states_sorted_by_name()]
+            [(s.abbreviation, s.name) for s in get_states_sorted_by_name()]
+            if wants_state
+            else []
         )
         recipients_for_template = [
             {
@@ -2505,6 +2512,8 @@ class GenerateEscalationPacket(View):
                 "recipients": recipients_for_template,
                 "recipients_count": len(recipients_for_template),
                 "state_choices": state_choices,
+                "state_for_medicaid": for_medicaid,
+                "overseer": public_plan_overseer(denial),
                 "back_url": build_back_url(
                     request, "generate_appeal", denial_id, email, semi_sekret
                 ),
@@ -2550,7 +2559,31 @@ class ChooseEscalationLetter(View):
         if escalation is None:
             return HttpResponseRedirect(reverse("scan"))
 
-        from fighthealthinsurance.escalation_addresses import sanitize_http_url
+        from fighthealthinsurance.escalation_addresses import (
+            get_recipients_for_denial,
+            sanitize_http_url,
+        )
+
+        # Who we'd send this kind of letter to today. The draft can be older
+        # than that: saved from a page left open, or its details not refreshed.
+        current = next(
+            (
+                r
+                for r in get_recipients_for_denial(escalation.for_denial)
+                if r.recipient_type == escalation.recipient_type
+                and r.name == escalation.recipient_name
+            ),
+            None,
+        )
+        address, phone, url = (
+            (current.address, current.phone, current.url)
+            if current
+            else (
+                escalation.recipient_address,
+                escalation.recipient_phone,
+                escalation.recipient_url,
+            )
+        )
 
         return render(
             request,
@@ -2558,11 +2591,12 @@ class ChooseEscalationLetter(View):
             context={
                 "letter_text": escalation.letter_text,
                 "recipient_name": escalation.recipient_name,
-                "recipient_address": escalation.recipient_address,
-                "recipient_phone": escalation.recipient_phone,
+                "recipient_is_current": current is not None,
+                "recipient_address": address,
+                "recipient_phone": phone,
                 # The stored URL is linkified in the template; never render
                 # a non-http(s) scheme as a clickable link.
-                "recipient_url": sanitize_http_url(escalation.recipient_url),
+                "recipient_url": sanitize_http_url(url),
                 "recipient_type": escalation.recipient_type,
                 "user_email": cleaned["email"],
                 "denial_id": cleaned["denial_id"],
