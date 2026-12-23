@@ -12,6 +12,7 @@ and aiohttp's errors can repeat it.
 """
 
 import asyncio
+import html
 import time
 from typing import Any, List, Optional
 
@@ -76,6 +77,12 @@ def insurer_queries(
     return [f"{insurer} {term}" for term in (procedure, diagnosis) if term]
 
 
+def _unescaped(value: Any) -> str:
+    """Serpent sends titles, snippets and URLs HTML-escaped ("&amp;"), which
+    would break a link cited in a letter."""
+    return html.unescape(value) if isinstance(value, str) else ""
+
+
 def parse(payload: Any) -> List[WebCitation]:
     """The organic results of a search response, one per http(s) URL."""
     results = payload.get("results") if isinstance(payload, dict) else None
@@ -86,7 +93,11 @@ def parse(payload: Any) -> List[WebCitation]:
         [
             {
                 "type": "url_citation",
-                "url_citation": {**row, "content": row.get("snippet")},
+                "url_citation": {
+                    "url": _unescaped(row.get("url")),
+                    "title": _unescaped(row.get("title")),
+                    "content": _unescaped(row.get("snippet")),
+                },
             }
             for row in organic
             if isinstance(row, dict)

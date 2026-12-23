@@ -69,6 +69,11 @@ class TestSearch:
             "On https://a.org/x",
         )
 
+    def test_html_escapes_are_undone(self):
+        (found,) = serpent_search.parse(_payload("https://a.org/x?a=1&amp;b=2"))
+        assert found.url == "https://a.org/x?a=1&b=2"
+        assert found.page_title == "Page https://a.org/x?a=1&b=2"
+
     @pytest.mark.parametrize(
         "payload", [None, [], {}, {"results": None}, {"results": {"organic": ["x"]}}]
     )
