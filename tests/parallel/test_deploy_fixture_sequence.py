@@ -54,7 +54,10 @@ def _loaddata_sequences(script_text: str) -> list[list[str]]:
     sequence and the dev-startup sequence are checked independently.
     """
     blocks = script_text.split('if [ "$ENVIRONMENT" == "Dev" ]')
-    pattern = re.compile(r"^\s*python manage\.py loaddata (\S+)\s*$", re.MULTILINE)
+    pattern = re.compile(
+        r"^\s*(?:sudo -E -u www-data )?python manage\.py loaddata (\S+)\s*$",
+        re.MULTILINE,
+    )
     return [pattern.findall(block) for block in blocks]
 
 
@@ -88,6 +91,17 @@ class StartServerFixtureSequenceTests(TestCase):
             "scripts/start-server.sh Dev block fixture sequence diverged "
             "from the expected deploy fixtures",
         )
+
+    def test_dev_block_runs_every_manage_command_as_the_server_user(self):
+        # The dev database is a sqlite file made by this block; if root makes
+        # it, uvicorn (www-data) can only read it.
+        dev_block = self.script_text.split('"$ENVIRONMENT" == "Dev"', 1)[1]
+        dev_block = dev_block.split("\nfi\n", 1)[0]
+        commands = [line for line in dev_block.splitlines() if "manage.py" in line]
+        self.assertTrue(commands)
+        for command in commands:
+            with self.subTest(command=command.strip()):
+                self.assertTrue(command.strip().startswith("sudo -E -u www-data "))
 
     def test_every_yaml_fixture_is_deployed_or_explicitly_excluded(self):
         yaml_fixtures = {p.stem for p in FIXTURES_DIR.glob("*.yaml")}
