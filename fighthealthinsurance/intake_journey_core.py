@@ -12,13 +12,20 @@ from loguru import logger
 
 from fighthealthinsurance import intake_resume
 from fighthealthinsurance.appeal_journey_core import aload_denial
-from fighthealthinsurance.utils import build_fallback_email
+from fighthealthinsurance.utils import (
+    build_fallback_email,
+    describe_error_for_logging,
+)
 
 NUDGE_SUBJECT = "Your appeal on Fight Health Insurance is waiting"
 # emails/intake_nudge.txt and .html hold the words. The link reopens the case
 # at the step it reached, after the person types the email address they used
 # (intake_resume has the design).
 NUDGE_TEMPLATE = "intake_nudge"
+
+
+class NudgeNotSentError(RuntimeError):
+    """The nudge failed to send. Says why, with the person's address masked."""
 
 
 async def send_abandonment_nudge(hashed_email: str, denial_uuid: str) -> bool:
@@ -113,14 +120,16 @@ async def send_abandonment_nudge(hashed_email: str, denial_uuid: str) -> bool:
         raise
     try:
         await _asend_message(message)
-    except Exception:
+    except Exception as e:
         # Ambiguous: the provider may or may not have accepted. Record it,
-        # keep the claim, re-raise so the activity reports the failure
+        # keep the claim, and raise so the activity reports the failure
         # (its retry policy is one attempt -- no second email either way).
         await intake_outbox.arecord_nudge_outcome(
             claim, intake_outbox.OUTCOME_SMTP_FAILED
         )
-        raise
+        # Raised anew: the mail server's own words can name the person, and
+        # the activity, which logs this, never sees their address.
+        raise NudgeNotSentError(describe_error_for_logging(e, address)) from None
     await intake_outbox.arecord_nudge_outcome(
         claim, intake_outbox.OUTCOME_SENT, sent=True
     )

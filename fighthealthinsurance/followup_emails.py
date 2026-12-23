@@ -15,7 +15,11 @@ from loguru import logger
 
 from fighthealthinsurance.escalation_addresses import appeal_level
 from fighthealthinsurance.models import Denial, FollowUpSched, InterestedProfessional
-from fighthealthinsurance.utils import mask_email_for_logging, send_fallback_email
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    mask_email_for_logging,
+    send_fallback_email,
+)
 
 
 class AsyncEmailSenderMixin:
@@ -83,6 +87,8 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
                 subject="Thanks for your interest in our professional version",
                 context=context,
                 to_email=email,
+                # Staff see that it failed and send it again from the sign-up.
+                queue_if_unsent=False,
             )
             interested_pro.thankyou_email_sent = True
             # Update only: a sign-up removed during the send must stay removed.
@@ -91,10 +97,9 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
             )
             return True
         except Exception as e:
-            # Only the type: SMTP refusals carry the full address in their text.
             logger.warning(
                 f"Failed to send thank you email to {mask_email_for_logging(email)}: "
-                f"{type(e).__name__}"
+                f"{describe_error_for_logging(e, email)}"
             )
             return False
 
@@ -403,6 +408,8 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
                 subject=subject,
                 context=context,
                 to_email=email,
+                # The claim goes back below, so the next pass sends it again.
+                queue_if_unsent=False,
             )
         except Exception as e:
             # Not sent, so the claim goes back unless the row changed since.
@@ -410,7 +417,8 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
                 pk=follow_up_sched.pk, follow_up_sent_date=claimed_at
             ).update(follow_up_sent=False, follow_up_sent_date=None)
             logger.warning(
-                f"Failed to send follow-up email to {mask_email_for_logging(email)}: {e}"
+                f"Failed to send follow-up email to {mask_email_for_logging(email)}: "
+                f"{describe_error_for_logging(e, email)}"
             )
             return False
         follow_up_sched.follow_up_sent = True

@@ -4,6 +4,7 @@ Stripe webhook handling helpers for Fight Health Insurance.
 Provides utilities for processing Stripe payment webhooks.
 """
 
+import datetime
 from typing import Any, Optional
 from urllib.parse import urlencode
 
@@ -14,21 +15,32 @@ from loguru import logger
 
 from fhi_users import emails as fhi_emails
 from fhi_users.audit import bound_client_ip
-from fhi_users.models import ProfessionalUser, UserDomain
+from fhi_users.models import ProfessionalUser, UserDomain, VerificationToken
 from fighthealthinsurance.models import (
     FaxesToSend,
     InterestedProfessional,
     LostStripeSession,
     StripeWebhookEvents,
 )
-from fighthealthinsurance.utils import mask_email_for_logging
+from fighthealthinsurance.scheduled_emails import send_again_for, unsent_emails_for
+from fighthealthinsurance.utils import (
+    address_refused_for_good,
+    describe_error_for_logging,
+    mask_email_for_logging,
+)
+
+
+def _session_id(session: Any) -> Optional[str]:
+    return getattr(session, "id", None)
 
 
 class StripeWebhookHelper:
     """Helper class for processing Stripe webhook events."""
 
     @staticmethod
-    def handle_checkout_session_completed(request: Any, session: Any) -> None:
+    def handle_checkout_session_completed(
+        request: Any, session: Any, retry_of: Optional[datetime.datetime] = None
+    ) -> None:
         """
         Handle a completed Stripe checkout session.
 
@@ -40,6 +52,8 @@ class StripeWebhookHelper:
         Args:
             request: Django request object
             session: Stripe session object or dict
+            retry_of: When this event first came, if it failed then and any
+                email it had was neither sent nor kept.
         """
         try:
             # Handle both Stripe object and dict access patterns
@@ -81,7 +95,18 @@ class StripeWebhookHelper:
                     user = ProfessionalUser.objects.get(
                         id=metadata.get("professional_id")
                     ).user
-                    fhi_emails.send_verification_email(request, user, first_only=True)
+                    if retry_of:
+                        # One left by the first try would read as already sent.
+                        # An older one's email did go out.
+                        VerificationToken.objects.filter(
+                            user=user, created_at__gte=retry_of
+                        ).delete()
+                    fhi_emails.send_verification_email(
+                        request,
+                        user,
+                        first_only=True,
+                        reference=_session_id(session) or "",
+                    )
                 else:
                     logger.opt(exception=True).error(
                         "No subscription ID in completed checkout session"
@@ -105,7 +130,9 @@ class StripeWebhookHelper:
             else:
                 logger.warning(f"Unknown payment type: {payment_type}")
         except Exception as e:
-            logger.opt(exception=True).error("Error processing checkout session")
+            logger.opt(exception=True).error(
+                f"Error processing checkout session: {describe_error_for_logging(e)}"
+            )
             raise e
 
     @staticmethod
@@ -173,7 +200,9 @@ class StripeWebhookHelper:
         )
 
     @staticmethod
-    def handle_checkout_session_expired(request: Any, session: Any) -> None:
+    def handle_checkout_session_expired(
+        request: Any, session: Any, retry_of: Optional[datetime.datetime] = None
+    ) -> None:
         """
         Handle an expired Stripe checkout session.
 
@@ -183,6 +212,8 @@ class StripeWebhookHelper:
         Args:
             request: Django request object
             session: Stripe session object or dict
+            retry_of: When this event first came, if it failed then and any
+                email it had was neither sent nor kept.
         """
         try:
             logger.debug(f"Checkout session expired: {session}")
@@ -236,9 +267,7 @@ class StripeWebhookHelper:
                 )
                 return
 
-            session_id = None
-            if hasattr(session, "id"):
-                session_id = session.id
+            session_id = _session_id(session)
 
             # Check if we already have a record for this session or similar data
             # to avoid sending duplicate emails
@@ -253,7 +282,13 @@ class StripeWebhookHelper:
                     email=email, payment_type=payment_type
                 ).first()
 
-            if existing_session:
+            # Left by the first try, this session's own record is no duplicate.
+            resuming = (
+                retry_of is not None
+                and existing_session is not None
+                and existing_session.session_id == session_id
+            )
+            if existing_session and not resuming:
                 logger.debug(
                     "Skipping duplicate lost stripe session notification for "
                     f"{mask_email_for_logging(email)}"
@@ -290,7 +325,7 @@ class StripeWebhookHelper:
             # Client IP/ASN was stamped into the session metadata at checkout
             # creation (tracking_metadata_for_request); surface it onto its own
             # columns so abandoned-checkout abuse can be queried by IP/ASN.
-            lost_session = LostStripeSession.objects.create(
+            lost_session = existing_session or LostStripeSession.objects.create(
                 payment_type=payment_type,
                 email=email,
                 session_id=session_id,
@@ -314,12 +349,14 @@ class StripeWebhookHelper:
                     item=item,
                     link=finish_link,
                     payment_type=payment_type,
+                    reference=session_id or "",
                 )
             else:
                 logger.debug(f"Could not create finish link for {payment_type}")
         except Exception as e:
             logger.opt(exception=True).error(
-                "Error processing expired checkout session"
+                "Error processing expired checkout session: "
+                f"{describe_error_for_logging(e)}"
             )
             raise
 
@@ -328,7 +365,9 @@ class StripeWebhookHelper:
         """
         Main entry point for handling Stripe webhook events.
 
-        Implements idempotency by checking for duplicate events.
+        Implements idempotency by checking for duplicate events. An event that
+        failed is not a duplicate: Stripe sends it again because we answered
+        with an error, and it is picked up where it failed.
 
         Args:
             request: Django request object
@@ -341,19 +380,30 @@ class StripeWebhookHelper:
             defaults={"success": False},
         )
 
-        # If the record already existed, this is a duplicate event
         if not created:
-            logger.debug(f"Skipping duplicate stripe event {event_id}")
-            return
+            # Clearing the error claims the retry, so two deliveries at once
+            # can't both take it.
+            failed_before = StripeWebhookEvents.objects.filter(
+                pk=webhook_event.pk, success=False, error__isnull=False
+            ).update(error=None)
+            if not failed_before:
+                logger.debug(f"Skipping duplicate stripe event {event_id}")
+                return
+            webhook_event.refresh_from_db()
+            logger.info(f"Stripe event {event_id} failed before; trying it again")
 
+        reference = _session_id(event.data.object) or ""
+        retry_of = None if created else webhook_event.created_at
         try:
-            if event.type == "checkout.session.completed":
+            if webhook_event.email_queued:
+                send_again_for(reference)
+            elif event.type == "checkout.session.completed":
                 StripeWebhookHelper.handle_checkout_session_completed(
-                    request, event.data.object
+                    request, event.data.object, retry_of=retry_of
                 )
             elif event.type == "checkout.session.expired":
                 StripeWebhookHelper.handle_checkout_session_expired(
-                    request, event.data.object
+                    request, event.data.object, retry_of=retry_of
                 )
             else:
                 logger.debug(f"Unhandled stripe event type {event.type}")
@@ -364,8 +414,18 @@ class StripeWebhookHelper:
         except Exception as e:
             # Record the error
             webhook_event.error = str(e)[:255]  # Limit to field size
+            # Once set it stays set: staff can send or delete the email while we
+            # try it, and the rest of the event is still done.
+            webhook_event.email_queued = (
+                webhook_event.email_queued or unsent_emails_for(reference).exists()
+            )
             webhook_event.save()
             logger.opt(exception=True).error(
-                f"Error processing stripe webhook {event_id}"
+                f"Error processing stripe webhook {event_id}: "
+                f"{describe_error_for_logging(e)}"
             )
+            if webhook_event.email_queued and address_refused_for_good(e):
+                # Stripe sending the event again can't fix the address. Staff
+                # have the email.
+                return
             raise

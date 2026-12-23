@@ -71,6 +71,7 @@ from fighthealthinsurance.ml.ml_models import (
 )
 from fighthealthinsurance.ml.ml_router import MLRouter
 from fighthealthinsurance.ml.retired_models import retirement
+from fighthealthinsurance.utils import describe_error_for_logging
 
 # Where the consolidated failure alert is sent. Matches the on-call alias used
 # by the existing model-liveness alerts.
@@ -1210,9 +1211,10 @@ def _send_consolidated_alert(summary: HealthCheckRunSummary) -> bool:
             f"({len(failures)} failure(s)) to {SUPPORT_EMAIL}"
         )
         return True
-    except Exception:
+    except Exception as e:
         logger.opt(exception=True).error(
-            "Failed to send model-backend health alert email"
+            "Failed to send model-backend health alert email: "
+            f"{describe_error_for_logging(e)}"
         )
         return False
 

@@ -18,6 +18,7 @@ from fighthealthinsurance.activities.appeal_journey import _aclose_old_connectio
 from fighthealthinsurance.activities.appeal_journey import (  # noqa: F401
     check_generation_postcondition,
 )
+from fighthealthinsurance.utils import describe_error_for_logging
 
 
 @activity.defn
@@ -27,9 +28,10 @@ async def send_abandonment_nudge(hashed_email: str, denial_uuid: str) -> bool:
         return await intake_journey_core.send_abandonment_nudge(
             hashed_email, denial_uuid
         )
-    except Exception:
+    except Exception as e:
         logger.opt(exception=True).error(
-            f"Intake nudge failed for denial {denial_uuid}"
+            f"Intake nudge failed for denial {denial_uuid}: "
+            f"{describe_error_for_logging(e)}"
         )
         raise ApplicationError(f"nudge failed for denial {denial_uuid}") from None
 

@@ -20,9 +20,15 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.text import Truncator
 from loguru import logger
 
 from fighthealthinsurance.constants import SITE_BANNER_CANNED_MESSAGES
+from fighthealthinsurance.scheduled_emails import (
+    SEND_AGAIN_LIMIT,
+    send_chosen_again,
+    unsent_emails,
+)
 from fighthealthinsurance.templatetags.bundles import versioned
 
 from fhi_users.audit import AuditLog
@@ -88,6 +94,7 @@ from fighthealthinsurance.models import (
     PubMedArticleSummarized,
     PubMedQueryData,
     Regulator,
+    ScheduledEmail,
     SiteBanner,
     SecondaryAppealProfessionalRelation,
     SecondaryDenialProfessionalRelation,
@@ -629,6 +636,66 @@ class FollowUpSchedAdmin(admin.ModelAdmin):
     search_fields = ("email",)
     list_filter = ("follow_up_date", "follow_up_sent")
     ordering = ("-follow_up_date",)
+
+
+class ScheduledEmailStateFilter(admin.SimpleListFilter):
+    title = "state"
+    parameter_name = "state"
+
+    def lookups(self, request, model_admin):
+        return (
+            ("unsent", "Not sent: waiting for you"),
+            ("scheduled", "Scheduled"),
+            ("sent", "Sent"),
+        )
+
+    def queryset(self, request, queryset):
+        if self.value() == "unsent":
+            return queryset & unsent_emails()
+        if self.value() == "scheduled":
+            return queryset.filter(sent=False).exclude(pk__in=unsent_emails())
+        if self.value() == "sent":
+            return queryset.filter(sent=True)
+        return queryset
+
+
+@admin.register(ScheduledEmail)
+class ScheduledEmailAdmin(admin.ModelAdmin):
+    """Emails waiting for business hours, sent, and failed. Staff send the
+    failed ones again here or at /timbit/help/unsent_emails."""
+
+    list_display = (
+        "id",
+        "to_email",
+        "subject",
+        "why_not_sent",
+        "created",
+        "sent_at",
+    )
+    list_filter = (ScheduledEmailStateFilter, "template_name", "created")
+    search_fields = ("to_email", "subject")
+    ordering = ("-created",)
+    # The context holds the recipient's own links.
+    exclude = ("context",)
+    readonly_fields = tuple(
+        f.name for f in ScheduledEmail._meta.fields if f.name != "context"
+    )
+    actions = ("send_selected_again",)
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="Last error", empty_value="-")
+    def why_not_sent(self, obj):
+        # The email's own page has all of it.
+        return Truncator(obj.last_error or "").chars(150) or None
+
+    @admin.action(
+        description=f"Send again now (up to {SEND_AGAIN_LIMIT} that failed)",
+        permissions=["change"],
+    )
+    def send_selected_again(self, request, queryset):
+        send_chosen_again(request, queryset)
 
 
 @admin.register(PlanType)

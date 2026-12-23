@@ -139,6 +139,7 @@ from fighthealthinsurance.models import *
 from fighthealthinsurance.rag_client import get_rag_context_for_denial
 from fighthealthinsurance.utils import (
     aget_related,
+    describe_error_for_logging,
     interleave_iterator_for_keep_alive,
     is_real_appeal,
     keepalive_frames,
@@ -1477,11 +1478,12 @@ class FollowUpHelper:
                 settings.DEFAULT_FROM_EMAIL,
                 ["support42@fighthealthinsurance.com"],
             )
-        except Exception:
+        except Exception as e:
             logger.opt(exception=True).error(
                 f"Error sending feedback notification email "
                 f"(denial_id={denial.denial_id}, "
-                f"followup_result_id={follow_up.followup_result_id})"
+                f"followup_result_id={follow_up.followup_result_id}): "
+                f"{describe_error_for_logging(e)}"
             )
 
 

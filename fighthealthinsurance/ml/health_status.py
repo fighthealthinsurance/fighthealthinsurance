@@ -28,7 +28,10 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from loguru import logger
 
 from fighthealthinsurance.ml import ml_router as ml_router_module
-from fighthealthinsurance.utils import sanitize_url_for_display
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    sanitize_url_for_display,
+)
 from fighthealthinsurance.ml import spend
 
 REFRESH_INTERVAL_SECONDS = 60 * 60  # hourly
@@ -760,9 +763,10 @@ class _HealthStatus:
                 ["support42@fighthealthinsurance.com"],
                 fail_silently=False,
             )
-        except Exception:
+        except Exception as e:
             logger.opt(exception=True).error(
-                "Failed to send internal-models-dead alert email"
+                "Failed to send internal-models-dead alert email: "
+                f"{describe_error_for_logging(e)}"
             )
 
     def _should_send_alert(self) -> bool:

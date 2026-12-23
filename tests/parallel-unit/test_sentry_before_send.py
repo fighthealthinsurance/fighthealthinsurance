@@ -14,15 +14,18 @@ Two properties matter and neither is obvious from reading the filters:
 """
 
 import json
+import logging
 from urllib.parse import quote
 
 import pytest
+from loguru import logger
 
 from fighthealthinsurance.sentry_filters import (
     UNROUTED_TRANSACTION_SOURCE,
     before_send_filter,
     before_send_transaction_filter,
     exception_values,
+    loguru_integration,
     strip_local_variables_near_assistant_text,
 )
 
@@ -719,7 +722,9 @@ def test_sentry_is_set_up_without_frame_local_variables():
 
     import fighthealthinsurance
 
-    source = pathlib.Path(fighthealthinsurance.__file__).with_name("asgi.py").read_text()
+    source = (
+        pathlib.Path(fighthealthinsurance.__file__).with_name("asgi.py").read_text()
+    )
     calls = [
         node
         for node in ast.walk(ast.parse(source))
@@ -728,3 +733,33 @@ def test_sentry_is_set_up_without_frame_local_variables():
     assert len(calls) == 1
     settings = {k.arg: k.value for k in calls[0].keywords}
     assert settings["include_local_variables"].value is False
+    assert "loguru_integration()" in ast.unparse(settings["integrations"])
+
+
+@pytest.mark.parametrize("which", ["event_format", "breadcrumb_format"])
+def test_a_logged_error_reaches_sentry_without_variable_values(which):
+    """Sentry's sinks are logging handlers added to loguru with these formats."""
+    records = []
+
+    class SentryHandler(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    def send(patient_email):
+        raise ConnectionError("mail server went away")
+
+    # As Sentry adds it: the format read from the class, and loguru's own
+    # backtrace and diagnose defaults.
+    sink_format = getattr(type(loguru_integration()), which)
+    sink = logger.add(SentryHandler(), format=sink_format)
+    try:
+        send("jane.doe@test-fhi.com")
+    except ConnectionError:
+        logger.opt(exception=True).error("Error sending the letter")
+    finally:
+        logger.remove(sink)
+
+    (record,) = records
+    assert record.getMessage().endswith(" - Error sending the letter")
+    # The traceback still goes, in the field Sentry builds the exception from.
+    assert record.exc_info[0] is ConnectionError

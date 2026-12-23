@@ -187,8 +187,16 @@ from fighthealthinsurance.proconnector import (
     send_proconnector_test_email,
 )
 from fighthealthinsurance import pro_signup_actions
+from fighthealthinsurance.scheduled_emails import (
+    SEND_AGAIN_LIMIT,
+    send_chosen_again,
+    unsent_emails,
+)
 from fighthealthinsurance.type_utils import User
-from fighthealthinsurance.utils import mask_email_for_logging
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    mask_email_for_logging,
+)
 
 # Sort key standing in for a workflow row whose start time is missing, so such
 # a row lands last instead of raising. Timezone-aware because everything it is
@@ -547,6 +555,37 @@ class StaffDashboardView(generic.TemplateView):
     """Staff dashboard with links to all staff views."""
 
     template_name = "staff_dashboard.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["unsent_email_count"] = unsent_emails().count()
+        return ctx
+
+
+class UnsentEmailsView(View):
+    """The emails that failed to send, for staff to send again
+    (scheduled_emails.py). A page holds as many as can be sent at once."""
+
+    def get(self, request) -> HttpResponse:
+        page = Paginator(
+            unsent_emails().order_by("-created"), SEND_AGAIN_LIMIT
+        ).get_page(request.GET.get("page"))
+        return render(
+            request,
+            "unsent_emails.html",
+            {"title": "Emails That Didn't Send", "page": page},
+        )
+
+    def post(self, request) -> HttpResponse:
+        # "shown" is every email that was on the page, for the button that
+        # sends them all.
+        field = "shown" if request.POST.get("send") == "page" else "email"
+        chosen = [pk for pk in request.POST.getlist(field) if pk.isdecimal()]
+        if chosen:
+            send_chosen_again(request, ScheduledEmail.objects.filter(pk__in=chosen))
+        else:
+            messages.error(request, "Tick the emails to send first.")
+        return redirect(request.get_full_path())
 
 
 class ExperimentsView(generic.TemplateView):
@@ -5779,7 +5818,8 @@ class ProConnectorProcessView(View):
             except Exception as e:
                 logger.opt(exception=True).error(
                     f"Failed to {action} pro-connector intro to "
-                    f"{mask_email_for_logging(pro.email)}: {e}"
+                    f"{mask_email_for_logging(pro.email)}: "
+                    f"{describe_error_for_logging(e, pro.email)}"
                 )
                 # Release the claim so staff can retry the record. Keep the
                 # exception detail in the logs (above) and show a generic message
@@ -5949,7 +5989,8 @@ class ProConnectorProcessView(View):
             logger.opt(exception=True).error(
                 f"Failed to send pro-connector TEST intro for "
                 f"InterestedProfessional {pro.id} to "
-                f"{mask_email_for_logging(test_email)}: {e}"
+                f"{mask_email_for_logging(test_email)}: "
+                f"{describe_error_for_logging(e, test_email)}"
             )
             return self._render_record(
                 request,
@@ -6175,7 +6216,8 @@ class ProConnectorQuickIntroView(View):
         except Exception as e:
             logger.opt(exception=True).error(
                 f"Failed to {action} quick pro-connector intro to "
-                f"{mask_email_for_logging(pro.email)}: {e}"
+                f"{mask_email_for_logging(pro.email)}: "
+                f"{describe_error_for_logging(e, pro.email)}"
             )
             release_email_claim(pro.email)
             return self._render(

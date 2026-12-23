@@ -121,6 +121,12 @@
     <h2>📧 Email &amp; Communication</h2>
     <ul class="link-list">
       <li>
+        <a href="{% url 'unsent_emails' %}">
+          <strong>Emails That Didn't Send ({{ unsent_email_count }} waiting)</strong>
+          <div class="link-description">See why each one failed, and send it again</div>
+        </a>
+      </li>
+      <li>
         <a href="{% url 'send_mailing_list_mail' %}">
           <strong>Send Mailing List Email</strong>
           <div class="link-description">Send emails to all mailing list subscribers with HTML and text versions</div>
