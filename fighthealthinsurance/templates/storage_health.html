@@ -34,10 +34,6 @@
     .stat-card.stat-alert .value { color: #c82333; }
     .endpoint { font-family: monospace, monospace; font-size: 0.85em; word-break: break-all; }
     .sub { font-size: 0.85em; color: #666; margin-top: 2px; }
-    .bar { background: #e9ecef; border-radius: 4px; height: 8px; width: 120px; margin-top: 4px; overflow: hidden; }
-    .bar span { display: block; height: 100%; background: #1e7e34; }
-    .bar span.warn { background: #f0ad4e; }
-    .bar span.fail { background: #c82333; }
     ul.problems { margin: 6px 0 0 0; padding-left: 0; list-style: none; }
     ul.problems li { margin-bottom: 6px; }
     .copy-yes { color: #155724; }
@@ -77,7 +73,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p>Every backend answers, no disk is past {{ disk_warn|floatformat:0 }}% full, and every recent document checked has a copy off the app's disk.</p>
+      <p>Every backend answers, and every recent document checked has a copy off the app's disk.</p>
     {% endif %}
   </div>
 
@@ -88,7 +84,6 @@
       Each upload is written to every backend below, in this order, and read back from the first that has it.
       A copy on the <strong>app's disk</strong> shares a device with the app's code: in a container that is the pod's own layer, gone when the pod goes and never seen by another pod.
       An <strong>own mount</strong> is a separate volume, and an <strong>object store</strong> lives off the host.
-      Disks warn at {{ disk_warn|floatformat:0 }}% full and fail at {{ disk_fail|floatformat:0 }}%.
     </p>
     <div class="scroll-x">
     <table class="status">
@@ -98,7 +93,6 @@
         <th>Where</th>
         <th>Copies kept on</th>
         <th>Answers</th>
-        <th>Disk</th>
         <th>Status</th>
       </tr>
       {% for b in backends %}
@@ -114,24 +108,13 @@
               <span class="error-text">no: {{ b.reach.error }}</span>
             {% endif %}
           </td>
-          <td>
-            {% if b.disk.error %}
-              <span class="error-text">could not read: {{ b.disk.error }}</span>
-            {% elif b.disk %}
-              {{ b.disk.percent }}% used
-              <div class="bar"><span class="{% if b.disk.level != 'ok' %}{{ b.disk.level }}{% endif %}" style="width: {{ b.disk.percent|floatformat:0 }}%"></span></div>
-              <div class="sub">{{ b.disk.free|filesizeformat }} free of {{ b.disk.total|filesizeformat }}</div>
-            {% else %}
-              —
-            {% endif %}
-          </td>
           <td><span class="status-badge {{ b.level }}">{{ b.level|upper }}</span></td>
         </tr>
       {% endfor %}
       {% for slot in unconfigured %}
         <tr>
           <td><strong>{{ slot.label }}</strong></td>
-          <td colspan="5">{% if slot.level == "fail" %}<span class="error-text">{{ slot.note }}</span>{% else %}<span class="sub">{{ slot.note }}</span>{% endif %}</td>
+          <td colspan="4">{% if slot.level == "fail" %}<span class="error-text">{{ slot.note }}</span>{% else %}<span class="sub">{{ slot.note }}</span>{% endif %}</td>
           <td><span class="status-badge {{ slot.level }}">{% if slot.level == "fail" %}FAIL{% else %}OFF{% endif %}</span></td>
         </tr>
       {% endfor %}
