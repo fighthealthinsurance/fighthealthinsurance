@@ -8486,18 +8486,22 @@ class EscalationPacketHelper:
         # navigating back to the page (e.g. via the "Back to all regulator
         # letters" button on the review screen, or a browser refresh) doesn't
         # burn fresh ML calls and accumulate duplicate draft rows.
-        recipient_types = [r.recipient_type for r in recipients]
+        # A draft is reused only for the recipient it is addressed to: the
+        # state regulator changes with the state or the plan.
+        name_by_type = {r.recipient_type: r.name for r in recipients}
         existing_by_type: dict[str, RegulatorEscalation] = {}
         async for esc in RegulatorEscalation.objects.filter(
             for_denial=denial,
             hashed_email=hashed_email,
-            recipient_type__in=recipient_types,
+            recipient_type__in=name_by_type,
         ).order_by("-created"):
             # Keep only the most recent draft per recipient type. Stop
             # as soon as every relevant type has been covered so we don't
             # scan unbounded history.
+            if esc.recipient_name != name_by_type[esc.recipient_type]:
+                continue
             existing_by_type.setdefault(esc.recipient_type, esc)
-            if len(existing_by_type) == len(recipient_types):
+            if len(existing_by_type) == len(name_by_type):
                 break
 
         needing_generation = [
@@ -8526,6 +8530,24 @@ class EscalationPacketHelper:
             existing = existing_by_type.get(recipient.recipient_type)
             if existing is None:
                 continue
+            # The letter is reused; where to send it is what we know now.
+            contact = {
+                "recipient_address": recipient.address,
+                "recipient_phone": recipient.phone,
+                "recipient_url": recipient.url,
+            }
+            if any(getattr(existing, k) != v for k, v in contact.items()):
+                for field, value in contact.items():
+                    setattr(existing, field, value)
+                try:
+                    await existing.asave(update_fields=[*contact, "mod_date"])
+                except Exception:
+                    # The person still gets their letter, with these details
+                    # on it; the next visit saves them again.
+                    logger.opt(exception=True).warning(
+                        f"could not refresh the {recipient.recipient_type} "
+                        "letter's contact details"
+                    )
             yield json.dumps(
                 {
                     "type": "letter",
@@ -8677,5 +8699,6 @@ class EscalationPacketHelper:
         escalation.letter_text = letter_text
         escalation.chosen = True
         escalation.edited = escalation.edited or was_edited
-        escalation.save()
+        # Only these: the packet page may be refreshing the contact details.
+        escalation.save(update_fields=["letter_text", "chosen", "edited", "mod_date"])
         return escalation
