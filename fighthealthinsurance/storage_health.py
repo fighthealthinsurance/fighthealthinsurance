@@ -9,9 +9,9 @@ others, and an object store that cannot be reached when the process starts
 is left out of the write path until the next restart.
 
 This module answers, from the process serving the page: which backends are in
-the write path, whether each answers, how full each disk is, whether each
-copy lives somewhere that outlasts the pod, whether a test write round-trips
-(only when asked), and whether recent documents have their copies.
+the write path, whether each answers, whether each copy lives somewhere that
+outlasts the pod, whether a test write round-trips (only when asked), and
+whether recent documents have their copies.
 
 A stored file's name is often a person's name, so it is never shown: a
 sampled file is named by its row and the keyed file_tag that log lines use.
@@ -19,7 +19,6 @@ sampled file is named by its row and the keyed file_tag that log lines use.
 
 import functools
 import os
-import shutil
 import threading
 import time
 import uuid
@@ -63,8 +62,6 @@ SLOT_NAMES = (
 REACH_TIMEOUT_S = 3.0
 EXISTS_TIMEOUT_S = 2.0
 WRITE_STEP_TIMEOUT_S = 5.0
-DISK_WARN_PERCENT = 85.0
-DISK_FAIL_PERCENT = 95.0
 #: Recent documents checked per file field, by default and at most.
 DEFAULT_SAMPLE = 3
 MAX_SAMPLE = 25
@@ -492,47 +489,11 @@ def check_reachable(
     return out
 
 
-def _disk(backend: Storage) -> Optional[Dict[str, Any]]:
-    """How full a filesystem backend's disk is; None for anything else.
-
-    A disk that answered the reachability probe but cannot be measured is
-    a warning with the reason, not a silent OK.
-    """
-    if not isinstance(backend, FileSystemStorage):
-        return None
-    try:
-        usage, _ = _probe(
-            backend,
-            REACH_TIMEOUT_S,
-            functools.partial(shutil.disk_usage, backend.location),
-        )
-    except OSError as e:  # TimeoutError included
-        return {"error": e.strerror or str(e), "level": WARN}
-    # Of the space the app can use, as df counts it. The total also holds
-    # blocks kept back for root, so a share of that reads too low.
-    usable = usage.used + usage.free
-    percent = round(100.0 * usage.used / usable, 1) if usable else 0.0
-    if percent >= DISK_FAIL_PERCENT:
-        level = FAIL
-    elif percent >= DISK_WARN_PERCENT:
-        level = WARN
-    else:
-        level = OK
-    return {
-        "total": usage.total,
-        "used": usage.used,
-        "free": usage.free,
-        "percent": percent,
-        "level": level,
-    }
-
-
 def backend_rows(storage: Optional[CombinedStorage]) -> List[Dict[str, Any]]:
     """One row per backend in the write path, checked live."""
     rows: List[Dict[str, Any]] = []
     for index, backend in enumerate(storage.backends if storage else []):
         reach = check_reachable(backend)
-        disk = _disk(backend) if reach["ok"] else None
         where = placement(backend)
         rows.append(
             {
@@ -543,8 +504,7 @@ def backend_rows(storage: Optional[CombinedStorage]) -> List[Dict[str, Any]]:
                 "placement": where,
                 "off_disk": where in (OBJECT_STORE, OWN_MOUNT),
                 "reach": reach,
-                "disk": disk,
-                "level": FAIL if not reach["ok"] else (disk or {}).get("level", OK),
+                "level": OK if reach["ok"] else FAIL,
             }
         )
     return rows
@@ -720,11 +680,6 @@ def problems(
                 f"{r['label']} does not answer ({r['reach']['error']}): "
                 "uploads get no copy there.",
             )
-        disk = r["disk"]
-        if disk and disk.get("error"):
-            add(WARN, f"{r['label']}'s disk usage could not be read: {disk['error']}.")
-        elif disk and disk["level"] != OK:
-            add(disk["level"], f"{r['label']}'s disk is {disk['percent']}% full.")
     for slot in unconfigured:
         if slot["level"] == FAIL:
             add(FAIL, f"{slot['label']}: {slot['note']}")

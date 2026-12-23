@@ -1980,8 +1980,8 @@ class AdminStatusView(generic.TemplateView):
     def _storage_status() -> Dict[str, Any]:
         """Whether the external (encrypted) storage backend is reachable.
 
-        Every backend, its disk and recent documents' copies are on the
-        Storage Health page (StorageHealthView)."""
+        Every backend and recent documents' copies are on the Storage Health
+        page (StorageHealthView)."""
         from django.conf import settings
 
         es = getattr(settings, "EXTERNAL_STORAGE", None)
@@ -1996,9 +1996,9 @@ class AdminStatusView(generic.TemplateView):
 class StorageHealthView(View):
     """Staff storage health: every backend uploads are written to.
 
-    Whether each backend answers, how full its disk is, whether its copies
-    leave the app's disk, whether recent documents have their copies, and
-    (on POST, since it writes) whether a test file round-trips through each.
+    Whether each backend answers, whether its copies leave the app's disk,
+    whether recent documents have their copies, and (on POST, since it
+    writes) whether a test file round-trips through each.
     The checks themselves live in storage_health.py. Every read-only check
     runs on a worker thread the page stops waiting for at its time limit,
     so a dead backend slows the page rather than hanging it, even when the
@@ -2037,8 +2037,6 @@ class StorageHealthView(View):
             generated_at=timezone.now(),
             sample_size=sample,
             more_sample=min(max(sample * 3, 10), storage_health.MAX_SAMPLE),
-            disk_warn=storage_health.DISK_WARN_PERCENT,
-            disk_fail=storage_health.DISK_FAIL_PERCENT,
         )
         return render(request, self.template_name, ctx)
 
