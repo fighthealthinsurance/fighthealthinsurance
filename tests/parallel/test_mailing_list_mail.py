@@ -64,6 +64,14 @@ class TestDescribeErrorForLogging(SimpleTestCase):
             "SMTPDataError: (550, b'no user J***** j***** is unknown')",
         )
 
+    def test_a_mailbox_the_error_lists_as_refused_is_masked(self):
+        refused = {"jane.doe@gmail.com": (550, b"no such user jane.doe")}
+        self.assertEqual(
+            describe_error_for_logging(smtplib.SMTPRecipientsRefused(refused)),
+            "SMTPRecipientsRefused: "
+            "{'j*****@gmail.com': (550, b'no such user j*****')}",
+        )
+
     def test_a_message_over_several_lines_becomes_one(self):
         self.assertEqual(
             describe_error_for_logging(ValueError("first\n  second")),

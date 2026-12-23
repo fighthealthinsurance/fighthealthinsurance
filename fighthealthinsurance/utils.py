@@ -480,8 +480,10 @@ def describe_error_for_logging(error: BaseException, *addresses: Optional[str]) 
     traceback, where a copied or cut-off log loses it. Email addresses are
     masked. A mail server can also name the recipient by mailbox alone ("no
     such user jane.doe"), so pass the ``addresses`` an email was going to and
-    those are masked too.
+    those are masked too. An error that lists the addresses refused adds those.
     """
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        addresses = (*addresses, *error.recipients)
     name = type(error).__name__
     # An SMTP error shows the server's reply as bytes, line breaks escaped.
     text = " ".join(re.sub(r"\\[rnt]", " ", str(error)).split())

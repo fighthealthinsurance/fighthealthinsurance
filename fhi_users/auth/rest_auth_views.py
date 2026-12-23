@@ -491,7 +491,8 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
             from fighthealthinsurance.utils import describe_error_for_logging
 
             logger.opt(exception=e).error(
-                f"Error inviting professional: {describe_error_for_logging(e)}"
+                "Error inviting professional: "
+                f"{describe_error_for_logging(e, serializer.validated_data['user_email'])}"
             )
             return Response(
                 common_serializers.ErrorSerializer({"error": f"Error {e}"}).data,

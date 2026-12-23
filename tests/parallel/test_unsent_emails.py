@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from fhi_users import emails as fhi_emails
-from fhi_users.models import ProfessionalUser, UserDomain
+from fhi_users.models import ProfessionalUser, UserDomain, VerificationToken
 from fighthealthinsurance import fax_send_core
 from fighthealthinsurance.common_view_logic import (
     PatientNotificationHelper,
@@ -327,12 +327,38 @@ class StripeSendsTheEventAgainTest(TestCase):
         self.deliver()
         self.assertEqual(len(sent_to_patient()), 1)
 
+    def test_an_email_staff_send_during_a_retry_is_not_sent_twice(self):
+        self.deliver_and_fail()
+
+        def staff_send_it_first(reference):
+            send_again(unsent_emails().get())
+            raise EmailNotSentError("Already sent, or being sent now")
+
+        with patch(
+            "fighthealthinsurance.helpers.stripe_helpers.send_again_for",
+            staff_send_it_first,
+        ), self.assertRaises(EmailNotSentError):
+            self.deliver()
+        # Removing someone's data takes this, so a replay would email them.
+        LostStripeSession.objects.all().delete()
+        self.deliver()
+        self.assertEqual(len(sent_to_patient()), 1)
+
+    def test_a_checkout_email_that_could_not_be_kept_goes_out(self):
+        with patch.object(
+            ScheduledEmail.objects, "create", side_effect=RuntimeError("no database")
+        ):
+            self.deliver_and_fail()
+        self.deliver()
+        (email,) = sent_to_patient()
+        self.assertIn(LostStripeSession.objects.get().secure_token, email.body)
+
     def test_an_event_still_being_handled_is_skipped(self):
         StripeWebhookEvents.objects.create(event_stripe_id="evt_1")
         self.deliver()
         self.assertEqual(sent_to_patient(), [])
 
-    def test_a_paid_subscriptions_activation_email_goes_out(self):
+    def paid_subscription(self):
         user = get_user_model().objects.create_user(username="pro", email=PATIENT)
         pro = ProfessionalUser.objects.create(user=user, active=False)
         domain = UserDomain.objects.create(
@@ -341,16 +367,29 @@ class StripeSendsTheEventAgainTest(TestCase):
             internal_phone_number="4255550199",
             active=False,
         )
-        paid = {
+        return {
             "event_type": "completed",
             "payment_type": "professional_domain_subscription",
             "domain_id": domain.pk,
             "professional_id": pro.pk,
         }
+
+    def test_a_paid_subscriptions_activation_email_goes_out(self):
+        paid = self.paid_subscription()
         self.deliver_and_fail(**paid)
         self.deliver(**paid)
         (email,) = sent_to_patient()
         self.assertEqual(email.subject, "Activate your account.")
+
+    def test_an_activation_email_that_could_not_be_kept_goes_out(self):
+        paid = self.paid_subscription()
+        with patch.object(
+            ScheduledEmail.objects, "create", side_effect=RuntimeError("no database")
+        ):
+            self.deliver_and_fail(**paid)
+        self.deliver(**paid)
+        (email,) = sent_to_patient()
+        self.assertIn(VerificationToken.objects.get().token, email.body)
 
 
 class UnsentEmailsPageTest(TestCase):
@@ -467,4 +506,6 @@ class UnsentEmailAdminTest(TestCase):
         url = reverse(
             "admin:fighthealthinsurance_scheduledemail_change", args=[self.kept.pk]
         )
-        self.assertContains(self.client.get(url), "Connection unexpectedly closed")
+        page = self.client.get(url)
+        self.assertContains(page, "Connection unexpectedly closed")
+        self.assertNotContains(page, self.kept.context["link"])

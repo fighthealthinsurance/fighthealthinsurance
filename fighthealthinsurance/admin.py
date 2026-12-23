@@ -675,7 +675,11 @@ class ScheduledEmailAdmin(admin.ModelAdmin):
     list_filter = (ScheduledEmailStateFilter, "template_name", "created")
     search_fields = ("to_email", "subject")
     ordering = ("-created",)
-    readonly_fields = tuple(f.name for f in ScheduledEmail._meta.fields)
+    # The context holds the recipient's own links.
+    exclude = ("context",)
+    readonly_fields = tuple(
+        f.name for f in ScheduledEmail._meta.fields if f.name != "context"
+    )
     actions = ("send_selected_again",)
 
     def has_add_permission(self, request):
