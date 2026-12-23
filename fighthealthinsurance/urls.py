@@ -181,6 +181,11 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         name="subscriber_cleanup",
     ),
     path(
+        "timbit/help/unsent_emails",
+        staff_member_required(staff_views.UnsentEmailsView.as_view()),
+        name="unsent_emails",
+    ),
+    path(
         "timbit/help/insurance_companies",
         staff_member_required(staff_views.InsuranceCompanyNamesView.as_view()),
         name="insurance_company_names",

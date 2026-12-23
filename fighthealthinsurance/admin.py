@@ -24,9 +24,12 @@ from django.utils.text import Truncator
 from loguru import logger
 
 from fighthealthinsurance.constants import SITE_BANNER_CANNED_MESSAGES
-from fighthealthinsurance.scheduled_emails import send_again, unsent_emails
+from fighthealthinsurance.scheduled_emails import (
+    SEND_AGAIN_LIMIT,
+    send_chosen_again,
+    unsent_emails,
+)
 from fighthealthinsurance.templatetags.bundles import versioned
-from fighthealthinsurance.utils import describe_error_for_logging
 
 from fhi_users.audit import AuditLog
 from fhi_users.models import (
@@ -656,14 +659,10 @@ class ScheduledEmailStateFilter(admin.SimpleListFilter):
         return queryset
 
 
-# Each one can take several seconds to fail, and the page waits for them all.
-SEND_AGAIN_LIMIT = 20
-
-
 @admin.register(ScheduledEmail)
 class ScheduledEmailAdmin(admin.ModelAdmin):
-    """Emails waiting for business hours, and those that failed to send, which
-    go out again only from here (see scheduled_emails.py)."""
+    """Emails waiting for business hours, sent, and failed. Staff send the
+    failed ones again here or at /timbit/help/unsent_emails."""
 
     list_display = (
         "id",
@@ -692,37 +691,7 @@ class ScheduledEmailAdmin(admin.ModelAdmin):
         permissions=["change"],
     )
     def send_selected_again(self, request, queryset):
-        waiting = unsent_emails().filter(pk__in=queryset.values("pk"))
-        waiting = waiting.order_by("created")
-        found = waiting.count()
-        skipped = queryset.count() - found
-        sent = failed = 0
-        for email in waiting[:SEND_AGAIN_LIMIT]:
-            try:
-                send_again(email)
-                sent += 1
-            except Exception as e:
-                failed += 1
-                logger.warning(
-                    f"Scheduled email {email.pk} was not sent again: "
-                    f"{describe_error_for_logging(e, email.to_email)}"
-                )
-        if sent:
-            messages.success(request, f"Sent: {sent}.")
-        if failed:
-            messages.error(
-                request, f"Not sent: {failed}. Each one's last error says why."
-            )
-        if found > SEND_AGAIN_LIMIT:
-            messages.warning(
-                request,
-                f"Not tried yet: {found - SEND_AGAIN_LIMIT}. Run this again for them.",
-            )
-        if skipped:
-            messages.warning(
-                request,
-                f"Skipped: {skipped}, already sent or still waiting for their time.",
-            )
+        send_chosen_again(request, queryset)
 
 
 @admin.register(PlanType)

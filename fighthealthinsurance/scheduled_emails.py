@@ -7,13 +7,15 @@ the existing ``FollowUpEmailSender`` pattern.
 
 The same table keeps the emails that failed to send: ``send_fallback_email``
 records one with ``queue_unsent_email``, and a scheduled email that ran out of
-attempts stays as one. Nothing sends those by itself. Staff do from the admin
-(Scheduled emails, "Not sent"), or Stripe does by sending the event again.
+attempts stays as one. Nothing sends those by itself. Staff do from
+/timbit/help/unsent_emails or the admin (Scheduled emails, "Not sent"), or
+Stripe does by sending the event again.
 """
 
 import datetime
 from typing import Any, Optional
 
+from django.contrib import messages
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -47,6 +49,9 @@ MAX_SEND_ATTEMPTS = 8
 # also grab it. If the sender dies mid-send the row simply becomes eligible
 # again after this hour rather than being lost or double-sent.
 _SOFT_CLAIM_TTL = datetime.timedelta(hours=1)
+# The most staff can send again at once: each can take several seconds to fail,
+# and the page waits for them all.
+SEND_AGAIN_LIMIT = 20
 
 
 def enqueue_scheduled_email(
@@ -154,6 +159,37 @@ def send_again(queued: ScheduledEmail) -> None:
         )
         raise
     row.update(sent=True, sent_at=now, attempts=queued.attempts + 1)
+
+
+def send_chosen_again(request: Any, chosen: QuerySet[ScheduledEmail]) -> None:
+    """Send the emails staff chose, oldest first and up to SEND_AGAIN_LIMIT,
+    and tell them how it went."""
+    waiting = unsent_emails().filter(pk__in=chosen.values("pk")).order_by("created")
+    found = waiting.count()
+    skipped = chosen.count() - found
+    sent = failed = 0
+    for queued in waiting[:SEND_AGAIN_LIMIT]:
+        try:
+            send_again(queued)
+            sent += 1
+        except Exception as e:
+            failed += 1
+            logger.warning(
+                f"Scheduled email {queued.pk} was not sent again: "
+                f"{describe_error_for_logging(e, queued.to_email, *(queued.cc or []))}"
+            )
+    if sent:
+        messages.success(request, f"Sent: {sent}.")
+    if failed:
+        messages.error(request, f"Not sent: {failed}. Each one's last error says why.")
+    if found > SEND_AGAIN_LIMIT:
+        left = found - SEND_AGAIN_LIMIT
+        messages.warning(request, f"Not tried yet: {left}. Run this again for them.")
+    if skipped:
+        messages.warning(
+            request,
+            f"Skipped: {skipped}, already sent or still waiting for their time.",
+        )
 
 
 def send_again_for(reference: str) -> None:

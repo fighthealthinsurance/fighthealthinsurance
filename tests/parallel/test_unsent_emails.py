@@ -353,6 +353,52 @@ class StripeSendsTheEventAgainTest(TestCase):
         self.assertEqual(email.subject, "Activate your account.")
 
 
+class UnsentEmailsPageTest(TestCase):
+    URL = reverse("unsent_emails")
+
+    def setUp(self):
+        # Staff without the Django admin's permissions, as for the other tools.
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="staff", password="pw123", is_staff=True
+            )
+        )
+        for _ in range(2):
+            fail_to_send(send_checkout_email)
+        self.kept, self.other = unsent_emails().order_by("pk")
+
+    def send(self, **data):
+        response = self.client.post(self.URL, data, follow=True)
+        return [str(m) for m in get_messages(response.wsgi_request)]
+
+    def test_the_dashboard_links_to_it_with_how_many_wait(self):
+        response = self.client.get(reverse("staff_dashboard"))
+        self.assertContains(response, f'href="{self.URL}"')
+        self.assertContains(response, "Emails That Didn't Send (2 waiting)")
+
+    def test_it_says_who_each_was_for_and_why_it_failed(self):
+        response = self.client.get(self.URL)
+        self.assertContains(response, PATIENT)
+        self.assertContains(response, "Connection unexpectedly closed")
+
+    def test_only_the_ticked_email_is_sent(self):
+        messages = self.send(
+            send="ticked", email=self.kept.pk, shown=[self.kept.pk, self.other.pk]
+        )
+        self.assertEqual(messages, ["Sent: 1."])
+        self.assertEqual(unsent_emails().get(), self.other)
+
+    def test_all_on_the_page_can_be_sent_at_once(self):
+        messages = self.send(send="page", shown=[self.kept.pk, self.other.pk])
+        self.assertEqual(messages, ["Sent: 2."])
+        self.assertContains(self.client.get(self.URL), "Every email has gone out.")
+
+    def test_ticking_none_sends_none(self):
+        messages = self.send(send="ticked", shown=[self.kept.pk, self.other.pk])
+        self.assertEqual(messages, ["Tick the emails to send first."])
+        self.assertEqual(sent_to_patient(), [])
+
+
 class UnsentEmailAdminTest(TestCase):
     URL = reverse("admin:fighthealthinsurance_scheduledemail_changelist")
 
@@ -411,7 +457,7 @@ class UnsentEmailAdminTest(TestCase):
 
     def test_a_long_selection_is_sent_in_parts(self):
         fail_to_send(send_checkout_email)
-        with patch("fighthealthinsurance.admin.SEND_AGAIN_LIMIT", 1):
+        with patch("fighthealthinsurance.scheduled_emails.SEND_AGAIN_LIMIT", 1):
             messages = self.send_again(*unsent_emails())
         self.assertEqual(
             messages, ["Sent: 1.", "Not tried yet: 1. Run this again for them."]
