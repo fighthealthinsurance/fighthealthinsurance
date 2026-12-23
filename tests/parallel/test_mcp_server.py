@@ -2486,9 +2486,13 @@ class SharedCallCountTest(TestCase):
             release.wait(10)
 
         try:
+            # Both counts are faked: one written from that thread would be
+            # kept after this test, and counted by the tests that follow it.
             with override_settings(
                 FHI_MCP_CALL_COUNT_OWN_THREAD=True
-            ), mock.patch.object(mcp_call_counts, "bump", side_effect=stuck):
+            ), mock.patch.object(
+                mcp_call_counts, "bump", side_effect=stuck
+            ), mock.patch.object(mcp_call_counts, "bump_connect"):
                 await call("get_state_help", {"state": "CA"})
                 # Its lookup runs on the shared thread, with a count stuck.
                 await call(
