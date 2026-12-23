@@ -118,7 +118,8 @@ class StripeWebhookTests(TestCase):
 
         # Verify the logger was called with the expected message
         mock_logger.debug.assert_called_with(
-            f"Skipping duplicate lost stripe session notification for {self.email}"
+            "Skipping duplicate lost stripe session notification for "
+            "t*****@example.com"
         )
 
         # Verify the email was not sent

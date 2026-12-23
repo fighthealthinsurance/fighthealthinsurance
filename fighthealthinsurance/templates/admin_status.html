@@ -395,15 +395,16 @@
           <div class="label">Failures (last 7 days)</div>
         </div>
       </div>
-      {% if fax_queue.requested_never_sent_rows %}
-      <p class="summary-line">Requested, never sent: the person pressed send (paying is optional, so some paid and some did not) and no send ever started. Newest {{ fax_queue.requested_never_sent_rows|length }} of {{ fax_queue.requested_never_sent }}. Check the age before sending: an old one may no longer be wanted.</p>
+      {% if fax_queue.waiting_rows %}
+      <p class="summary-line">Requested, not sent: the person pressed send (paying is optional, so some paid and some did not), and a send never started or never finished. Newest {{ fax_queue.waiting_rows|length }} of {{ fax_queue.waiting }}. Check the age before sending: an old one may no longer be wanted.</p>
       <table class="status">
-        <thead><tr><th>Fax</th><th>Requested</th><th>Fax number</th><th>Action</th></tr></thead>
+        <thead><tr><th>Fax</th><th>Requested</th><th>Last attempt</th><th>Fax number</th><th>Action</th></tr></thead>
         <tbody>
-        {% for f in fax_queue.requested_never_sent_rows %}
+        {% for f in fax_queue.waiting_rows %}
           <tr>
             <td><code>{{ f.uuid }}</code></td>
             <td>{{ f.date|date:"Y-m-d H:i" }} ({{ f.date|timesince }} ago)</td>
+            <td>{{ f.last_attempt|date:"Y-m-d H:i"|default:"none" }}</td>
             <td>{{ f.fax_number }}</td>
             <td>
               {% comment %} The same staff resend tool as the failure list
@@ -412,7 +413,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="uuid" value="{{ f.uuid }}">
                 <button type="submit"
-                        onclick="return confirm('Send this fax to the insurer now? It was never sent.');">
+                        onclick="return confirm('Send this fax to the insurer now? We have no record that it was sent.');">
                   Send now
                 </button>
               </form>

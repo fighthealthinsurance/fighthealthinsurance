@@ -12,6 +12,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from drf_spectacular.generators import SchemaGenerator
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -553,3 +554,18 @@ class TestRecordAppealOutcome(APITestCase):
         self._login("otherpro")
         response = self._post(outcome="won")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class TestOutcomeInTheApiSchema(TestCase):
+    def test_both_outcome_fields_share_one_named_enum(self):
+        # Unnamed, drf-spectacular calls the second one "Outcome<hash>Enum",
+        # and generated API clients would depend on that name.
+        schemas = SchemaGenerator().get_schema(public=True)["components"]["schemas"]
+        self.assertEqual(
+            [
+                name
+                for name, schema in schemas.items()
+                if schema.get("enum") == AppealOutcome.values
+            ],
+            ["AppealOutcomeEnum"],
+        )

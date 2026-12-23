@@ -16,6 +16,8 @@ from fighthealthinsurance.common_view_logic import AppealsBackendHelper, DenialC
 from fighthealthinsurance.generate_appeal import AppealGenerator, AppealTemplateGenerator
 from fighthealthinsurance.ml.ml_models import RemoteModelLike
 from fighthealthinsurance.models import Denial, DenialTypes, ProposedAppeal
+from fighthealthinsurance.process_denial import ProcessDenialRegex
+from fighthealthinsurance.utils import ensure_message_alternation
 
 EMAIL = "sentinel-email@example.com"
 KEY = "sentinel-case-key"
@@ -190,3 +192,19 @@ class AppealGeneratorLogsTest(TestCase):
             DenialCreatorHelper.create_or_update_denial(email=EMAIL, denial_text="Claim denied.", zip=ZIP)
         self.assertTrue(any("Zip code lookup failed: RuntimeError" in line for line in logs.lines))
         logs.assert_clean(ZIP)
+
+    def test_the_letter_scan_logs_its_length_only(self):
+        with _Logs() as logs:
+            scan = ProcessDenialRegex()
+            async_to_sync(scan.get_procedure)(DENIAL_TEXT)
+            async_to_sync(scan.get_diagnosis)(DENIAL_TEXT)
+        self.assertTrue(any(f"({len(DENIAL_TEXT)} chars)" in line for line in logs.lines))
+        logs.assert_clean(DENIAL_TEXT)
+
+    def test_a_chat_starting_with_the_assistant_logs_its_length_only(self):
+        for opening in ([], [{"role": "system", "content": "s"}]):
+            history = opening + [{"role": "assistant", "content": ANSWER}]
+            with self.subTest(messages=len(history)), _Logs() as logs:
+                ensure_message_alternation(history)
+                self.assertTrue(any(f"({len(history)} messages)" in line for line in logs.lines))
+                logs.assert_clean(ANSWER)

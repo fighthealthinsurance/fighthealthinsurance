@@ -8,6 +8,7 @@ from django.conf import settings
 from django.forms import CheckboxInput, ModelForm, Textarea
 
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from loguru import logger
 from django_recaptcha import client as recaptcha_client
 from django_recaptcha.fields import ReCaptchaField, ReCaptchaV2Checkbox
@@ -1097,7 +1098,55 @@ class NewInsuranceCompanyForm(forms.Form):
 
 
 class FollowUpTestForm(forms.Form):
-    email = forms.CharField(required=True)
+    """Who a staff page sends to: one address, or that many of those waiting.
+
+    ``cleaned_data["email"]`` is the address as text, or the number as an int.
+    """
+
+    # Also catches a phone or fax number typed here by mistake.
+    MAX_COUNT = 100
+
+    email = forms.CharField(
+        required=True,
+        label="Email address, or how many to send",
+        help_text=f"A number can be at most {MAX_COUNT}.",
+    )
+
+    def clean_email(self) -> typing.Union[int, str]:
+        typed: str = self.cleaned_data["email"].strip()
+        if typed.isdecimal():
+            count = int(typed)
+            if count > self.MAX_COUNT:
+                raise forms.ValidationError(f"Enter at most {self.MAX_COUNT}.")
+            return count
+        validate_email(typed)
+        return typed
+
+
+class FaxSenderForm(FollowUpTestForm):
+    """The same choice for faxes, saying which ones either answer sends."""
+
+    email = forms.CharField(
+        required=True,
+        label="Email address, or how many faxes to send",
+        help_text=(
+            "Sends only faxes the person asked us to send that never went out, "
+            "from the last 30 days, oldest first. Each takes a few minutes, and "
+            "the result shows once they finish. Anything older is in the fax "
+            "queue on the status page. A number can be at most "
+            f"{FollowUpTestForm.MAX_COUNT}."
+        ),
+    )
+
+
+class ThankyouLeadForm(forms.Form):
+    """The professional signup to thank. One address and never a number: staff
+    review each signup before it gets a thank-you."""
+
+    email = forms.EmailField(
+        label="Email address of the signup",
+        help_text="You'll see the signup and confirm before anything is sent.",
+    )
 
 
 class FollowUpForm(StyledWidgetsMixin, forms.Form):

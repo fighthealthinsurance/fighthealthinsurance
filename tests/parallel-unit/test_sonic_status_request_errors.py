@@ -74,7 +74,6 @@ async def _send(sonic: _Sonic):
     with (
         patch.object(FlexibleFaxMagic, "assemble_outputs", _one_transmission),
         patch("fighthealthinsurance.fax_utils.PdfReader") as reader,
-        patch("fighthealthinsurance.fax_utils.time.sleep"),
         no_sleep,
         get,
     ):

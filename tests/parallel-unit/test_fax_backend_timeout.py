@@ -62,7 +62,7 @@ async def _send(backends):
         patch.object(FlexibleFaxMagic, "assemble_outputs", _one_transmission),
         patch("fighthealthinsurance.fax_utils.PdfReader") as reader,
         patch("fighthealthinsurance.fax_utils.BACKEND_SEND_TIMEOUT_SECONDS", 0.1),
-        patch("fighthealthinsurance.fax_utils.time.sleep"),
+        patch("fighthealthinsurance.fax_utils.FILE_SETTLE_SECONDS", 0),
     ):
         reader.return_value.pages = [object()]
         sent = await FlexibleFaxMagic(list(backends)).send_fax(

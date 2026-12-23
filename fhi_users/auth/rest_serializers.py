@@ -3,7 +3,6 @@ from drf_braces.serializers.form_serializer import (
 )
 from .auth_forms import (
     LoginForm,
-    TOTPForm,
     FinishPasswordResetForm,
     RequestPasswordResetForm,
 )
@@ -17,11 +16,13 @@ from fhi_users.models import (
     UserContactInfo,
 )
 from fhi_users.auth.auth_utils import (
-    create_user,
     validate_password,
     generic_validate_phone_number,
 )
-from typing import Any, Optional, TYPE_CHECKING
+
+# Shared with the rest of the API, and read from here by the auth views.
+from fighthealthinsurance.serializers.common import StatusResponseSerializer
+from typing import Any, TYPE_CHECKING
 import re
 
 # Add missing import for extend_schema_field
@@ -42,11 +43,6 @@ class LoginFormSerializer(FormSerializer):
         form = LoginForm
 
 
-class TOTPFormSerializer(FormSerializer):
-    class Meta(object):
-        form = TOTPForm
-
-
 class RequestPasswordResetFormSerializer(FormSerializer):
     """
     Password reset requests.
@@ -63,16 +59,6 @@ class FinishPasswordResetFormSerializer(FormSerializer):
 
     class Meta(object):
         form = FinishPasswordResetForm
-
-
-class TOTPResponse(serializers.Serializer):
-    """
-    Used to return TOTP login success status and errors to the client.
-    """
-
-    success = serializers.BooleanField()
-    error_description = serializers.CharField()
-    totp_info = serializers.CharField()
 
 
 class WhoAmiSerializer(serializers.Serializer):
@@ -406,11 +392,6 @@ class PatientUserSerializer(serializers.ModelSerializer):
         if obj.user:
             return UserSerializer(obj.user).data
         return None
-
-
-class StatusResponseSerializer(serializers.Serializer):
-    status = serializers.CharField()
-    message = serializers.CharField(required=False, allow_blank=True)
 
 
 class EmptySerializer(serializers.Serializer):

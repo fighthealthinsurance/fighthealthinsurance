@@ -703,6 +703,40 @@ class RequestedFaxNeverSentTest(TestCase):
         q = self._queue()
         self.assertEqual((q["requested_never_sent"], q["in_flight"]), (0, 1))
 
+    def _listed_after(self, **fields):
+        """Whether the queue still lists a requested fax changed this way."""
+        fax = self._stage_with_failed_dispatch(age=datetime.timedelta(days=40))
+        FaxesToSend.objects.filter(pk=fax.pk).update(**fields)
+        q = self._queue()
+        listed = [r["uuid"] for r in q["waiting_rows"]]
+        self.assertEqual(q["waiting"], len(listed))
+        return listed == [str(fax.uuid)]
+
+    def test_every_old_request_staff_can_send_is_listed(self):
+        cases = {
+            "confirmed": dict(should_send=True),
+            "professional": dict(professional=True),
+            "attempt that died": dict(
+                attempting_to_send_as_of=timezone.now() - datetime.timedelta(days=39)
+            ),
+        }
+        for case, fields in cases.items():
+            with self.subTest(case=case):
+                self.assertTrue(self._listed_after(**fields))
+            FaxesToSend.objects.all().delete()
+
+    def test_a_request_staff_should_not_send_is_not_listed(self):
+        cases = {
+            "sent": dict(sent=True),
+            "still sending": dict(attempting_to_send_as_of=timezone.now()),
+            "with the vendor": dict(vendor_send_completed=True),
+            "never asked for": dict(paid=False),
+        }
+        for case, fields in cases.items():
+            with self.subTest(case=case):
+                self.assertFalse(self._listed_after(**fields))
+            FaxesToSend.objects.all().delete()
+
     @mock.patch(_FAX)
     @mock.patch(_ACTORS)
     @mock.patch(_MODELS)
@@ -715,7 +749,7 @@ class RequestedFaxNeverSentTest(TestCase):
         fax = self._stage_with_failed_dispatch()
         response = self.client.get(reverse("admin_status"))
         self.assertEqual(response.status_code, 200)
-        rows = response.context["fax_queue"]["requested_never_sent_rows"]
+        rows = response.context["fax_queue"]["waiting_rows"]
         self.assertEqual(
             [(r["uuid"], r["fax_number"]) for r in rows],
             [(str(fax.uuid), "ending 4567")],

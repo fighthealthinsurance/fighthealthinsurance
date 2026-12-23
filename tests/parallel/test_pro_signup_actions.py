@@ -376,3 +376,49 @@ class QuickIntroThreadNoteTest(_StaffCase):
             f"Ada Admin sent the Cofactor AI introduction to {self.EMAIL}",
             self.thread_notes()[0].body,
         )
+
+
+class ThankyouLookupTest(_SignupCase):
+    """The staff page that finds a signup to thank by its address."""
+
+    PATH = "/timbit/help/thankyou_sender_test"
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(
+            get_user_model().objects.create_user(
+                username="staff", password="pw123", is_staff=True
+            )
+        )
+
+    def look_up(self, typed):
+        return self.client.post(self.PATH, {"email": typed})
+
+    def thankyou_page(self, pro):
+        return reverse("pro_signup_action", args=[pro.id, "thankyou"])
+
+    def test_an_address_opens_the_signups_thankyou_page(self):
+        response = self.look_up("Mary@Walker.example")
+        self.assertRedirects(response, self.thankyou_page(self.pro))
+
+    def test_looking_up_an_address_sends_nothing(self):
+        self.look_up(self.EMAIL)
+        self.assertEqual(_mail_to(self.EMAIL), [])
+
+    def test_a_number_is_refused_and_sends_nothing(self):
+        response = self.look_up("1")
+        self.assertContains(response, "Enter a valid email address.")
+        self.assertEqual(_mail_to(self.EMAIL), [])
+
+    def test_an_unknown_address_says_so(self):
+        self.assertContains(
+            self.look_up("nobody@clinic.example"),
+            "No professional signed up with this address.",
+        )
+
+    def test_a_blocked_signup_is_shown_over_a_newer_one(self):
+        InterestedProfessional.objects.filter(pk=self.pro.pk).update(blocked=True)
+        InterestedProfessional.objects.create(name="Mary", email=self.EMAIL)
+        self.assertRedirects(
+            self.look_up(self.EMAIL), self.thankyou_page(self.pro)
+        )
