@@ -7,7 +7,7 @@
 </script>
 {% endblock scriptmagic %}
 {% block title %}
-Fight Your Health Insurance Denial: Send your regulator letter
+Fight Your Health Insurance Denial: Review your letter
 {% endblock title %}
 
 {% block content %}
@@ -18,16 +18,37 @@ Fight Your Health Insurance Denial: Send your regulator letter
   <h3>Check who this letter goes to</h3>
   <p>
     We saved your letter to <strong>{{ recipient_name }}</strong>, but that is
-    no longer who we'd suggest for your plan. Go back to all regulator letters
+    no longer who we'd suggest for your plan. Go back to all letters
     to see who we suggest now.
   </p>
 </div>
-{% else %}
-<div class="alert-box alert-box-success">
-  <h3>📨 Your regulator letter is ready to send</h3>
+{% elif approved %}
+<div class="alert-box alert-box-success" id="escalation-approved">
+  <h3>✅ You approved this letter</h3>
   <p>
-    Below is your final letter to <strong>{{ recipient_name }}</strong>.
-    Review it, fill in any remaining personal details, then send it.
+    It is ready to go to <strong>{{ recipient_name }}</strong>. We don't send
+    it for you: here is how to.
+  </p>
+</div>
+{% else %}
+<div class="alert-box alert-box-info">
+  <h3>📨 Review your letter</h3>
+  <p>
+    Read the letter to <strong>{{ recipient_name }}</strong> below, fill in
+    your details, then approve it. You can print it once you have.
+  </p>
+</div>
+{% endif %}
+{% if approval_problem and recipient_is_current %}
+<div class="alert-box alert-box-warning" id="escalation-approval-problem" role="alert">
+  <p>{{ approval_problem }}</p>
+</div>
+{% endif %}
+{% if facts_changed %}
+<div class="alert-box alert-box-warning" id="escalation-facts-changed">
+  <p>
+    Your case has changed since this letter was written. We kept your version,
+    so check that it is still right.
   </p>
 </div>
 {% endif %}
@@ -43,14 +64,32 @@ Fight Your Health Insurance Denial: Send your regulator letter
 </div>
 
 <h3 class="section-header" style="margin-top:1.5rem;">Your letter</h3>
-<textarea class="appeal_text" id="id_completed_appeal_text" rows="22">{{ letter_text }}</textarea>
+<form action="{% url 'choose_escalation_letter' %}" method="post" class="fhi-stack">
+  {% csrf_token %}
+  <input type="hidden" name="denial_id" value="{{ denial_id }}">
+  <input type="hidden" name="email" value="{{ user_email }}">
+  <input type="hidden" name="semi_sekret" value="{{ semi_sekret }}">
+  <input type="hidden" name="escalation_uuid" value="{{ escalation_uuid }}">
+  <input type="hidden" name="destination" value="{{ destination }}">
+  <textarea class="appeal_text" id="id_completed_appeal_text" name="letter_text" rows="22" aria-label="Your letter"{% if approved %} readonly{% endif %}>{{ letter_text }}</textarea>
+  {% if approved %}
+  <button type="submit" name="action" value="edit" class="fhi-button fhi-button-neutral">Edit this letter</button>
+  {% elif recipient_is_current %}
+  <button type="submit" name="action" value="approve" class="fhi-button fhi-button-primary">Approve this letter</button>
+  {% endif %}
+</form>
 
+{% if approved %}
 <div style="margin:1.5rem 0;">
   <h4>📤 How to send it</h4>
   <ul style="margin-left:1.5rem; line-height:1.8;">
     {% if recipient_type == 'doi' %}
     <li><strong>Online:</strong> open the complaint page above and paste or attach this letter.</li>
     <li><strong>By mail:</strong> ask the regulator for its mailing address first. Certified mail with return receipt is recommended.</li>
+    {% elif recipient_type == 'employer' %}
+    <li><strong>Give it to the benefits office:</strong> hand it in or mail it to your employer or union's benefits or HR office, marked confidential.</li>
+    {% elif recipient_type == 'doctor' %}
+    <li><strong>Send it to your doctor's office:</strong> use their patient portal, or hand it in or mail it. Include a copy of your denial letter.</li>
     {% else %}
     <li><strong>Print and mail:</strong> certified mail with return receipt is recommended.</li>
     {% endif %}
@@ -61,6 +100,7 @@ Fight Your Health Insurance Denial: Send your regulator letter
   </ul>
   <button id="print_appeal" class="fhi-button fhi-button-primary">🖨️ Print this letter</button>
 </div>
+{% endif %}
 
 <div class="form-nav-centered">
   <form action="{% url 'escalation_packet' %}" method="post" style="display:inline;">
@@ -68,7 +108,7 @@ Fight Your Health Insurance Denial: Send your regulator letter
     <input type="hidden" name="denial_id" value="{{ denial_id }}">
     <input type="hidden" name="email" value="{{ user_email }}">
     <input type="hidden" name="semi_sekret" value="{{ semi_sekret }}">
-    <button type="submit" class="fhi-button fhi-button-neutral">← Back to all regulator letters</button>
+    <button type="submit" class="fhi-button fhi-button-neutral">← Back to all letters</button>
   </form>
 </div>
 </div>

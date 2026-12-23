@@ -13,6 +13,10 @@ recipients the user could escalate to in parallel with their appeal:
   the mailing address from the denial letter).
 - DOL EBSA — for plans likely to be ERISA-covered (private employer and
   union plans, including those administered by a TPA).
+- The employer's or union's benefits administrator, for plans from a job. It
+  starts unticked: even a letter with nothing medical in it tells an employer
+  that a claim was denied.
+- The person's own doctor, asked to back the appeal up.
 
 The model `Regulator` already exists in the database for matching denial
 text; this module is the complementary "where do we send a letter"
@@ -36,6 +40,8 @@ from fighthealthinsurance.regulatory_citations import (
     ERISA,
     ERISA_LETTER,
     EXCLUSIVE_OF_ERISA,
+    FEHB,
+    GOVERNMENT,
     MEDICAID,
     PRIVATE_COVERAGE,
     PUBLIC_PROGRAMS,
@@ -51,6 +57,8 @@ from fighthealthinsurance.state_help import (
 RECIPIENT_DOI = RegulatorEscalation.RECIPIENT_DOI
 RECIPIENT_MEDICAL_DIRECTOR = RegulatorEscalation.RECIPIENT_MEDICAL_DIRECTOR
 RECIPIENT_DOL_EBSA = RegulatorEscalation.RECIPIENT_DOL_EBSA
+RECIPIENT_EMPLOYER = RegulatorEscalation.RECIPIENT_EMPLOYER
+RECIPIENT_DOCTOR = RegulatorEscalation.RECIPIENT_DOCTOR
 
 # National address for the DOL EBSA — the federal agency that enforces
 # ERISA for self-funded employer health plans. Patients can request
@@ -94,6 +102,8 @@ class EscalationRecipient:
     rationale: str = ""
     # Free-form metadata the prompt builder can use (e.g. the state name).
     extra: dict = field(default_factory=dict)
+    # Whether we write this letter unless the person says not to.
+    starts_selected: bool = True
 
 
 def _doi_recipient(state: StateHelp) -> Optional[EscalationRecipient]:
@@ -359,6 +369,44 @@ def _state_regulator_recipient(denial: Any) -> Optional[EscalationRecipient]:
     return _doi_recipient(state)
 
 
+def _employer_recipient(denial: Any) -> Optional[EscalationRecipient]:
+    """The benefits administrator, for coverage that comes from a job."""
+    if not (
+        _plan_programs(denial) & {ERISA, GOVERNMENT, FEHB} or _is_erisa_likely(denial)
+    ):
+        return None
+    employer = (getattr(denial, "employer_name", None) or "").strip()
+    name = (
+        f"Benefits Administrator, {employer}"
+        if employer
+        else "Your Plan's Benefits Administrator"
+    )
+    return EscalationRecipient(
+        recipient_type=RECIPIENT_EMPLOYER,
+        name=name[:300],
+        address="[Your employer or union's benefits office address]",
+        rationale=(
+            "Your employer or union chose this plan, and can press the "
+            "insurer, get you the plan documents and tell you who makes the "
+            "final decision. Even without medical details, this letter tells "
+            "them that you had a claim denied."
+        ),
+        starts_selected=False,
+    )
+
+
+def _doctor_recipient() -> EscalationRecipient:
+    return EscalationRecipient(
+        recipient_type=RECIPIENT_DOCTOR,
+        name="Your Doctor",
+        rationale=(
+            "Your doctor can send a letter of medical necessity and your "
+            "records, and can ask the insurer for a peer-to-peer call with "
+            "one of its doctors."
+        ),
+    )
+
+
 def get_recipients_for_denial(denial: Any) -> List[EscalationRecipient]:
     """
     Build the list of escalation recipients for a denial.
@@ -366,6 +414,9 @@ def get_recipients_for_denial(denial: Any) -> List[EscalationRecipient]:
     Always returns at least the medical director recipient. Adds the state
     regulator if the denial has a usable state and the plan is one a state
     may regulate, and the DOL EBSA recipient if the plan looks ERISA-covered.
+    A patient can also write to their employer, when the plan comes from one,
+    and to their doctor. A clinician finishing the case cannot: they are the
+    doctor, and a patient's employer is not theirs to write to.
     """
     recipients: List[EscalationRecipient] = []
 
@@ -381,6 +432,12 @@ def get_recipients_for_denial(denial: Any) -> List[EscalationRecipient]:
 
     if _is_erisa_likely(denial):
         recipients.append(_dol_ebsa_recipient())
+
+    if not getattr(denial, "professional_to_finish", False):
+        employer = _employer_recipient(denial)
+        if employer is not None:
+            recipients.append(employer)
+        recipients.append(_doctor_recipient())
 
     return recipients
 

@@ -1224,16 +1224,14 @@ async def test_a_drafting_task_that_raises_is_counted_and_the_done_frame_still_c
 async def test_a_letter_that_cannot_be_saved_is_counted_and_the_done_frame_still_comes():
     denial = await _make_denial(your_state="CA")
     recipients = [_recipient(f"kind{i}", f"Recipient {i}") for i in range(3)]
-    real_acreate = common_view_logic.RegulatorEscalation.objects.acreate
+    real_asave = common_view_logic.RegulatorEscalation.asave
 
-    async def flaky_acreate(**kwargs):
-        if kwargs["recipient_name"] == "Recipient 2":
+    async def flaky_asave(self, *args, **kwargs):
+        if self.recipient_name == "Recipient 2":
             raise RuntimeError("database went away")
-        return await real_acreate(**kwargs)
+        return await real_asave(self, *args, **kwargs)
 
-    with patch.object(
-        common_view_logic.RegulatorEscalation.objects, "acreate", new=flaky_acreate
-    ):
+    with patch.object(common_view_logic.RegulatorEscalation, "asave", new=flaky_asave):
         records = await _escalation_frames(denial, recipients, lambda r: "A letter.")
     done = _done_frame(records)
     assert done is not None, records

@@ -9,9 +9,10 @@ Fight Your Health Insurance Denial: Regulator Escalation Letters
 <div class="alert-box alert-box-info">
   <h3>📨 Regulator Escalation Packet</h3>
   <p style="font-size:1.05rem;">
-    We're drafting parallel cover letters you can send alongside your
-    appeal, addressed to the people who hold your plan accountable. Each
-    letter is tailored to its recipient's role.
+    These are letters you can send alongside your appeal, to the people who
+    hold your plan accountable and to others who can help. Each one is written
+    for its recipient, and nothing goes out until you've approved it and sent
+    it yourself.
   </p>
 </div>
 
@@ -71,19 +72,38 @@ Fight Your Health Insurance Denial: Regulator Escalation Letters
   </p>
 </div>
 {% endif %}
-<div class="alert-box" style="background:#f8f9fa; border:1px solid #dee2e6; padding:1rem;">
-  <h4 style="margin-top:0;">We'll generate {{ recipients_count }} letter{{ recipients_count|pluralize }} for:</h4>
-  <ul style="margin:0.5rem 0 0 1.5rem; line-height:1.6;">
+<form action="{% url 'escalation_packet' %}" method="post" id="escalation-choices" class="alert-box" style="background:#f8f9fa; border:1px solid #dee2e6; padding:1rem;">
+  {% csrf_token %}
+  <input type="hidden" name="email" value="{{ user_email }}">
+  <input type="hidden" name="denial_id" value="{{ denial_id }}">
+  <input type="hidden" name="semi_sekret" value="{{ semi_sekret }}">
+  <h4 style="margin-top:0;">Who should get a letter, and what may it say?</h4>
+  <p style="margin:0;">
+    We're writing {{ letters_count }} letter{{ letters_count|pluralize }}. To
+    change that, tick what you want and update your letters. A letter whose
+    sharing you change is written again, so save any edits you've made below
+    first.
+  </p>
+  <ul style="list-style:none; margin:0.75rem 0 1rem; padding:0; line-height:1.6;">
     {% for r in recipients %}
-      <li>
-        <strong>{{ r.name }}</strong>
+      <li style="margin-bottom:1rem;">
+        <label><input type="checkbox" name="recipient" value="{{ r.recipient_type }}"{% if r.selected %} checked{% endif %}> <strong>{{ r.name }}</strong></label>
         {% if r.phone %}<br><span style="font-size:0.9rem;">📞 {{ r.phone }}</span>{% endif %}
         {% if r.url %}<br><span style="font-size:0.9rem;">🔗 <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{% if r.recipient_type == 'doi' %}File your complaint online{% else %}{{ r.url }}{% endif %}</a></span>{% endif %}
         {% if r.rationale %}<br><span style="color:#555; font-size:0.9rem;">{{ r.rationale }}</span>{% endif %}
+        {% if r.shares %}
+        <fieldset style="border:0; margin:0.25rem 0 0 1.5rem; padding:0; font-size:0.9rem;">
+          <legend style="font-size:0.9rem; margin:0;">This letter may include:</legend>
+          {% for share in r.shares %}
+          <label style="display:block;"><input type="checkbox" name="share_{{ r.recipient_type }}" value="{{ share.key }}"{% if share.ticked %} checked{% endif %}> {{ share.label }}</label>
+          {% endfor %}
+        </fieldset>
+        {% endif %}
       </li>
     {% endfor %}
   </ul>
-</div>
+  <button type="submit" name="save_choices" value="1" class="fhi-button fhi-button-secondary">Update my letters</button>
+</form>
 
 {% comment %}
 With the state picker up, nothing is drafted until the person picks a state
@@ -199,6 +219,13 @@ would be lost with it (only its own Save button stores an edit).
         r.style.cssText = 'color:#555; font-size:0.95rem;';
         r.textContent = payload.rationale;
         wrapper.appendChild(r);
+      }
+      if (payload.facts_changed) {
+        const note = document.createElement('p');
+        note.style.cssText = 'font-weight:bold;';
+        note.textContent =
+          'Your case has changed since this letter was written. We kept your version, so check that it is still right.';
+        wrapper.appendChild(note);
       }
 
       const cloned = baseForm.cloneNode(true);

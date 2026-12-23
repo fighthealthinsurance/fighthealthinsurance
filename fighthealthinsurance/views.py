@@ -2436,7 +2436,14 @@ class GenerateEscalationPacket(View):
     editable letter per recipient.
     """
 
-    def _build(self, request, denial_id, email, semi_sekret, picked_state=""):
+    def _build(
+        self, request, denial_id, email, semi_sekret, picked_state="", choices=None
+    ):
+        from fighthealthinsurance.escalation_letters import (
+            plan_letters,
+            save_choices,
+            share_options,
+        )
         from fighthealthinsurance.escalation_addresses import (
             RECIPIENT_DOI,
             get_recipients_for_denial,
@@ -2476,7 +2483,6 @@ class GenerateEscalationPacket(View):
             denial.your_state = picked
             denial.state = picked
             denial.save(update_fields=["your_state", "state"])
-            recipients = get_recipients_for_denial(denial)
             # A known state is all the page was missing.
             wants_state = False
         # No state on file means no Department of Insurance letter; offer
@@ -2486,16 +2492,21 @@ class GenerateEscalationPacket(View):
             if wants_state
             else []
         )
+        if choices is not None:
+            save_choices(denial, *choices)
+        planned = plan_letters(denial)
         recipients_for_template = [
             {
-                "recipient_type": r.recipient_type,
-                "name": r.name,
-                "address": r.address,
-                "phone": r.phone,
-                "url": r.url,
-                "rationale": r.rationale,
+                "recipient_type": p.recipient.recipient_type,
+                "name": p.recipient.name,
+                "address": p.recipient.address,
+                "phone": p.recipient.phone,
+                "url": p.recipient.url,
+                "rationale": p.recipient.rationale,
+                "selected": p.selected,
+                "shares": share_options(denial, p),
             }
-            for r in recipients
+            for p in planned
         ]
         elems = {
             "denial_id": str(denial_id),
@@ -2512,6 +2523,7 @@ class GenerateEscalationPacket(View):
                 "semi_sekret": semi_sekret,
                 "recipients": recipients_for_template,
                 "recipients_count": len(recipients_for_template),
+                "letters_count": sum(p.selected for p in planned),
                 "state_choices": state_choices,
                 "state_for_medicaid": for_medicaid,
                 "overseer": public_plan_overseer(denial),
@@ -2538,11 +2550,21 @@ class GenerateEscalationPacket(View):
             request.POST.get("email"),
             request.POST.get("semi_sekret"),
             picked_state=request.POST.get("your_state", ""),
+            choices=self._choices(request.POST),
         )
+
+    @staticmethod
+    def _choices(posted):
+        """What the choices form says, or None when it was not the one sent."""
+        if "save_choices" not in posted:
+            return None
+        wanted = posted.getlist("recipient")
+        return wanted, {kind: posted.getlist(f"share_{kind}") for kind in wanted}
 
 
 class ChooseEscalationLetter(View):
-    """Persist the user's edited regulator letter and render the review page."""
+    """Save the person's edit of one letter and show its review page, where
+    they approve it (or take an approval back to edit it again)."""
 
     def post(self, request):
         form = core_forms.ChooseEscalationLetterForm(request.POST)
@@ -2560,22 +2582,24 @@ class ChooseEscalationLetter(View):
         if escalation is None:
             return HttpResponseRedirect(reverse("scan"))
 
-        from fighthealthinsurance.escalation_addresses import (
-            get_recipients_for_denial,
-            sanitize_http_url,
+        from fighthealthinsurance.escalation_addresses import sanitize_http_url
+        from fighthealthinsurance.escalation_letters import (
+            approval_stands,
+            approve_letter,
+            destination_digest,
+            end_approval,
+            planned_letter_for,
         )
 
         # Who we'd send this kind of letter to today. The draft can be older
         # than that: saved from a page left open, or its details not refreshed.
-        current = next(
-            (
-                r
-                for r in get_recipients_for_denial(escalation.for_denial)
-                if r.recipient_type == escalation.recipient_type
-                and r.name == escalation.recipient_name
-            ),
-            None,
-        )
+        planned = planned_letter_for(escalation)
+        current = planned.recipient if planned else None
+        problem = ""
+        if cleaned["action"] == "approve":
+            problem = approve_letter(escalation, planned, cleaned["destination"])
+        elif cleaned["action"] == "edit":
+            end_approval(escalation)
         address, phone, url = (
             (current.address, current.phone, current.url)
             if current
@@ -2593,6 +2617,13 @@ class ChooseEscalationLetter(View):
                 "letter_text": escalation.letter_text,
                 "recipient_name": escalation.recipient_name,
                 "recipient_is_current": current is not None,
+                "destination": destination_digest(current) if current else "",
+                "approved": approval_stands(escalation, planned),
+                "approval_problem": problem,
+                # An approval just made was given to the case as it is now.
+                "facts_changed": planned is not None
+                and planned.facts_changed
+                and escalation.facts_digest != planned.facts_digest,
                 "recipient_address": address,
                 "recipient_phone": phone,
                 # The stored URL is linkified in the template; never render

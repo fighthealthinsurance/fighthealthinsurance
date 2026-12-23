@@ -8420,15 +8420,18 @@ def get_denial_for_action(
 class EscalationPacketHelper:
     """Streaming generator for the regulator/executive escalation packet.
 
-    Produces one cover letter per recipient (state DOI, plan medical
-    director, DOL EBSA for ERISA plans) and persists each draft as a
-    `RegulatorEscalation` row keyed to the originating denial.
+    Writes one letter for each recipient the person wants one sent to
+    (escalation_letters) and keeps it as a `RegulatorEscalation` row.
     """
 
     @classmethod
     async def generate_escalation_letters(cls, parameters: dict) -> AsyncIterator[str]:
         """Async generator yielding JSON payloads, mirroring AppealsBackendHelper."""
-        from fighthealthinsurance.escalation_addresses import get_recipients_for_denial
+        from fighthealthinsurance.escalation_letters import (
+            PlannedLetter,
+            new_letter_row,
+            plan_letters,
+        )
         from fighthealthinsurance.generate_regulator_letter import (
             generate_regulator_letter,
         )
@@ -8464,7 +8467,7 @@ class EscalationPacketHelper:
         # so a LEFT JOIN against an un-matched denial blows up the whole
         # stream. ``prefetch_related("plan_source")`` is safe (separate
         # query, no JOIN) and avoids an extra round-trip when
-        # ``get_recipients_for_denial`` checks ERISA likelihood.
+        # ``plan_letters`` checks ERISA likelihood.
         try:
             denial = await Denial.objects.prefetch_related("plan_source").aget(
                 denial_id=denial_id,
@@ -8475,40 +8478,20 @@ class EscalationPacketHelper:
             yield json.dumps({"type": "error", "message": "Denial not found"}) + "\n"
             return
 
-        recipients = await database_sync_to_async(get_recipients_for_denial)(denial)
-        if not recipients:
+        # Only the letters the person wants. One already written is reused, so
+        # coming back to the page (or a refresh) doesn't write it again;
+        # plan_letters says when a new one is needed.
+        planned = await database_sync_to_async(plan_letters)(denial)
+        if not planned:
             yield json.dumps(
                 {"type": "error", "message": "No regulator recipients available"}
             ) + "\n"
             return
+        letters = [p for p in planned if p.selected]
+        written = [p for p in letters if p.written]
+        needing_generation = [p for p in letters if not p.written]
 
-        # Reuse any letters we've already drafted for this denial so that
-        # navigating back to the page (e.g. via the "Back to all regulator
-        # letters" button on the review screen, or a browser refresh) doesn't
-        # burn fresh ML calls and accumulate duplicate draft rows.
-        # A draft is reused only for the recipient it is addressed to: the
-        # state regulator changes with the state or the plan.
-        name_by_type = {r.recipient_type: r.name for r in recipients}
-        existing_by_type: dict[str, RegulatorEscalation] = {}
-        async for esc in RegulatorEscalation.objects.filter(
-            for_denial=denial,
-            hashed_email=hashed_email,
-            recipient_type__in=name_by_type,
-        ).order_by("-created"):
-            # Keep only the most recent draft per recipient type. Stop
-            # as soon as every relevant type has been covered so we don't
-            # scan unbounded history.
-            if esc.recipient_name != name_by_type[esc.recipient_type]:
-                continue
-            existing_by_type.setdefault(esc.recipient_type, esc)
-            if len(existing_by_type) == len(name_by_type):
-                break
-
-        needing_generation = [
-            r for r in recipients if r.recipient_type not in existing_by_type
-        ]
-
-        # ``total`` is every recipient the packet must contain, not just the
+        # ``total`` is every letter the packet must contain, not just the
         # ones still needing an ML call, so the page can tell a full packet
         # from a partial one.
         yield json.dumps(
@@ -8518,16 +8501,16 @@ class EscalationPacketHelper:
                 "message": (
                     f"Generating {len(needing_generation)} regulator letter(s)..."
                 ),
-                "total": len(recipients),
-                "cached": len(existing_by_type),
+                "total": len(letters),
+                "cached": len(written),
                 "generating": len(needing_generation),
             }
         ) + "\n"
 
         # Stream existing drafts first so the user sees them immediately
         # without waiting on the ML calls for the still-missing recipients.
-        for recipient in recipients:
-            existing = existing_by_type.get(recipient.recipient_type)
+        for p in written:
+            recipient, existing = p.recipient, p.row
             if existing is None:
                 continue
             # The letter is reused; where to send it is what we know now.
@@ -8559,33 +8542,42 @@ class EscalationPacketHelper:
                     "recipient_url": existing.recipient_url,
                     "rationale": recipient.rationale,
                     "content": existing.letter_text,
+                    "facts_changed": p.facts_changed,
                 }
             ) + "\n"
 
         use_external = bool(getattr(denial, "use_external", False))
 
-        async def _draft(recipient):
+        async def _draft(p: PlannedLetter):
             # One recipient's failure, never the stream's: raising out of
             # here skips the done frame, and the page is left with no
             # complete flag and no count for the run.
+            recipient = p.recipient
+            row = p.row
+            text = None
             try:
+                if row is None:
+                    # Saved before the writing starts, so that a choice made
+                    # while it runs is the newer row and wins.
+                    row = new_letter_row(denial, p)
+                    await row.asave()
                 text = await generate_regulator_letter(
-                    denial, recipient, use_external=use_external
+                    denial, recipient, use_external=use_external, shares=p.shares
                 )
             except Exception:
                 logger.opt(exception=True).warning(
                     f"escalation letter for {recipient.recipient_type} raised"
                 )
-                text = None
-            return recipient, text
+            return p, row, text
 
-        tasks = [asyncio.create_task(_draft(r)) for r in needing_generation]
+        tasks = [asyncio.create_task(_draft(p)) for p in needing_generation]
         generated = 0
         failed_names: list[str] = []
         try:
             for fut in asyncio.as_completed(tasks):
-                recipient, letter_text = await fut
-                if not letter_text:
+                p, escalation, letter_text = await fut
+                recipient = p.recipient
+                if escalation is None or not letter_text:
                     failed_names.append(recipient.name)
                     yield json.dumps(
                         {
@@ -8602,16 +8594,19 @@ class EscalationPacketHelper:
                     continue
 
                 try:
-                    escalation = await RegulatorEscalation.objects.acreate(
-                        for_denial=denial,
-                        hashed_email=hashed_email,
-                        recipient_type=recipient.recipient_type,
-                        recipient_name=recipient.name,
+                    # Another tab may have written this letter meanwhile, and
+                    # the person may have edited it: that one stays.
+                    await RegulatorEscalation.objects.filter(
+                        pk=escalation.pk, letter_text=""
+                    ).aupdate(
                         recipient_address=recipient.address,
                         recipient_phone=recipient.phone,
                         recipient_url=recipient.url,
                         letter_text=letter_text,
+                        facts_digest=p.facts_digest,
+                        mod_date=timezone.now(),
                     )
+                    await escalation.arefresh_from_db()
                 except Exception:
                     logger.opt(exception=True).warning(
                         f"could not save the {recipient.recipient_type} letter"
@@ -8641,7 +8636,7 @@ class EscalationPacketHelper:
                         "recipient_phone": recipient.phone,
                         "recipient_url": recipient.url,
                         "rationale": recipient.rationale,
-                        "content": letter_text,
+                        "content": escalation.letter_text,
                     }
                 ) + "\n"
                 generated += 1
@@ -8653,23 +8648,23 @@ class EscalationPacketHelper:
                 if not t.done():
                     t.cancel()
 
-        delivered = generated + len(existing_by_type)
-        complete = delivered == len(recipients) and not failed_names
+        delivered = generated + len(written)
+        complete = delivered == len(letters) and not failed_names
         yield json.dumps(
             {
                 "type": "status",
                 "phase": "done",
-                "total": len(recipients),
+                "total": len(letters),
                 "generated": generated,
-                "cached": len(existing_by_type),
+                "cached": len(written),
                 "failed": len(failed_names),
                 "failed_names": failed_names,
                 "complete": complete,
                 "message": (
-                    f"All {len(recipients)} regulator letter(s) are ready."
+                    f"All {len(letters)} regulator letter(s) are ready."
                     if complete
                     else (
-                        f"{delivered} of {len(recipients)} regulator letters are "
+                        f"{delivered} of {len(letters)} regulator letters are "
                         f"ready. We could not write the rest."
                     )
                 ),

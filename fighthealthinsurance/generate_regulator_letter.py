@@ -4,10 +4,12 @@ ML-driven generation of regulator-friendly cover letters.
 Given a Denial and an EscalationRecipient (from
 `fighthealthinsurance.escalation_addresses`), produces a one-shot cover
 letter tailored to that recipient's role: state DOI, plan medical
-director, or DOL EBSA. Each recipient type gets a different prompt so
+director, DOL EBSA, employer or the person's doctor. Each recipient type gets a different prompt so
 the letter cites the right regulatory framing — investigation /
 external-review for DOI, peer-to-peer clinical review for the medical
-director, ERISA § 503 / fiduciary duty for DOL EBSA.
+director, ERISA § 503 / fiduciary duty for DOL EBSA. What the person did
+not allow a recipient to be told (escalation_letters) stays out of its
+prompt, rather than in it with an instruction not to repeat it.
 
 We reuse `model.generate_prior_auth_response` because, like prior auths,
 these are short letters (rather than long appeal letters that benefit
@@ -19,18 +21,29 @@ patient unless the denial is being finished by a professional.
 import asyncio
 import datetime
 import time
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from loguru import logger
 
+from fighthealthinsurance.denial_history_consent import ahistory_may_be_used
 from fighthealthinsurance.escalation_addresses import (
     APPEAL_LEVEL_FINAL,
     APPEAL_LEVEL_SECOND,
+    RECIPIENT_DOCTOR,
     RECIPIENT_DOI,
     RECIPIENT_DOL_EBSA,
+    RECIPIENT_EMPLOYER,
     RECIPIENT_MEDICAL_DIRECTOR,
     EscalationRecipient,
     appeal_level,
+)
+from fighthealthinsurance.escalation_letters import (
+    SHARE_ANSWERS,
+    SHARE_CARE,
+    SHARE_DENIAL_LETTER,
+    SHARE_HEALTH_HISTORY,
+    allowed_shares,
+    share_policy,
 )
 from fighthealthinsurance.context_utils import truncate_at_boundary
 from fighthealthinsurance.env_utils import get_env_variable
@@ -56,7 +69,8 @@ LETTER_GRACE_SECONDS = 10.0
 # professional's voice even when the letter is from the patient.
 REGULATOR_LETTER_SYSTEM_PROMPT = (
     "You write short, formal cover letters about health insurance denials to "
-    "insurance regulators and health-plan executives. Write in the voice the "
+    "insurance regulators, health-plan executives, and others who can help the "
+    "patient. Write in the voice the "
     "prompt specifies (the patient, or the treating professional), keep a "
     "factual and restrained tone, cite only statutes and facts that appear in "
     "the prompt, and output only the letter text."
@@ -79,6 +93,7 @@ _MEDICAL_DIRECTOR_FRAMING = (
     "describe the patient's condition and the medical necessity of the "
     "service. Request a peer-to-peer review with the treating clinician "
     "and ask the medical director to personally re-examine the denial. "
+    "Say that this letter supports the appeal and is not itself an appeal. "
     "Use a clinical, collegial tone."
 )
 
@@ -96,6 +111,26 @@ _DOL_EBSA_FRAMING = (
     "Tone: factual, formal, restrained."
 )
 
+_EMPLOYER_FRAMING = (
+    "Frame this letter as a request for help to the benefits administrator "
+    "of the employer or union that sponsors the plan. Say that a claim was "
+    "denied, and ask them to (1) press the insurer or claims administrator "
+    "about it, (2) send the plan document and the summary plan description, "
+    "and say how to get the claim file, and (3) say who makes the final "
+    "decision on appeals under the plan. Ask them to keep the matter "
+    "confidential. Tone: friendly, brief, businesslike."
+)
+
+_DOCTOR_FRAMING = (
+    "Frame this letter as a request to the patient's own doctor for help "
+    "with the appeal. Ask the doctor to (1) ask the insurer for a "
+    "peer-to-peer review, (2) write a letter of medical necessity that "
+    "answers the plan's reason for the denial, when one is given below, and "
+    "(3) send copies of the records that support it. Address it to "
+    "{{Doctor's Name}}. Tone: warm, brief, and easy for a busy office to act "
+    "on."
+)
+
 _DEFAULT_FRAMING = (
     "Frame this letter as a respectful request for the recipient to "
     "review the denial."
@@ -105,6 +140,8 @@ _FRAMING_BY_RECIPIENT_TYPE = {
     RECIPIENT_DOI: _DOI_FRAMING,
     RECIPIENT_MEDICAL_DIRECTOR: _MEDICAL_DIRECTOR_FRAMING,
     RECIPIENT_DOL_EBSA: _DOL_EBSA_FRAMING,
+    RECIPIENT_EMPLOYER: _EMPLOYER_FRAMING,
+    RECIPIENT_DOCTOR: _DOCTOR_FRAMING,
 }
 
 # The one concrete ask each letter must close with, per recipient.
@@ -121,6 +158,12 @@ _ASK_BY_RECIPIENT_TYPE = {
     RECIPIENT_DOL_EBSA: (
         "an EBSA review of the plan's compliance and an inquiry if appropriate"
     ),
+    RECIPIENT_EMPLOYER: (
+        "help getting the plan to look at this claim again, and the plan " "documents"
+    ),
+    RECIPIENT_DOCTOR: (
+        "a peer-to-peer call with the insurer and a letter of medical necessity"
+    ),
 }
 _DEFAULT_ASK = "a review of the denial"
 
@@ -132,6 +175,10 @@ _ROLE_LABEL_BY_RECIPIENT_TYPE = {
     RECIPIENT_DOL_EBSA: (
         "U.S. Department of Labor, Employee Benefits Security Administration"
     ),
+    RECIPIENT_EMPLOYER: (
+        "benefits administrator for the employer or union that sponsors the plan"
+    ),
+    RECIPIENT_DOCTOR: "the patient's own treating doctor",
 }
 
 # Where the internal appeals stand (escalation_addresses.appeal_level). A
@@ -154,6 +201,7 @@ _DEFAULT_APPEAL_STATUS = (
 # How much of the denial letter to quote. Cut at a sentence/paragraph
 # boundary so the excerpt reads as a coherent document, not a torn page.
 DENIAL_EXCERPT_MAX_CHARS = 4000
+HEALTH_HISTORY_MAX_CHARS = 4000
 
 
 def _letter_is_from_professional(denial: Any, professional: Optional[bool]) -> bool:
@@ -166,6 +214,9 @@ def make_regulator_letter_prompt(
     denial: Any,
     recipient: EscalationRecipient,
     professional: Optional[bool] = None,
+    shares: Optional[Iterable[str]] = None,
+    health_history: str = "",
+    today: Optional[datetime.date] = None,
 ) -> str:
     """Build the prompt for a single regulator/executive cover letter.
 
@@ -173,7 +224,16 @@ def make_regulator_letter_prompt(
     denial's ``professional_to_finish`` flag (the same signal the appeal
     itself uses), so the cover letter and the appeal it accompanies are
     written by the same person.
+
+    ``shares`` is what the person lets this recipient be told
+    (escalation_letters.SHARE_*); None means that recipient's defaults. The
+    caller passes ``health_history`` only when it may be used, and it still
+    goes in only if ``shares`` allows it.
     """
+    kind = recipient.recipient_type
+    share = set(
+        share_policy(kind).default if shares is None else allowed_shares(kind, shares)
+    )
     framing = _FRAMING_BY_RECIPIENT_TYPE.get(recipient.recipient_type, _DEFAULT_FRAMING)
     ask = _ASK_BY_RECIPIENT_TYPE.get(recipient.recipient_type, _DEFAULT_ASK)
     role_label = _ROLE_LABEL_BY_RECIPIENT_TYPE.get(
@@ -225,21 +285,44 @@ def make_regulator_letter_prompt(
     if plan_id:
         extras.append(f"- Plan ID: {plan_id}")
 
-    extras_block = "\n".join(extras)
+    summary = [f"- Insurance company: {insurance_company}"]
+    if SHARE_CARE in share:
+        key_facts = "insurance company, procedure, diagnosis, and claim id"
+        summary += [f"- Procedure: {procedure}", f"- Diagnosis: {diagnosis}"]
+    else:
+        key_facts = (
+            "insurance company and claim id. Do NOT name or hint at any "
+            "treatment, procedure, drug, diagnosis or health condition, and "
+            "leave no placeholder for one: the patient has chosen to keep "
+            "those private from this recipient"
+        )
+    summary += [f"- Claim id: {claim_id}", *extras]
+    summary_block = "\n".join(summary)
     if recipient.address:
         address = recipient.address
     elif recipient.recipient_type == RECIPIENT_DOI:
         # Filed on the regulator's complaint page (escalation_addresses).
         address = "(none: this goes in through their website, so leave it out)"
+    elif recipient.recipient_type == RECIPIENT_DOCTOR:
+        address = "(none on file, so leave it out)"
     else:
         address = "(see denial letter for address)"
     appeal_status = _APPEAL_STATUS_BY_LEVEL.get(
         appeal_level(denial) or "", _DEFAULT_APPEAL_STATUS
     )
 
-    qa_context = getattr(denial, "qa_context", "") or ""
-    denial_text = getattr(denial, "denial_text", "") or ""
-    denial_excerpt = truncate_at_boundary(denial_text, DENIAL_EXCERPT_MAX_CHARS)
+    sections = []
+    if SHARE_ANSWERS in share:
+        qa_context = getattr(denial, "qa_context", "") or ""
+        sections.append(f"Patient context (Q&A): {qa_context or '(none provided)'}")
+    if SHARE_HEALTH_HISTORY in share and health_history:
+        history = truncate_at_boundary(health_history, HEALTH_HISTORY_MAX_CHARS)
+        sections.append(f"Patient's health history:\n{history}")
+    if SHARE_DENIAL_LETTER in share:
+        denial_text = getattr(denial, "denial_text", "") or ""
+        excerpt = truncate_at_boundary(denial_text, DENIAL_EXCERPT_MAX_CHARS)
+        sections.append(f"Denial letter excerpt:\n{excerpt}")
+    sections_block = "\n\n".join(sections)
 
     prompt = f"""\
 Write a one-page cover letter from {author} to the recipient below.
@@ -262,25 +345,17 @@ Important rules:
 - Where a value below is shown in [square brackets] it is unknown: keep
   a bracketed placeholder for the user to fill in rather than inventing
   one.
-- Keep the tone professional and restrained. This is being read by a
-  regulator or executive, not the insurer.
+- Keep the tone professional and restrained. This is being read by the
+  recipient above, not the insurer's appeals department.
 - End with one concrete ask: {ask}.
-- Reference the denial below by its key facts: insurance company,
-  procedure, diagnosis, and claim id.
+- Reference the denial below by its key facts: {key_facts}.
 
 Denial summary:
-- Insurance company: {insurance_company}
-- Procedure: {procedure}
-- Diagnosis: {diagnosis}
-- Claim id: {claim_id}
-{extras_block}
+{summary_block}
 
-Patient context (Q&A): {qa_context or "(none provided)"}
+{sections_block}
 
-Denial letter excerpt:
-{denial_excerpt}
-
-Today's date is {datetime.date.today().isoformat()}.
+Today's date is {(today or datetime.date.today()).isoformat()}.
 
 Write the letter now. Output only the letter text — no preamble, no
 explanation, no markdown headings.
@@ -367,19 +442,30 @@ async def generate_regulator_letter(
     recipient: EscalationRecipient,
     use_external: bool = False,
     professional: Optional[bool] = None,
+    shares: Optional[Iterable[str]] = None,
 ) -> Optional[str]:
     """
     Generate a single regulator/executive cover letter for the denial.
 
     ``professional`` picks the letter's voice; when None it follows the
     denial's ``professional_to_finish`` flag, as in
-    ``make_regulator_letter_prompt``.
+    ``make_regulator_letter_prompt``, which also explains ``shares``.
 
     Returns the letter text, or None if no model is available or
     generation failed.
     """
     professional = _letter_is_from_professional(denial, professional)
-    prompt = make_regulator_letter_prompt(denial, recipient, professional=professional)
+    history = ""
+    if shares is not None and SHARE_HEALTH_HISTORY in set(shares):
+        if await ahistory_may_be_used(denial):
+            history = denial.health_history or ""
+    prompt = make_regulator_letter_prompt(
+        denial,
+        recipient,
+        professional=professional,
+        shares=shares,
+        health_history=history,
+    )
     models = _letter_backends(use_external)
     if not models:
         logger.warning("No chat backends available for regulator letter generation")

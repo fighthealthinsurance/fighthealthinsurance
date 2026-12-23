@@ -505,6 +505,12 @@ class ChooseEscalationLetterForm(DenialRefForm):
     letter_text = forms.CharField(
         widget=forms.Textarea(attrs={"class": "appeal_text"}), required=True
     )
+    # Which button of the review page was pressed, if it was one of these.
+    action = forms.ChoiceField(
+        choices=[("approve", "Approve"), ("edit", "Edit")], required=False
+    )
+    # escalation_letters.destination_digest of the recipient that page showed.
+    destination = forms.CharField(required=False, max_length=64)
 
 
 class FaxNumberCheckMixin:

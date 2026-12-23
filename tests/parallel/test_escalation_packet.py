@@ -161,7 +161,7 @@ class EscalationAddressesTest(TestCase):
         denial = _FakeDenial(state="", insurance_company="Cigna")
         recipients = get_recipients_for_denial(denial)
         types = [r.recipient_type for r in recipients]
-        self.assertEqual(types, ["medical_director"])
+        self.assertEqual(types, ["medical_director", "doctor"])
         self.assertIn("Cigna", recipients[0].name)
 
     @patch("fighthealthinsurance.escalation_addresses.get_state_help_by_abbreviation")
@@ -252,10 +252,15 @@ class EscalationAddressesTest(TestCase):
         self.assertIn("dol_ebsa", types)
 
 
-def _recipient_types(**kwargs):
+def _all_recipient_types(**kwargs):
     return {
         r.recipient_type for r in get_recipients_for_denial(_FakeDenial(**kwargs))
     }
+
+
+def _recipient_types(**kwargs):
+    """The plan's own medical director and regulators."""
+    return _all_recipient_types(**kwargs) - {"employer", "doctor"}
 
 
 class RecipientRoutingByPlanTest(TestCase):
@@ -284,6 +289,22 @@ class RecipientRoutingByPlanTest(TestCase):
                     _recipient_types(state="NY", plan_sources=(source,)),
                     regulators | {"medical_director"},
                 )
+
+    def test_only_a_plan_from_a_job_brings_in_the_employer(self):
+        expected = {
+            "Employer -- Private": True,
+            "Union": True,
+            "Employer -- State Government": True,
+            "Employer -- Federal Government": True,
+            "State Marketplace / Affordable Care Act": False,
+            "Medicare Regular": False,
+            "Medicaid": False,
+            "Don't know": False,
+        }
+        for source, offered in expected.items():
+            with self.subTest(source=source):
+                types = _all_recipient_types(state="NY", plan_sources=(source,))
+                self.assertEqual("employer" in types, offered)
 
     def test_a_self_funded_employer_plan_skips_the_state(self):
         types = _recipient_types(
@@ -1173,8 +1194,8 @@ class EscalationPacketViewTest(TestCase):
         self.denial.save()
         response = self._post_packet(your_state="NY")
         self.assertNotContains(response, 'id="escalation-state-picker"')
-        self.assertContains(response, "letters for:")
-        self.assertEqual(response.context["recipients_count"], 2)
+        names = [r["recipient_type"] for r in response.context["recipients"]]
+        self.assertIn(RegulatorEscalation.RECIPIENT_DOI, names)
 
     def test_escalation_packet_saves_the_state_mirror_too(self):
         self.denial.your_state = ""
@@ -1352,12 +1373,12 @@ class EscalationPacketViewTest(TestCase):
         response = self._review_state_letter(current.name)
         self.assertNotContains(response, "https://example.com/old")
         self.assertContains(response, current.url)
-        self.assertContains(response, "ready to send")
+        self.assertContains(response, "Approve this letter")
 
     def test_review_page_flags_a_letter_to_a_former_recipient(self):
         response = self._review_state_letter("California Department of Insurance")
         self.assertContains(response, 'id="escalation-recipient-changed"')
-        self.assertNotContains(response, "ready to send")
+        self.assertNotContains(response, "Approve this letter")
 
     def test_review_page_does_not_linkify_non_http_stored_url(self):
         """Stored recipient URLs are linkified on the review page; a
@@ -1432,8 +1453,10 @@ class EscalationStreamReusesExistingTest(TestCase):
             denial_text="some denial",
             hashed_email=Denial.get_hashed_email(self.email),
             insurance_company="Aetna",
-            # No state -> only the medical_director recipient is built.
+            # No state, and a clinician finishing it -> only the
+            # medical_director recipient is built.
             your_state="",
+            professional_to_finish=True,
         )
 
     def _params(self):
@@ -1555,7 +1578,7 @@ class EscalationStreamReusesExistingTest(TestCase):
             letter_text="Existing MD letter.",
         )
 
-        async def fake_llm(denial, recipient, use_external=False):
+        async def fake_llm(denial, recipient, **kwargs):
             return f"Fresh letter for {recipient.recipient_type}"
 
         with patch(
@@ -1591,7 +1614,7 @@ class EscalationStreamReusesExistingTest(TestCase):
         )
 
     def test_fresh_run_generates_one_row_per_recipient(self):
-        async def fake_llm(denial, recipient, use_external=False):
+        async def fake_llm(denial, recipient, **kwargs):
             return f"Letter for {recipient.recipient_type}"
 
         with patch(

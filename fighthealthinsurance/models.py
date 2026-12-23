@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import json
 import os
 import re
 import sys
@@ -4198,23 +4199,28 @@ class IntakeResumePoint(models.Model):
 
 class RegulatorEscalation(ExportModelOperationsMixin("RegulatorEscalation"), models.Model):  # type: ignore
     """
-    Tracks an escalation packet generated alongside an appeal.
+    One letter of the packet a person can send alongside an appeal.
 
-    A packet is a set of cover letters addressed in parallel to the regulator(s)
-    that oversee the plan: the state Department of Insurance / insurance
-    commissioner, the plan's medical director, and (for ERISA self-funded plans)
-    the U.S. Department of Labor's Employee Benefits Security Administration
-    (EBSA). Each entry stores the recipient metadata, the AI-generated draft,
-    and the user-chosen / edited final text.
+    The packet is a set of letters, each written for its own recipient: the
+    state insurance regulator, the plan's medical director, the U.S. Department
+    of Labor (EBSA) for ERISA plans, the employer's benefits administrator and
+    the person's own doctor. Each row stores one letter: who it is to, the
+    person's choices about it (escalation_letters), the draft or their edit of
+    it, and their approval. A row with no text is a choice whose letter is not
+    written yet.
     """
 
     RECIPIENT_DOI = "doi"
     RECIPIENT_MEDICAL_DIRECTOR = "medical_director"
     RECIPIENT_DOL_EBSA = "dol_ebsa"
+    RECIPIENT_EMPLOYER = "employer"
+    RECIPIENT_DOCTOR = "doctor"
     RECIPIENT_CHOICES = [
         (RECIPIENT_DOI, "State DOI / Insurance Commissioner"),
         (RECIPIENT_MEDICAL_DIRECTOR, "Plan Medical Director"),
         (RECIPIENT_DOL_EBSA, "DOL EBSA (ERISA)"),
+        (RECIPIENT_EMPLOYER, "Employer Benefits Administrator"),
+        (RECIPIENT_DOCTOR, "Treating Doctor"),
     ]
 
     id = models.AutoField(primary_key=True)
@@ -4232,6 +4238,21 @@ class RegulatorEscalation(ExportModelOperationsMixin("RegulatorEscalation"), mod
     chosen = models.BooleanField(default=False)
     edited = models.BooleanField(default=False)
     sent = models.BooleanField(default=False)
+    # Whether the person wants this letter.
+    selected = models.BooleanField(default=True, db_default=True)
+    # What the letter may share (escalation_letters.SHARE_*). NULL on letters
+    # from before people could choose.
+    disclosures = models.JSONField(null=True, blank=True)
+    # A fingerprint of what the draft was written from; empty when unknown.
+    facts_digest = models.CharField(
+        max_length=64, blank=True, default="", db_default=""
+    )
+    # Read is_approved, not these: a later change to the letter ends the
+    # approval without touching them.
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_digest = models.CharField(
+        max_length=64, blank=True, default="", db_default=""
+    )
     created = models.DateTimeField(auto_now_add=True)
     mod_date = models.DateTimeField(auto_now=True)
 
@@ -4243,6 +4264,27 @@ class RegulatorEscalation(ExportModelOperationsMixin("RegulatorEscalation"), mod
 
     def __str__(self):
         return f"RegulatorEscalation({self.recipient_type}) for denial {self.for_denial_id}"
+
+    def approval_fingerprint(self) -> str:
+        """The exact letter and destination an approval covers."""
+        covered = [
+            self.recipient_type,
+            self.recipient_name,
+            self.recipient_address,
+            self.recipient_phone,
+            self.recipient_url,
+            # A browser sends a text box back with its own line endings.
+            self.letter_text.replace("\r\n", "\n"),
+        ]
+        return hashlib.sha256(json.dumps(covered).encode("utf-8")).hexdigest()
+
+    @property
+    def is_approved(self) -> bool:
+        """Whether the person approved this letter as it stands now."""
+        return (
+            self.approved_at is not None
+            and self.approved_digest == self.approval_fingerprint()
+        )
 
 
 class Appeal(OutcomeFieldsMixin, ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignore
