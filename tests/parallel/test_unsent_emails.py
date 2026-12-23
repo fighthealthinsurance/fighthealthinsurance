@@ -391,6 +391,18 @@ class StripeSendsTheEventAgainTest(TestCase):
         (email,) = sent_to_patient()
         self.assertIn(VerificationToken.objects.get().token, email.body)
 
+    def test_an_activation_link_sent_before_the_event_keeps_working(self):
+        paid = self.paid_subscription()
+        fhi_emails.send_verification_email(None, get_user_model().objects.get())
+        link = VerificationToken.objects.get().token
+        with patch.object(
+            fhi_emails, "send_verification_email", side_effect=RuntimeError("no user")
+        ), self.assertRaises(RuntimeError):
+            self.deliver(**paid)
+        self.deliver(**paid)
+        self.assertEqual(VerificationToken.objects.get().token, link)
+        self.assertEqual(len(sent_to_patient()), 1)
+
 
 class UnsentEmailsPageTest(TestCase):
     URL = reverse("unsent_emails")

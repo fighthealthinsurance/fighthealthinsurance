@@ -63,7 +63,7 @@ class StripeWebhookTests(TestCase):
 
         # Verify the handler was called
         mock_handler.assert_called_once_with(
-            self.client, "session_data", retrying=False
+            self.client, "session_data", retry_of=None
         )
 
         # Verify an event record was created

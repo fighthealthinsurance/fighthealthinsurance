@@ -4,6 +4,7 @@ Stripe webhook handling helpers for Fight Health Insurance.
 Provides utilities for processing Stripe payment webhooks.
 """
 
+import datetime
 from typing import Any, Optional
 from urllib.parse import urlencode
 
@@ -38,7 +39,7 @@ class StripeWebhookHelper:
 
     @staticmethod
     def handle_checkout_session_completed(
-        request: Any, session: Any, retrying: bool = False
+        request: Any, session: Any, retry_of: Optional[datetime.datetime] = None
     ) -> None:
         """
         Handle a completed Stripe checkout session.
@@ -51,8 +52,8 @@ class StripeWebhookHelper:
         Args:
             request: Django request object
             session: Stripe session object or dict
-            retrying: This event failed before, and any email it had was
-                neither sent nor kept.
+            retry_of: When this event first came, if it failed then and any
+                email it had was neither sent nor kept.
         """
         try:
             # Handle both Stripe object and dict access patterns
@@ -94,9 +95,12 @@ class StripeWebhookHelper:
                     user = ProfessionalUser.objects.get(
                         id=metadata.get("professional_id")
                     ).user
-                    if retrying:
-                        # Left by the first try, it would read as already sent.
-                        VerificationToken.objects.filter(user=user).delete()
+                    if retry_of:
+                        # One left by the first try would read as already sent.
+                        # An older one's email did go out.
+                        VerificationToken.objects.filter(
+                            user=user, created_at__gte=retry_of
+                        ).delete()
                     fhi_emails.send_verification_email(
                         request,
                         user,
@@ -197,7 +201,7 @@ class StripeWebhookHelper:
 
     @staticmethod
     def handle_checkout_session_expired(
-        request: Any, session: Any, retrying: bool = False
+        request: Any, session: Any, retry_of: Optional[datetime.datetime] = None
     ) -> None:
         """
         Handle an expired Stripe checkout session.
@@ -208,8 +212,8 @@ class StripeWebhookHelper:
         Args:
             request: Django request object
             session: Stripe session object or dict
-            retrying: This event failed before, and any email it had was
-                neither sent nor kept.
+            retry_of: When this event first came, if it failed then and any
+                email it had was neither sent nor kept.
         """
         try:
             logger.debug(f"Checkout session expired: {session}")
@@ -280,7 +284,7 @@ class StripeWebhookHelper:
 
             # Left by the first try, this session's own record is no duplicate.
             resuming = (
-                retrying
+                retry_of is not None
                 and existing_session is not None
                 and existing_session.session_id == session_id
             )
@@ -389,16 +393,17 @@ class StripeWebhookHelper:
             logger.info(f"Stripe event {event_id} failed before; trying it again")
 
         reference = _session_id(event.data.object) or ""
+        retry_of = None if created else webhook_event.created_at
         try:
             if webhook_event.email_queued:
                 send_again_for(reference)
             elif event.type == "checkout.session.completed":
                 StripeWebhookHelper.handle_checkout_session_completed(
-                    request, event.data.object, retrying=not created
+                    request, event.data.object, retry_of=retry_of
                 )
             elif event.type == "checkout.session.expired":
                 StripeWebhookHelper.handle_checkout_session_expired(
-                    request, event.data.object, retrying=not created
+                    request, event.data.object, retry_of=retry_of
                 )
             else:
                 logger.debug(f"Unhandled stripe event type {event.type}")

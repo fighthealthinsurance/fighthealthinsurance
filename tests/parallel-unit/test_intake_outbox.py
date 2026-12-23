@@ -7,6 +7,7 @@ review-7/8 regressions."""
 import asyncio
 import contextlib
 import datetime
+import smtplib
 import tempfile
 import uuid
 from unittest.mock import AsyncMock, Mock, patch
@@ -17,6 +18,7 @@ from django.core.files.storage import FileSystemStorage
 from django.db import transaction
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
+from loguru import logger
 
 from fighthealthinsurance import common_view_logic, intake_outbox
 from fighthealthinsurance.models import Denial, IntakeJourneyEvent, PlanDocuments
@@ -603,6 +605,36 @@ class TestNudge(TransactionTestCase):
         again, send = self._send(denial)
         assert again is False
         send.assert_not_awaited()
+
+    def test_a_failed_nudge_logs_why_without_the_persons_mailbox(self):
+        from asgiref.sync import async_to_sync
+        from temporalio.exceptions import ApplicationError
+
+        from fighthealthinsurance import intake_journey_core
+        from fighthealthinsurance.activities import intake_journey
+
+        denial = _make_denial(8136)
+        logged = []
+        # As in production, where tracebacks don't show variables.
+        sink = logger.add(logged.append, level="ERROR", diagnose=False)
+        try:
+            with (
+                patch.object(
+                    intake_journey_core,
+                    "_asend_message",
+                    new_callable=AsyncMock,
+                    side_effect=smtplib.SMTPDataError(550, b"no such user person"),
+                ),
+                pytest.raises(ApplicationError),
+            ):
+                async_to_sync(intake_journey.send_abandonment_nudge)(
+                    denial.hashed_email, str(denial.uuid)
+                )
+        finally:
+            logger.remove(sink)
+        (entry,) = logged
+        assert "no such user p*****" in entry
+        assert "user person" not in entry
 
     def test_the_nudge_links_back_to_the_case_without_naming_it(self):
         import hashlib
