@@ -73,13 +73,14 @@ class PrivacyPolicyNamesTheSearchServicesTest(TestCase):
         text = " ".join(bullet.get_text(" ").split())
         self.assertIn(
             "searches may be conducted using external services (like PubMed, "
-            "OpenRouter web search, and similar services)",
+            "OpenRouter web search, Serpent API, and similar services)",
             text,
         )
         self.assertIn(
             "In chat, what is searched for can be decided automatically by the "
             "AI assistant; in the appeal flow, the search is normally just the "
-            "procedure and diagnosis.",
+            "procedure and diagnosis, sometimes with the name of the insurance "
+            "company.",
             text,
         )
 
@@ -90,6 +91,6 @@ class AboutAiPageDisclosesSearchesTest(TestCase):
         text = " ".join(BeautifulSoup(body, "html.parser").get_text(" ").split())
         self.assertIn(
             "Searches may be conducted using external services (like PubMed, "
-            "OpenRouter web search, and similar) either way.",
+            "OpenRouter web search, Serpent API, and similar) either way.",
             text,
         )

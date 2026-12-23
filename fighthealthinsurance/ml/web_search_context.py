@@ -1,5 +1,9 @@
 """Web search results as extra citations for an appeal, from OpenRouter's
-web search (``OpenRouterWebSearch`` in ml_models.py).
+web search (``OpenRouterWebSearch`` in ml_models.py) and Serpent API's
+(ml/serpent_search.py). Both search for the treatment; Serpent's also for the
+insurance company with the procedure and with the diagnosis. Either works
+without the other; with both, they run at once and their results are judged
+together.
 
 Why: the citation backends (Perplexity) write their citations themselves,
 and the other sources (CMS, ECRI, the microsites) cover what they cover.
@@ -25,10 +29,13 @@ at least two plainly on topic, the ones only probably on topic are left out
 too; with fewer, they are kept and labelled probably off topic, for the
 letter's model to weigh (research_judging.focus).
 
-Data protection: the search is sent the denial's procedure and diagnosis
-only, never the letter, the history or anything about the person: the same
-terms a PubMed search sends, so like the PubMed search it runs whether or
-not the person allowed outside models. The judges are sent the page's
+Data protection: OpenRouter's search is sent the denial's procedure and
+diagnosis only, never the letter, the history or anything about the person:
+the same terms a PubMed search sends, so like the PubMed search it runs
+whether or not the person allowed outside models. Serpent's is sent those and
+the insurance company's name, and that only as our own InsuranceCompany table
+has it: ``Denial.insurance_company`` is text people type and can hold
+anything, so it is never sent. The judges are sent the page's
 public title and excerpt and the same procedure and diagnosis, as research
 judging is, and as there Jev (an outside service) is asked only with the
 person's external-models consent (``Denial.use_external``, read again from
@@ -39,11 +46,12 @@ text.
 import asyncio
 import re
 import time
+from itertools import zip_longest
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from loguru import logger
 
-from fighthealthinsurance.ml import llm_usage, research_judging
+from fighthealthinsurance.ml import llm_usage, research_judging, serpent_search
 from fighthealthinsurance.ml.ml_models import WebCitation
 from fighthealthinsurance.ml.ml_router import ml_router
 from fighthealthinsurance.models import Denial
@@ -56,8 +64,19 @@ SEARCH_SHARE = 0.6
 # Results judged per search, judged this many at once (the same backends
 # write real appeals), and kept at most.
 MAX_JUDGED = 5
+# With Serpent's searches, up to three more, there are more to judge.
+MAX_JUDGED_WITH_SERPENT = 8
 JUDGE_CONCURRENCY = 3
 MAX_KEPT = 3
+# The insurer can still be being read from the letter when a speculative run
+# starts: how long to wait for it (beside the other search), and how often to
+# look.
+INSURER_WAIT_SECONDS = 6.0
+INSURER_POLL_SECONDS = 1.0
+# The insurer's two searches end this long before the time they were given,
+# so a stalled one gives nothing rather than losing the other's results to
+# the deadline around both.
+_INSURER_SEARCH_MARGIN_SECONDS = 0.5
 # How much of a page's excerpt goes beside its citation in the letter's
 # context.
 CITED_EXCERPT_CHARS = 300
@@ -71,7 +90,8 @@ JEV_SHARE_OF_JUDGING = 0.5
 
 # Counts, for tests and the shell: searches, results found, kept, dropped
 # (judged off topic or against), set aside (probably off topic, beside
-# enough on topic: research_judging.focus) and unjudged (dropped too).
+# enough on topic: research_judging.focus), unjudged (dropped too) and
+# bot_check (left out before judging, and not in found: _is_bot_check).
 outcomes: Dict[str, int] = {
     "searched": 0,
     "skipped": 0,
@@ -81,6 +101,7 @@ outcomes: Dict[str, int] = {
     "dropped": 0,
     "set_aside": 0,
     "unjudged": 0,
+    "bot_check": 0,
 }
 
 
@@ -130,6 +151,29 @@ async def _consent_allows(denial: Denial) -> bool:
         )
         return False
     return bool(row and row["use_external"])
+
+
+async def _insurer_name(denial: Denial) -> Optional[str]:
+    """The name of the company the denial's insurer was matched to, on the
+    row as it is now, waiting up to INSURER_WAIT_SECONDS for a match."""
+    denial_id = getattr(denial, "denial_id", None)
+    if denial_id is None:
+        return None
+    deadline = time.monotonic() + INSURER_WAIT_SECONDS
+    while True:
+        row = (
+            await Denial.objects.filter(denial_id=denial_id)
+            .values("insurance_company_obj__name")
+            .afirst()
+        )
+        if row is None:
+            return None
+        name = row["insurance_company_obj__name"]
+        if name:
+            return str(name)
+        if time.monotonic() + INSURER_POLL_SECONDS > deadline:
+            return None
+        await asyncio.sleep(INSURER_POLL_SECONDS)
 
 
 async def judge_result(
@@ -262,12 +306,75 @@ def cited(
 JudgedResult = Tuple[WebCitation, research_judging.Judgment]
 
 
+async def _insurer_search(
+    insurer: Callable[[], Awaitable[Optional[str]]],
+    procedure: Optional[str],
+    diagnosis: Optional[str],
+    seconds: float,
+) -> List[WebCitation]:
+    """What Serpent finds for the insurer with the procedure and with the
+    diagnosis, taken in turn from the two; [] with no insurer known."""
+    started = time.monotonic()
+    name = _term(await insurer())
+    if not name:
+        return []
+    left = seconds - (time.monotonic() - started) - _INSURER_SEARCH_MARGIN_SECONDS
+    if left <= 0:
+        return []
+    queries = serpent_search.insurer_queries(name, _term(procedure), _term(diagnosis))
+    return _interleave(
+        await asyncio.gather(*(serpent_search.search(q, timeout=left) for q in queries))
+    )
+
+
+# What a site shows a search engine's crawler in place of the page. Phrases,
+# not words: "robot" alone is in every page about robotic surgery.
+_BOT_CHECK_TEXT_RE = re.compile(
+    r"(?:not|aren.?t) a (?:ro)?bot\b"
+    r"|(?:verify|confirm|prove|checking (?:if|that)|make sure) (?:that )?you(?: are|.re) "
+    r"(?:a )?human"
+    r"|are you (?:a )?(?:human|robot)\b"
+    r"|(?:complete|solve|enter) (?:the|this|a) captcha"
+    r"|(?:checking|verifying) your browser"
+    r"|unusual traffic from your"
+    r"|please (?:enable|turn on) javascript"
+    r"|enable javascript and (?:cookies|then reload)",
+    re.IGNORECASE,
+)
+_BOT_CHECK_TITLE_RE = re.compile(
+    r"^\W*(?:just a moment|attention required|access denied|robot check"
+    r"|security check(?:point)?|human verification)\b\W*(?:\|\W*cloudflare\W*)?$",
+    re.IGNORECASE,
+)
+
+
+def _is_bot_check(result: WebCitation) -> bool:
+    """Whether the search engine was shown a "verify you're not a robot"
+    page, so there is nothing of the real one to judge."""
+    return bool(
+        _BOT_CHECK_TITLE_RE.search(result.page_title)
+        or _BOT_CHECK_TEXT_RE.search(f"{result.page_title}\n{result.excerpt}")
+    )
+
+
+def _interleave(lists: List[List[WebCitation]]) -> List[WebCitation]:
+    """The first of each list, then the second of each, and so on, one per
+    URL: only so many are judged, and no search should crowd out another."""
+    by_url: Dict[str, WebCitation] = {}
+    for row in zip_longest(*lists):
+        for result in row:
+            if result is not None:
+                by_url.setdefault(result.url, result)
+    return list(by_url.values())
+
+
 async def _search_and_judge(
     procedure: Optional[str],
     diagnosis: Optional[str],
     budget_seconds: float,
     may_ask_jev: Callable[[], Awaitable[bool]],
     label: str,
+    insurer: Optional[Callable[[], Awaitable[Optional[str]]]],
 ) -> List[JudgedResult]:
     started = time.monotonic()
     question = build_question(procedure, diagnosis)
@@ -275,7 +382,8 @@ async def _search_and_judge(
         _count("skipped")
         return []
     backend = ml_router.web_search_backend()
-    if backend is None:
+    use_serpent = serpent_search.available()
+    if backend is None and not use_serpent:
         _count("skipped")
         return []
     if ml_router.best_internal_model() is None and not (
@@ -287,12 +395,37 @@ async def _search_and_judge(
         # read again before judging, in case it changed during the search.
         _count("skipped")
         return []
-    with llm_usage.llm_task("web_search"):
-        results = await backend.web_search(
-            question, timeout=budget_seconds * SEARCH_SHARE
+    search_seconds = budget_seconds * SEARCH_SHARE
+    searches: List[Awaitable[List[WebCitation]]] = []
+    if use_serpent and insurer is not None:
+        searches.append(_insurer_search(insurer, procedure, diagnosis, search_seconds))
+    if backend is not None:
+        searches.append(backend.web_search(question, timeout=search_seconds))
+    if use_serpent:
+        searches.append(
+            serpent_search.search(
+                serpent_search.treatment_query(_term(procedure), _term(diagnosis)),
+                timeout=search_seconds,
+            )
         )
-    _count("searched")
-    results = results[:MAX_JUDGED]
+    with llm_usage.llm_task("web_search"):
+        # One search failing or running out of time keeps the other's results.
+        answers = await asyncio.gather(
+            *(asyncio.wait_for(s, search_seconds) for s in searches),
+            return_exceptions=True,
+        )
+    found: List[List[WebCitation]] = []
+    for answer in answers:
+        if isinstance(answer, BaseException):
+            _count("failed")
+            logger.debug(f"A web search for {label} failed ({type(answer).__name__})")
+        else:
+            found.append(answer)
+    _count("searched", len(found))
+    results = _interleave(found)
+    readable = [r for r in results if not _is_bot_check(r)]
+    _count("bot_check", len(results) - len(readable))
+    results = readable[: MAX_JUDGED_WITH_SERPENT if use_serpent else MAX_JUDGED]
     _count("found", len(results))
     if not results:
         return []
@@ -335,6 +468,7 @@ async def judged_web_results(
     budget_seconds: float = DEFAULT_BUDGET_SECONDS,
     may_ask_jev: Callable[[], Awaitable[bool]] = _never,
     label: str = "a case",
+    insurer: Optional[Callable[[], Awaitable[Optional[str]]]] = None,
 ) -> List[JudgedResult]:
     """The pages a web search on the procedure and diagnosis found, each
     with the judgment that kept it (on topic, not against the treatment),
@@ -342,13 +476,17 @@ async def judged_web_results(
     [] when there is no web search, no procedure, nothing relevant, or no
     time. ``may_ask_jev`` is awaited once there is something to judge, and
     says whether Jev may judge it. Never raises (cancellation aside).
-    ``label`` names the work in the log lines, never the terms."""
+    ``label`` names the work in the log lines, never the terms. ``insurer``,
+    awaited only when Serpent can be asked, gives the insurance company to
+    search for beside the treatment; without it only the treatment is searched for."""
     budget = min(float(budget_seconds), DEFAULT_BUDGET_SECONDS)
     if budget <= 0:
         return []
     try:
         return await asyncio.wait_for(
-            _search_and_judge(procedure, diagnosis, budget, may_ask_jev, label),
+            _search_and_judge(
+                procedure, diagnosis, budget, may_ask_jev, label, insurer
+            ),
             budget,
         )
     except asyncio.CancelledError:
@@ -376,5 +514,6 @@ async def web_search_citations(
         budget_seconds=budget_seconds,
         may_ask_jev=lambda: _consent_allows(denial),
         label=f"denial {getattr(denial, 'denial_id', None)}",
+        insurer=lambda: _insurer_name(denial),
     )
     return [cited(result, judgment) for result, judgment in kept]

@@ -55,12 +55,13 @@ python manage.py loaddata initial followup plan_source insurance_companies known
 1. User submits denial information via web form or chat interface
 2. `common_view_logic.py` orchestrates the appeal workflow
 3. `generate_appeal.py` calls the ML backends to create the appeal letter: internal models first, hosted models as a backup only when the user allows external models (`Denial.use_external`)
-   - **Web search is not an external model.** With `OPENROUTER_API_KEY` set,
-     `ml/web_search_context.py` runs a web search for extra citations. It is
-     sent search terms only — the procedure and diagnosis, never the letter,
-     the history or anything about the person — the same terms the PubMed
-     search sends, so like that search it runs whatever `Denial.use_external`
-     says. Don't gate it on that consent, and don't add anything else to what
+   - **Web search is not an external model.** With `OPENROUTER_API_KEY` or
+     `APISERPANT_KEY` set, `ml/web_search_context.py` runs a web search for
+     extra citations. It is sent search terms only — the procedure and
+     diagnosis and, for Serpent (`APISERPANT_KEY`), the matched
+     `InsuranceCompany` name (never the free-text `Denial.insurance_company`);
+     never the letter, the history or anything about the person — so like the
+     PubMed search it runs whatever `Denial.use_external` says. Don't gate it on that consent, and don't add anything else to what
      it is sent. Its results are untrusted web text: each is judged for
      relevance before use, by our own best internal model (e.g. `fhi-local`),
      or by the outside judge (Jev) only when `use_external` allows it, and
@@ -141,6 +142,9 @@ REST API uses drf-spectacular for OpenAPI docs. API endpoints are under `/ziggy/
 ML backends (at least one; either kind works on its own):
 - `ANTHROPIC_API_KEY`, `DEEPINFRA_API`, `OPENROUTER_API_KEY`, or the Azure settings - hosted models, used as the backup tier (see docs/ml-backends.md); `OPENROUTER_API_KEY` also turns on OpenRouter web search for extra, relevance-judged appeal citations
 - `HEALTH_BACKEND_HOST` / `HEALTH_BACKEND_PORT` - a self-hosted backend
+
+Web search (not an ML backend):
+- `APISERPANT_KEY` (spelled that way) or `SERPENT_API_KEY` - Serpent API; searches the treatment, and the insurance company with the procedure and with the diagnosis for extra, relevance-judged appeal citations (see docs/ml-backends.md)
 
 Appeal Arena:
 - `HUMANJUDGE_API_KEY` - lets staff upload synthetic Arena appeal drafts (never real ones) to HumanJudge's human reviewers from the admin; their verdicts live in `HumanJudgeVerdict`, apart from `ChooserVote` (see docs/chooser.md)
