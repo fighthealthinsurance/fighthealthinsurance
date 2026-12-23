@@ -73,6 +73,10 @@ MAX_KEPT = 3
 # look.
 INSURER_WAIT_SECONDS = 6.0
 INSURER_POLL_SECONDS = 1.0
+# The insurer's two searches end this long before the time they were given,
+# so a stalled one gives nothing rather than losing the other's results to
+# the deadline around both.
+_INSURER_SEARCH_MARGIN_SECONDS = 0.5
 # How much of a page's excerpt goes beside its citation in the letter's
 # context.
 CITED_EXCERPT_CHARS = 300
@@ -312,7 +316,9 @@ async def _insurer_search(
     name = _term(await insurer())
     if not name:
         return []
-    left = seconds - (time.monotonic() - started)
+    left = seconds - (time.monotonic() - started) - _INSURER_SEARCH_MARGIN_SECONDS
+    if left <= 0:
+        return []
     queries = serpent_search.insurer_queries(name, _term(procedure), _term(diagnosis))
     return _interleave(
         await asyncio.gather(*(serpent_search.search(q, timeout=left) for q in queries))

@@ -2,6 +2,7 @@
 insurance company with the procedure and with the diagnosis, and their place beside OpenRouter's web
 search (ml/web_search_context.py)."""
 
+import asyncio
 import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -194,6 +195,23 @@ class TestInsurerSearchCitations:
         self.backend.web_search.return_value = _results("https://b.org/y")
         (cited,) = await self._cited()
         assert "https://b.org/y" in cited
+
+    @pytest.mark.asyncio
+    async def test_a_stalled_insurer_query_keeps_the_other_ones_results(self):
+        async def search(query, timeout):
+            if "Low back pain" in query:
+                await asyncio.sleep(timeout)
+                return []
+            return _results("https://a.org/x")
+
+        self.search.side_effect = search
+        found = await asyncio.wait_for(
+            web_search_context._insurer_search(
+                self.insurer, "Lumbar MRI", "Low back pain", 1.0
+            ),
+            1.0,
+        )
+        assert [r.url for r in found] == ["https://a.org/x"]
 
     @pytest.mark.asyncio
     async def test_a_failed_openrouter_search_keeps_the_insurers_results(self):
