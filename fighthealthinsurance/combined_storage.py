@@ -3,7 +3,7 @@ import shutil
 import tempfile
 import threading
 import time
-from typing import IO, Any, Dict, List, Optional
+from typing import IO, Any, Callable, Dict, List, Optional
 
 from django.core.files.base import File
 from django.core.files.storage import FileSystemStorage, Storage
@@ -36,6 +36,12 @@ _fetch_lock = threading.Lock()
 _deleted_at: Dict[str, float] = {}
 _DELETED_KEPT = 1000
 _last_sweep = [float("-inf")]
+
+
+#: The least time between two tries at a backend that could not be set up.
+RECONNECT_SECONDS = 60.0
+#: The longest a delete waits for a try another thread is making.
+DELETE_RECONNECT_WAIT_SECONDS = 5.0
 
 
 class _FetchFailed(Exception):
@@ -127,12 +133,63 @@ class CombinedStorage(Storage):
 
     save() writes every backend under one name it makes unique first
     (``unique_name``), so no backend has to pick another name for it.
+
+    ``connect`` is for a backend that is configured but could not be set up
+    when the process started: it is called again, RECONNECT_SECONDS apart at
+    least and off the calling thread, as files are saved and opened, until it
+    returns the backend, which then joins the others.
     """
 
     backends: List[Storage]
 
-    def __init__(self, *args: Optional[Storage]):
+    def __init__(
+        self,
+        *args: Optional[Storage],
+        connect: Optional[Callable[[], Optional[Storage]]] = None,
+    ):
         self.backends = [x for x in args if x is not None]
+        self._connect = connect
+        self._connect_lock = threading.Lock()
+        self._last_connect = time.monotonic()
+
+    def _reconnect_due(self) -> bool:
+        return (
+            self._connect is not None
+            and time.monotonic() - self._last_connect >= RECONNECT_SECONDS
+        )
+
+    def reconnect(self, wait: float = 0) -> None:
+        """Try the missing backend again if a try is due. Can take as long as
+        its set-up does. When another thread is already trying, waits up to
+        ``wait`` seconds for it. Never raises."""
+        if not self._reconnect_due() or not self._connect_lock.acquire(timeout=wait):
+            return
+        try:
+            if self._connect is None or not self._reconnect_due():
+                return
+            backend = self._connect()
+            if backend is not None:
+                # A new list: another thread may be going through the old one.
+                # Before _connect is cleared, so that delete() never finds
+                # neither the backend nor that one is missing.
+                self.backends = [*self.backends, backend]
+                self._connect = None
+                logger.info(f"{backend} can be reached again and is back in use")
+        except Exception as e:
+            logger.warning(f"Could not set up a missing backend: {error_text(e)}")
+        finally:
+            self._last_connect = time.monotonic()
+            self._connect_lock.release()
+
+    def _reconnect_in_background(self) -> None:
+        if not self._reconnect_due() or self._connect_lock.locked():
+            return
+        try:
+            threading.Thread(
+                target=self.reconnect, name="storage-reconnect", daemon=True
+            ).start()
+        except Exception as e:
+            logger.warning(f"Could not start a storage reconnect: {error_text(e)}")
 
     def deconstruct(self):
         """Serialize into migrations without the wrapped backends.
@@ -149,6 +206,7 @@ class CombinedStorage(Storage):
         return ("fighthealthinsurance.combined_storage.CombinedStorage", [], {})
 
     def open(self, name: str, mode: str = "rb") -> File:
+        self._reconnect_in_background()
         last_error: Optional[BaseException] = None
         error_list: List[BaseException] = []
         started = time.monotonic()
@@ -337,8 +395,17 @@ class CombinedStorage(Storage):
 
         A backend without a copy is fine. Each failure is logged, and the
         last one is raised only when no backend deleted the file.
+
+        A backend still missing since the start is tried first, on this
+        thread, when a try is due: it may hold a copy another pod wrote.
         """
         self._forget_fetched_copy(name)
+        self.reconnect(wait=DELETE_RECONNECT_WAIT_SECONDS)
+        if self._connect is not None:
+            logger.warning(
+                f"A backend is missing, so any copy of {file_tag(name)} there "
+                "is not deleted"
+            )
         deleted = False
         last_error: Optional[BaseException] = None
         for backend in self.backends:
@@ -368,6 +435,7 @@ class CombinedStorage(Storage):
     ) -> str:
         l: Optional[str] = None
         error_list: List[BaseException] = []
+        self._reconnect_in_background()
         correct_size(content)
         try:
             expected = getattr(content, "size")

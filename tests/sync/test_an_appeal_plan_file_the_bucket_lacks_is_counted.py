@@ -23,12 +23,17 @@ import sentry_sdk
 from django.core.files.storage import InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import TransactionTestCase, override_settings
+from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from loguru import logger
 
-from fighthealthinsurance import shared_file_check, storage_health
+from fighthealthinsurance import (
+    bucket_copy_repair,
+    shared_file_check,
+    storage_health,
+)
 from fighthealthinsurance.common_view_logic import DenialCreatorHelper
+from fighthealthinsurance.log_tags import file_tag
 from fighthealthinsurance.models import (
     Denial,
     PlanDocuments,
@@ -108,7 +113,10 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
         self.assertFalse(self.bucket.exists(row.plan_document_enc.name))
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 1)
         event.assert_called_once_with(
-            "appeal_plan_file_no_bucket_copy", plan_document_id=row.pk, files=1
+            "appeal_plan_file_no_bucket_copy",
+            plan_document_id=row.pk,
+            files=1,
+            reason="write_failed",
         )
         # A warning, not an error: the event is the one alert.
         said = [str(call.args[0]) for call in warning.call_args_list]
@@ -169,7 +177,8 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
                 (event,) = events
                 self.assertEqual(
                     event["contexts"]["reliability"],
-                    {"plan_document_id": row.pk, "files": 1},
+                    {"plan_document_id": row.pk, "files": 1}
+                    | ({} if cannot_say else {"reason": "write_failed"}),
                 )
                 said = "\n".join(lines) + repr(events)
                 self.assertIn(f"the first {row.pk}", said)
@@ -190,7 +199,10 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
         first = PlanDocuments.objects.order_by("pk").first()
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 10)
         event.assert_called_once_with(
-            "appeal_plan_file_no_bucket_copy", plan_document_id=first.pk, files=10
+            "appeal_plan_file_no_bucket_copy",
+            plan_document_id=first.pk,
+            files=10,
+            reason="write_failed",
         )
 
     def test_each_file_the_bucket_lacks_is_counted(self):
@@ -208,6 +220,167 @@ class AFileTheBucketDidNotTakeTest(_AppealTest):
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 0)
         self.assertEqual(_count(Day.BUCKET_UNKNOWN_APPEAL_PLAN), 0)
         event.assert_not_called()
+
+
+def _repair_now(files, report):
+    """repair_in_background on the calling thread, with no waits: the thread
+    itself would use a database connection of its own."""
+    bucket_copy_repair.repair(files, report, (0, 0))
+    return True
+
+
+class AFileTheBucketMissedIsPutThereTest(_AppealTest):
+    def setUp(self):
+        super().setUp()
+        for patcher in (
+            patch.object(bucket_copy_repair, "repair_in_background", _repair_now),
+            # It would close the test's own connection.
+            patch.object(bucket_copy_repair.connections, "close_all"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def failing_saves(self, times, then=None):
+        save = self.bucket.save
+        left = [times]
+
+        def flaky(name, content, max_length=None):
+            if left[0] > 0:
+                left[0] -= 1
+                raise OSError("down")
+            if then:
+                then()
+            return save(name, content, max_length=max_length)
+
+        return patch.object(self.bucket, "save", flaky)
+
+    def test_the_bucket_gets_the_same_bytes_and_no_one_is_told(self):
+        with self.failing_saves(1), patch(EVENT) as event:
+            self.upload()
+        (row,) = PlanDocuments.objects.all()
+        name = row.plan_document_enc.name
+        with self.bucket.open(name) as copy, self.disks[0].open(name) as original:
+            self.assertEqual(copy.read(), original.read())
+        event.assert_not_called()
+        self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 0)
+
+    def test_a_later_try_can_be_the_one_that_works(self):
+        with self.failing_saves(2), patch(EVENT) as event:
+            self.upload()
+        (row,) = PlanDocuments.objects.all()
+        self.assertTrue(self.bucket.exists(row.plan_document_enc.name))
+        event.assert_not_called()
+
+    def test_staff_are_told_once_when_every_try_fails(self):
+        with self.failing_saves(100), patch(EVENT) as event:
+            self.upload()
+        event.assert_called_once()
+        self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 1)
+
+    def test_a_file_deleted_before_the_try_is_not_put_back(self):
+        storage = _storage()
+        reconnect = storage.reconnect
+
+        def delete_then_reconnect():
+            PlanDocuments.objects.all().delete()
+            reconnect()
+
+        with self.failing_saves(1), patch.object(
+            storage, "reconnect", delete_then_reconnect
+        ), patch(EVENT) as event:
+            self.upload()
+        self.assertEqual(self.bucket.listdir("")[1], [])
+        event.assert_not_called()
+
+    def test_a_file_deleted_during_the_try_is_removed_again(self):
+        with self.failing_saves(
+            1, then=lambda: PlanDocuments.objects.all().delete()
+        ), patch(EVENT) as event:
+            self.upload()
+        self.assertEqual(self.bucket.listdir("")[1], [])
+        event.assert_not_called()
+
+
+    def test_a_deleted_files_copy_that_could_not_be_removed_is_tried_again(self):
+        delete = self.bucket.delete
+        failures = [OSError("down")]
+
+        def flaky_delete(name):
+            if failures:
+                raise failures.pop()
+            delete(name)
+
+        with self.failing_saves(
+            1, then=lambda: PlanDocuments.objects.all().delete()
+        ), patch.object(self.bucket, "delete", flaky_delete):
+            self.upload()
+        self.assertEqual(failures, [])
+        self.assertEqual(self.bucket.listdir("")[1], [])
+
+
+    def test_staff_are_told_of_a_deleted_files_copy_that_cannot_be_removed(self):
+        with self.failing_saves(
+            1, then=lambda: PlanDocuments.objects.all().delete()
+        ), patch.object(self.bucket, "delete", side_effect=OSError("down")), patch(
+            EVENT
+        ) as event:
+            self.upload()
+        event.assert_called_once()
+        (name,) = self.bucket.listdir("")[1]
+        self.assertEqual(event.call_args.args, ("appeal_plan_file_deleted_copy_left",))
+        self.assertEqual(event.call_args.kwargs["file"], file_tag(name))
+        self.assertNotIn(name, str(event.call_args))
+
+
+    def test_a_disk_that_cannot_be_read_leaves_the_next_one_to_try(self):
+        with self.failing_saves(1), patch.object(
+            self.disks[0], "open", side_effect=OSError("bad disk")
+        ):
+            self.upload()
+        (row,) = PlanDocuments.objects.all()
+        self.assertTrue(self.bucket.exists(row.plan_document_enc.name))
+
+    def test_staff_are_told_even_when_the_rows_cannot_be_looked_up(self):
+        with self.failing_saves(100), patch.object(
+            bucket_copy_repair, "still_kept", side_effect=RuntimeError
+        ), patch(EVENT) as event:
+            self.upload()
+        event.assert_called_once()
+        self.assertEqual(event.call_args.args, ("appeal_plan_file_no_bucket_copy",))
+
+
+class TheRepairThreadTest(SimpleTestCase):
+    @override_settings(BUCKET_COPY_RETRY_DELAYS_S=())
+    def test_it_is_off_with_no_delays(self):
+        self.assertFalse(
+            bucket_copy_repair.repair_in_background([(1, "a")], lambda left: None)
+        )
+
+    @override_settings(BUCKET_COPY_RETRY_DELAYS_S=(0,))
+    def test_it_reports_what_is_left_from_its_own_thread(self):
+        told = []
+        done = threading.Event()
+
+        def report(left):
+            told.append((left, threading.current_thread().name))
+            done.set()
+
+        with patch.object(bucket_copy_repair, "_settled", lambda pk, name: pk == 1):
+            self.assertTrue(
+                bucket_copy_repair.repair_in_background([(1, "a"), (2, "b")], report)
+            )
+            self.assertTrue(done.wait(10))
+        self.assertEqual(told, [([(2, "b")], "bucket-copy-repair")])
+
+    @override_settings(BUCKET_COPY_RETRY_DELAYS_S=(0,))
+    def test_a_thread_that_cannot_start_gives_its_slot_back(self):
+        with patch.object(threading.Thread, "start", side_effect=RuntimeError):
+            for _ in range(bucket_copy_repair.MAX_REPAIRS + 1):
+                self.assertFalse(
+                    bucket_copy_repair.repair_in_background([(1, "a")], print)
+                )
+        self.assertTrue(bucket_copy_repair._slots.acquire(blocking=False))
+        bucket_copy_repair._slots.release()
 
 
 class ABucketThatCannotSayTest(_AppealTest):
@@ -390,6 +563,7 @@ class WithNoObjectStoreTest(_AppealTest):
             self.assertEqual(self.upload(), 1)
         self.assertEqual(_count(Day.NO_BUCKET_APPEAL_PLAN), 1)
         event.assert_called_once()
+        self.assertEqual(event.call_args.kwargs["reason"], "not_connected")
 
 
 class TheCheckWaitsForTheUploadsCommitTest(_AppealTest):

@@ -391,62 +391,152 @@ def _require_bucket_copy(doc: PolicyDocument) -> None:
 
 
 def note_appeal_plan_file_copies(files: Sequence[tuple[Any, str]]) -> None:
-    """Say so when an upload's appeal plan files (row id, stored name) were
-    saved and the object store does not hold them: the other backends'
-    copies are on pod disks. The upload is kept either way. A store that
-    could not answer is counted and said apart, never as missing. The
-    whole upload gets one EXISTS_TIMEOUT_S; once it is spent, or the store
-    cannot say for one file, the rest are not asked about. One event of
-    each kind, with the first row's id and how many. Never raises."""
+    """Look for the bucket copies of an upload's appeal plan files (row id,
+    stored name): the other backends' copies are on pod disks. Files without
+    one, or whose store could not answer, are tried again in the background
+    (bucket_copy_repair), and staff are told of those still without one
+    after that, or at once where the repair is off. The upload is kept
+    either way. Never raises."""
     try:
-        from fighthealthinsurance import storage_health
-        from fighthealthinsurance.reliability_events import capture_reliability_event
+        from fighthealthinsurance import bucket_copy_repair
 
-        deadline = time.monotonic() + storage_health.EXISTS_TIMEOUT_S
-        missing: list[Any] = []
-        unknown: list[Any] = []
-        for plan_document_id, name in files:
-            left = deadline - time.monotonic()
-            if unknown or left <= 0:
-                unknown.append(plan_document_id)
-                continue
-            state = storage_health.bucket_copy_state(name, seconds=left)
-            if state == storage_health.NO_OBJECT_STORE:
-                if not _object_store_configured():
-                    # A setup with no object store at all: nothing to hold it.
-                    return
-                missing.append(plan_document_id)
-            elif state == storage_health.COPY_MISSING:
-                missing.append(plan_document_id)
-            elif state == storage_health.COPY_UNKNOWN:
-                unknown.append(plan_document_id)
-        # Warnings: the event is the one alert for each.
-        if missing:
+        missing, unknown, connected = _without_bucket_copy(files)
+        if not missing and not unknown:
+            return
+        if bucket_copy_repair.repair_in_background(
+            [*missing, *unknown], _tell_staff_of_bucket_copies
+        ):
             logger.warning(
-                f"{len(missing)} appeal plan file(s) have no bucket copy, "
-                f"the first {missing[0]}"
+                f"{len(missing) + len(unknown)} appeal plan file(s) have no "
+                "confirmed bucket copy yet; trying again in the background"
             )
-            note_count(SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN, len(missing))
-            capture_reliability_event(
-                "appeal_plan_file_no_bucket_copy",
-                plan_document_id=missing[0],
-                files=len(missing),
-            )
-        if unknown:
-            # A store that is down fails the save and this check alike.
-            logger.warning(
-                f"Could not tell whether {len(unknown)} appeal plan file(s) "
-                f"have a bucket copy, the first {unknown[0]}"
-            )
-            note_count(SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN, len(unknown))
-            capture_reliability_event(
-                "appeal_plan_file_bucket_copy_unknown",
-                plan_document_id=unknown[0],
-                files=len(unknown),
-            )
+            return
+        _say_bucket_copies(missing, unknown, connected)
     except Exception as e:
         logger.warning(
             f"Could not check an appeal plan file's bucket copy: {type(e).__name__}"
+        )
+
+
+def _tell_staff_of_bucket_copies(files: Sequence[tuple[Any, str]]) -> None:
+    """Say which of ``files`` still have no bucket copy, and apart from them
+    those deleted meanwhile whose copy could not be removed. Never raises."""
+    try:
+        from fighthealthinsurance.bucket_copy_repair import still_kept
+
+        kept = []
+        for file in files:
+            try:
+                row_kept = still_kept(*file)
+            except Exception as e:
+                # Not known to be deleted, so still reported if it is missing.
+                logger.warning(f"Could not look up a plan file: {type(e).__name__}")
+                row_kept = True
+            if row_kept:
+                kept.append(file)
+            else:
+                _say_deleted_copy_left(*file)
+        _say_bucket_copies(*_without_bucket_copy(kept))
+    except Exception as e:
+        logger.warning(
+            f"Could not check an appeal plan file's bucket copy: {type(e).__name__}"
+        )
+
+
+def _say_deleted_copy_left(plan_document_id: Any, name: str) -> None:
+    """Report a deleted file's bucket copy that is, or may be, still there.
+    No row names it, so no check finds it later. ``file`` is the keyed tag
+    log lines use (log_tags.file_tag), never the name."""
+    from fighthealthinsurance import storage_health
+    from fighthealthinsurance.log_tags import file_tag
+    from fighthealthinsurance.reliability_events import capture_reliability_event
+
+    if storage_health.bucket_copy_state(name) not in (
+        storage_health.COPY_HELD,
+        storage_health.COPY_UNKNOWN,
+    ):
+        return
+    logger.warning(
+        f"The bucket copy of deleted appeal plan file {plan_document_id} "
+        f"({file_tag(name)}) could not be removed"
+    )
+    capture_reliability_event(
+        "appeal_plan_file_deleted_copy_left",
+        plan_document_id=plan_document_id,
+        file=file_tag(name),
+    )
+
+
+def _without_bucket_copy(
+    files: Sequence[tuple[Any, str]],
+) -> tuple[list[tuple[Any, str]], list[tuple[Any, str]], bool]:
+    """The files the object store does not hold, those it could not answer
+    for, and whether there is a store in use at all. The whole upload gets
+    one EXISTS_TIMEOUT_S; once it is spent, or the store cannot say for one
+    file, the rest are not asked about. A setup with no object store at all
+    has nothing missing."""
+    from fighthealthinsurance import storage_health
+
+    deadline = time.monotonic() + storage_health.EXISTS_TIMEOUT_S
+    missing: list[tuple[Any, str]] = []
+    unknown: list[tuple[Any, str]] = []
+    connected = True
+    for file in files:
+        left = deadline - time.monotonic()
+        if unknown or left <= 0:
+            unknown.append(file)
+            continue
+        state = storage_health.bucket_copy_state(file[1], seconds=left)
+        if state == storage_health.NO_OBJECT_STORE:
+            if not _object_store_configured():
+                return [], [], False
+            connected = False
+            missing.append(file)
+        elif state == storage_health.COPY_MISSING:
+            missing.append(file)
+        elif state == storage_health.COPY_UNKNOWN:
+            unknown.append(file)
+    return missing, unknown, connected
+
+
+def _say_bucket_copies(
+    missing: Sequence[tuple[Any, str]],
+    unknown: Sequence[tuple[Any, str]],
+    connected: bool,
+) -> None:
+    """Count and report files with no bucket copy, and apart from them,
+    never as missing, those the store could not answer for. One event of
+    each kind, with the first row's id and how many. A missing file's event
+    says why: ``not_connected`` when the store is configured but could not
+    be reached since this process started, ``write_failed`` otherwise."""
+    from fighthealthinsurance.reliability_events import capture_reliability_event
+
+    # Warnings: the event is the one alert for each.
+    if missing:
+        first = missing[0][0]
+        logger.warning(
+            f"{len(missing)} appeal plan file(s) have no bucket copy, "
+            f"the first {first}"
+        )
+        note_count(SharedPlanDocumentsDay.NO_BUCKET_APPEAL_PLAN, len(missing))
+        capture_reliability_event(
+            "appeal_plan_file_no_bucket_copy",
+            plan_document_id=first,
+            files=len(missing),
+            reason="write_failed" if connected else "not_connected",
+        )
+    if unknown:
+        # A store that is down fails the save and this check alike.
+        first = unknown[0][0]
+        logger.warning(
+            f"Could not tell whether {len(unknown)} appeal plan file(s) "
+            f"have a bucket copy, the first {first}"
+        )
+        note_count(SharedPlanDocumentsDay.BUCKET_UNKNOWN_APPEAL_PLAN, len(unknown))
+        capture_reliability_event(
+            "appeal_plan_file_bucket_copy_unknown",
+            plan_document_id=first,
+            files=len(unknown),
         )
 
 

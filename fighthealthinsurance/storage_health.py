@@ -514,14 +514,22 @@ def unconfigured_slots() -> List[Dict[str, Any]]:
     """The slots left out of the write path, and whether that is a problem.
 
     An object store whose endpoint is set but which is left out could not
-    be reached when this process started, and stays out until it restarts.
+    be reached when this process started. CombinedStorage tries it again as
+    files are saved and opened; once it is back it is not listed here.
     """
     out: List[Dict[str, Any]] = []
+    storage = stored_file_storage()
+    has_store = any(
+        not isinstance(b, FileSystemStorage)
+        for b in (storage.backends if storage else [])
+    )
     endpoint = getattr(settings, "MINIO_STORAGE_ENDPOINT", None)
     for slot in SLOT_NAMES:
         if getattr(settings, slot, None) is not None:
             continue
         if slot == "EXTERNAL_STORAGE_B" and endpoint:
+            if has_store:
+                continue
             out.append(
                 {
                     "label": slot,
@@ -530,7 +538,8 @@ def unconfigured_slots() -> List[Dict[str, Any]]:
                         f"Configured for the object store at {endpoint}, which did "
                         "not answer when this process started, so it is not in the "
                         "write path: documents uploaded here get no object-store "
-                        "copy until this process restarts."
+                        "copy until it answers. It is tried again as files are "
+                        "saved and opened."
                     ),
                 }
             )

@@ -29,6 +29,10 @@ from minio_storage.storage import MinioStorage
 from loguru import logger
 
 from fighthealthinsurance.combined_storage import CombinedStorage
+from fighthealthinsurance.object_store_http import (
+    RETRIED_METHODS,
+    ObjectStorePoolManager,
+)
 from fighthealthinsurance.utils import get_env_variable
 
 os.environ.setdefault(
@@ -1312,6 +1316,11 @@ class Base(Configuration):
     # restart (shared_plan_documents.save_shared_documents). On in Prod.
     SHARED_FILES_NEED_BUCKET_COPY = False
 
+    # Seconds to wait before each try at giving an appeal's plan file the
+    # bucket copy its save did not (bucket_copy_repair). Empty: no tries, and
+    # staff are told at once.
+    BUCKET_COPY_RETRY_DELAYS_S: tuple[float, ...] = ()
+
     @cached_property
     def COMBINED_STORAGE(self) -> Storage:
         return CombinedStorage(
@@ -1789,6 +1798,7 @@ class TestActor(_TestBase):
 
 class Prod(Base):
     SHARED_FILES_NEED_BUCKET_COPY = True
+    BUCKET_COPY_RETRY_DELAYS_S = (2.0, 15.0, 45.0, 90.0)
 
     # Tighten up CORS
     CORS_ALLOWED_ORIGINS = [
@@ -2061,8 +2071,10 @@ class Prod(Base):
     #: Limits on each request to the object store. minio-py's own defaults
     #: (five minutes to connect, five minutes between bytes, five retries)
     #: let one stuck call hold a request for half an hour. The read limit is
-    #: the longest the store may go without sending a byte, not a cap on the
-    #: whole transfer, so a large file is not cut off for being large.
+    #: the longest the store may go without sending a byte, and the connect
+    #: limit is also the longest it may take over one small block of an
+    #: upload (object_store_http). Neither caps the whole transfer, so a
+    #: large file is not cut off for being large.
     MINIO_CONNECT_TIMEOUT_S = 5.0
     MINIO_READ_TIMEOUT_S = 15.0
     MINIO_RETRIES = 2
@@ -2070,7 +2082,7 @@ class Prod(Base):
     def minio_http_client(self) -> urllib3.PoolManager:
         """The HTTP client for the object store: minio-py's default one with
         the limits above in place of its own."""
-        return urllib3.PoolManager(
+        return ObjectStorePoolManager(
             timeout=urllib3.Timeout(
                 connect=self.MINIO_CONNECT_TIMEOUT_S, read=self.MINIO_READ_TIMEOUT_S
             ),
@@ -2080,6 +2092,7 @@ class Prod(Base):
             retries=urllib3.Retry(
                 total=self.MINIO_RETRIES,
                 backoff_factor=0.2,
+                allowed_methods=RETRIED_METHODS,
                 # A 503's Retry-After could otherwise hold each retry for as
                 # long as the store asks, past every timeout above.
                 respect_retry_after_header=False,
@@ -2089,6 +2102,29 @@ class Prod(Base):
 
     @cached_property
     def EXTERNAL_STORAGE_B(self):
+        return self.connect_object_store()
+
+    @cached_property
+    def COMBINED_STORAGE(self) -> Storage:
+        missing = self.EXTERNAL_STORAGE_B is None and all(
+            (
+                self.MINIO_STORAGE_ENDPOINT,
+                self.MINIO_STORAGE_ACCESS_KEY,
+                self.MINIO_STORAGE_SECRET_KEY,
+                self.MINIO_STORAGE_MEDIA_BUCKET_NAME,
+            )
+        )
+        return CombinedStorage(
+            self.LOCALISH_STORAGE,
+            self.EXTERNAL_STORAGE,
+            self.EXTERNAL_STORAGE_B,
+            self.EXTERNAL_STORAGE_C,
+            connect=self.connect_object_store if missing else None,
+        )
+
+    def connect_object_store(self) -> Optional[Storage]:
+        """The object store, or None when it is not configured or does not
+        answer."""
         logger.info(
             f"Creating connection to {self.MINIO_STORAGE_ENDPOINT} region {self.MINIO_STORAGE_REGION}"
         )

@@ -40,6 +40,15 @@ keeps its own daily budgets on top of these.
 - File names kept or shown are made safe by `upload_limits.safe_filename`:
   no folders, only letters, digits, spaces, dots, hyphens and underscores,
   at most 200 characters.
+- Every file is written to the pod's own disks and to the bucket; only the
+  bucket outlasts the pod or can be read by other pods. When the bucket did
+  not take an appeal's plan file, the pod that has it tries again for a few
+  minutes (`bucket_copy_repair.py`, `BUCKET_COPY_RETRY_DELAYS_S`), and only
+  then are staff told (`appeal_plan_file_no_bucket_copy`, whose `reason` is
+  `write_failed` or `not_connected`). A file deleted meanwhile is not put
+  back; if its bucket copy can't be removed, staff get
+  `appeal_plan_file_deleted_copy_left`. A bucket that could not be reached when
+  the pod started is tried again as files are saved and opened.
 - Staff read shared files as plain text that can't run anything, or download
   the original as an attachment (`staff_views.py`). Appeal attachments
   download as attachments with a type taken from their name, not from the
