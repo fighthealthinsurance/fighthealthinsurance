@@ -8,6 +8,7 @@ This test suite exercises the failover semantics with MagicMock-backed
 
 import os
 import tempfile
+import threading
 from unittest import TestCase
 from unittest.mock import MagicMock, call, patch
 
@@ -45,6 +46,53 @@ class TestCombinedStorageInit(TestCase):
         c = _make_storage()
         storage = CombinedStorage(a, b, c)
         self.assertEqual(storage.backends, [a, b, c])
+
+
+class TestCombinedStorageReconnect(TestCase):
+    """A backend that could not be set up at the start joins once it can be."""
+
+    def _storage(self, connect, due=True):
+        storage = CombinedStorage(_make_storage(), connect=connect)
+        if due:
+            storage._last_connect = float("-inf")
+        return storage
+
+    def test_a_backend_that_answers_joins_the_others_once(self):
+        late = _make_storage()
+        connect = MagicMock(return_value=late)
+        storage = self._storage(connect)
+        storage.reconnect()
+        storage._last_connect = float("-inf")
+        storage.reconnect()
+        self.assertEqual((storage.backends[1:], connect.call_count), ([late], 1))
+
+    def test_it_is_not_tried_before_a_try_is_due(self):
+        connect = MagicMock(return_value=_make_storage())
+        self._storage(connect, due=False).reconnect()
+        connect.assert_not_called()
+
+    def test_a_try_that_raises_is_tried_again_later(self):
+        late = _make_storage()
+        storage = self._storage(MagicMock(side_effect=[OSError("down"), late]))
+        storage.reconnect()
+        self.assertEqual(len(storage.backends), 1)
+        storage._last_connect = float("-inf")
+        storage.reconnect()
+        self.assertEqual(storage.backends[1:], [late])
+
+    def test_a_save_starts_a_try_without_waiting_for_it(self):
+        release, tried = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def slow_connect():
+            tried.set()
+            release.wait(30)
+
+        storage = self._storage(slow_connect)
+        storage.backends[0].save.return_value = "a.txt"
+        self.assertEqual(storage.save("a.txt", _make_file()), "a.txt")
+        self.assertTrue(tried.wait(10))
+        self.assertFalse(release.is_set())
 
 
 class TestCombinedStorageOpen(TestCase):
