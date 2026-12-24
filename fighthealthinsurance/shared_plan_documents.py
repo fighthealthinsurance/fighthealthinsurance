@@ -426,7 +426,13 @@ def _tell_staff_of_bucket_copies(files: Sequence[tuple[Any, str]]) -> None:
 
         kept = []
         for file in files:
-            if still_kept(*file):
+            try:
+                row_kept = still_kept(*file)
+            except Exception as e:
+                # Not known to be deleted, so still reported if it is missing.
+                logger.warning(f"Could not look up a plan file: {type(e).__name__}")
+                row_kept = True
+            if row_kept:
                 kept.append(file)
             else:
                 _say_deleted_copy_left(*file)

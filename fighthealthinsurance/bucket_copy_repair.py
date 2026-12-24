@@ -128,9 +128,15 @@ def still_kept(plan_document_id: Any, name: str) -> bool:
 
 def _bytes_on_disk(storage: CombinedStorage, name: str) -> Optional[bytes]:
     for backend in storage.backends:
-        if isinstance(backend, FileSystemStorage) and backend.exists(name):
+        if not isinstance(backend, FileSystemStorage):
+            continue
+        try:
             with backend.open(name, "rb") as stored:
                 return bytes(stored.read())
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            logger.warning(f"Could not read {file_tag(name)}: {error_text(e)}")
     return None
 
 

@@ -332,6 +332,23 @@ class AFileTheBucketMissedIsPutThereTest(_AppealTest):
         self.assertNotIn(name, str(event.call_args))
 
 
+    def test_a_disk_that_cannot_be_read_leaves_the_next_one_to_try(self):
+        with self.failing_saves(1), patch.object(
+            self.disks[0], "open", side_effect=OSError("bad disk")
+        ):
+            self.upload()
+        (row,) = PlanDocuments.objects.all()
+        self.assertTrue(self.bucket.exists(row.plan_document_enc.name))
+
+    def test_staff_are_told_even_when_the_rows_cannot_be_looked_up(self):
+        with self.failing_saves(100), patch.object(
+            bucket_copy_repair, "still_kept", side_effect=RuntimeError
+        ), patch(EVENT) as event:
+            self.upload()
+        event.assert_called_once()
+        self.assertEqual(event.call_args.args, ("appeal_plan_file_no_bucket_copy",))
+
+
 class TheRepairThreadTest(SimpleTestCase):
     @override_settings(BUCKET_COPY_RETRY_DELAYS_S=())
     def test_it_is_off_with_no_delays(self):

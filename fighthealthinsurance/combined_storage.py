@@ -40,6 +40,8 @@ _last_sweep = [float("-inf")]
 
 #: The least time between two tries at a backend that could not be set up.
 RECONNECT_SECONDS = 60.0
+#: The longest a delete waits for a try another thread is making.
+DELETE_RECONNECT_WAIT_SECONDS = 5.0
 
 
 class _FetchFailed(Exception):
@@ -156,19 +158,22 @@ class CombinedStorage(Storage):
             and time.monotonic() - self._last_connect >= RECONNECT_SECONDS
         )
 
-    def reconnect(self) -> None:
+    def reconnect(self, wait: float = 0) -> None:
         """Try the missing backend again if a try is due. Can take as long as
-        its set-up does. Never raises."""
-        if not self._reconnect_due() or not self._connect_lock.acquire(blocking=False):
+        its set-up does. When another thread is already trying, waits up to
+        ``wait`` seconds for it. Never raises."""
+        if not self._reconnect_due() or not self._connect_lock.acquire(timeout=wait):
             return
         try:
             if self._connect is None or not self._reconnect_due():
                 return
             backend = self._connect()
             if backend is not None:
-                self._connect = None
                 # A new list: another thread may be going through the old one.
+                # Before _connect is cleared, so that delete() never finds
+                # neither the backend nor that one is missing.
                 self.backends = [*self.backends, backend]
+                self._connect = None
                 logger.info(f"{backend} can be reached again and is back in use")
         except Exception as e:
             logger.warning(f"Could not set up a missing backend: {error_text(e)}")
@@ -395,7 +400,7 @@ class CombinedStorage(Storage):
         thread, when a try is due: it may hold a copy another pod wrote.
         """
         self._forget_fetched_copy(name)
-        self.reconnect()
+        self.reconnect(wait=DELETE_RECONNECT_WAIT_SECONDS)
         if self._connect is not None:
             logger.warning(
                 f"A backend is missing, so any copy of {file_tag(name)} there "

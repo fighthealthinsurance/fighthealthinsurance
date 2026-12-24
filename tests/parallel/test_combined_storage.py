@@ -102,6 +102,23 @@ class TestCombinedStorageReconnect(TestCase):
         storage.delete("a.txt")
         late.delete.assert_called_once_with("a.txt")
 
+    def test_a_delete_waits_for_a_try_under_way(self):
+        late, trying, release = _make_storage(), threading.Event(), threading.Event()
+
+        def connect():
+            trying.set()
+            release.wait(10)
+            return late
+
+        storage = self._storage(connect)
+        storage._reconnect_in_background()
+        self.assertTrue(trying.wait(10))
+        timer = threading.Timer(0.2, release.set)
+        timer.start()
+        self.addCleanup(timer.join)
+        storage.delete("a.txt")
+        late.delete.assert_called_once_with("a.txt")
+
     def test_a_delete_that_a_missing_backend_skips_is_logged(self):
         storage = self._storage(MagicMock(return_value=None))
         with patch("fighthealthinsurance.combined_storage.logger.warning") as warning:
