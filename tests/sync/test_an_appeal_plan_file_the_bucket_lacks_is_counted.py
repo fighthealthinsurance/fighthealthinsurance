@@ -300,6 +300,23 @@ class AFileTheBucketMissedIsPutThereTest(_AppealTest):
         event.assert_not_called()
 
 
+    def test_a_deleted_files_copy_that_could_not_be_removed_is_tried_again(self):
+        delete = self.bucket.delete
+        failures = [OSError("down")]
+
+        def flaky_delete(name):
+            if failures:
+                raise failures.pop()
+            delete(name)
+
+        with self.failing_saves(
+            1, then=lambda: PlanDocuments.objects.all().delete()
+        ), patch.object(self.bucket, "delete", flaky_delete):
+            self.upload()
+        self.assertEqual(failures, [])
+        self.assertEqual(self.bucket.listdir("")[1], [])
+
+
 class TheRepairThreadTest(SimpleTestCase):
     @override_settings(BUCKET_COPY_RETRY_DELAYS_S=())
     def test_it_is_off_with_no_delays(self):

@@ -85,15 +85,24 @@ def repair(
 
 def _settled(plan_document_id: Any, name: str) -> bool:
     """Whether the file needs nothing more: the bucket holds it, now or
-    after this try, or its row is gone. Never raises."""
+    after this try, or its row is gone and the bucket has no copy left. Never
+    raises."""
     try:
         storage = storage_health.stored_file_storage()
         if storage is None:
             return False
         storage.reconnect()
-        if not _still_kept(plan_document_id, name):
-            return True
         state = storage_health.bucket_copy_state(name, storage)
+        if not _still_kept(plan_document_id, name):
+            # An earlier try may have written it as it was being deleted, and
+            # failed to remove it again. Nothing else ever would.
+            if state == storage_health.COPY_HELD:
+                _remove(storage, name)
+                state = storage_health.bucket_copy_state(name, storage)
+            return state in (
+                storage_health.COPY_MISSING,
+                storage_health.NO_OBJECT_STORE,
+            )
         if state == storage_health.COPY_HELD:
             return True
         if state != storage_health.COPY_MISSING:
@@ -122,6 +131,12 @@ def _bytes_on_disk(storage: CombinedStorage, name: str) -> Optional[bytes]:
             with backend.open(name, "rb") as stored:
                 return bytes(stored.read())
     return None
+
+
+def _remove(storage: CombinedStorage, name: str) -> None:
+    for backend in storage.backends:
+        if not isinstance(backend, FileSystemStorage):
+            backend.delete(name)
 
 
 def _put(
