@@ -76,7 +76,9 @@ def repair(
         # No connection is held through the next wait.
         connections.close_all()
         if not left:
-            logger.info(f"{len(files)} appeal plan file(s) have their bucket copy, or are gone")
+            logger.info(
+                f"{len(files)} appeal plan file(s) have their bucket copy, or are gone"
+            )
             return
     report(left)
 
