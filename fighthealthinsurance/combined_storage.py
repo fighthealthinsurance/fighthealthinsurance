@@ -390,8 +390,17 @@ class CombinedStorage(Storage):
 
         A backend without a copy is fine. Each failure is logged, and the
         last one is raised only when no backend deleted the file.
+
+        A backend still missing since the start is tried first, on this
+        thread, when a try is due: it may hold a copy another pod wrote.
         """
         self._forget_fetched_copy(name)
+        self.reconnect()
+        if self._connect is not None:
+            logger.warning(
+                f"A backend is missing, so any copy of {file_tag(name)} there "
+                "is not deleted"
+            )
         deleted = False
         last_error: Optional[BaseException] = None
         for backend in self.backends:

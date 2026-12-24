@@ -81,18 +81,32 @@ class TestCombinedStorageReconnect(TestCase):
         self.assertEqual(storage.backends[1:], [late])
 
     def test_a_save_starts_a_try_without_waiting_for_it(self):
-        release, tried = threading.Event(), threading.Event()
+        release, tried, finished = (threading.Event() for _ in range(3))
         self.addCleanup(release.set)
 
         def slow_connect():
             tried.set()
-            release.wait(30)
+            release.wait(5)
+            finished.set()
 
         storage = self._storage(slow_connect)
         storage.backends[0].save.return_value = "a.txt"
         self.assertEqual(storage.save("a.txt", _make_file()), "a.txt")
+        # Set by now if the save had waited for the connection.
+        self.assertFalse(finished.is_set())
         self.assertTrue(tried.wait(10))
-        self.assertFalse(release.is_set())
+
+    def test_a_delete_reaches_a_backend_that_can_be_set_up_again(self):
+        late = _make_storage()
+        storage = self._storage(MagicMock(return_value=late))
+        storage.delete("a.txt")
+        late.delete.assert_called_once_with("a.txt")
+
+    def test_a_delete_that_a_missing_backend_skips_is_logged(self):
+        storage = self._storage(MagicMock(return_value=None))
+        with patch("fighthealthinsurance.combined_storage.logger.warning") as warning:
+            storage.delete("a.txt")
+        self.assertIn("is not deleted", warning.call_args.args[0])
 
 
 class TestCombinedStorageOpen(TestCase):

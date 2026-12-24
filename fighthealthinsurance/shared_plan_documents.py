@@ -419,13 +419,46 @@ def note_appeal_plan_file_copies(files: Sequence[tuple[Any, str]]) -> None:
 
 
 def _tell_staff_of_bucket_copies(files: Sequence[tuple[Any, str]]) -> None:
-    """Say which of ``files`` still have no bucket copy. Never raises."""
+    """Say which of ``files`` still have no bucket copy, and apart from them
+    those deleted meanwhile whose copy could not be removed. Never raises."""
     try:
-        _say_bucket_copies(*_without_bucket_copy(files))
+        from fighthealthinsurance.bucket_copy_repair import still_kept
+
+        kept = []
+        for file in files:
+            if still_kept(*file):
+                kept.append(file)
+            else:
+                _say_deleted_copy_left(*file)
+        _say_bucket_copies(*_without_bucket_copy(kept))
     except Exception as e:
         logger.warning(
             f"Could not check an appeal plan file's bucket copy: {type(e).__name__}"
         )
+
+
+def _say_deleted_copy_left(plan_document_id: Any, name: str) -> None:
+    """Report a deleted file's bucket copy that is, or may be, still there.
+    No row names it, so no check finds it later. ``file`` is the keyed tag
+    log lines use (log_tags.file_tag), never the name."""
+    from fighthealthinsurance import storage_health
+    from fighthealthinsurance.log_tags import file_tag
+    from fighthealthinsurance.reliability_events import capture_reliability_event
+
+    if storage_health.bucket_copy_state(name) not in (
+        storage_health.COPY_HELD,
+        storage_health.COPY_UNKNOWN,
+    ):
+        return
+    logger.warning(
+        f"The bucket copy of deleted appeal plan file {plan_document_id} "
+        f"({file_tag(name)}) could not be removed"
+    )
+    capture_reliability_event(
+        "appeal_plan_file_deleted_copy_left",
+        plan_document_id=plan_document_id,
+        file=file_tag(name),
+    )
 
 
 def _without_bucket_copy(

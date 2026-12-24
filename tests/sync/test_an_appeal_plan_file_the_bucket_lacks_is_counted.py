@@ -33,6 +33,7 @@ from fighthealthinsurance import (
     storage_health,
 )
 from fighthealthinsurance.common_view_logic import DenialCreatorHelper
+from fighthealthinsurance.log_tags import file_tag
 from fighthealthinsurance.models import (
     Denial,
     PlanDocuments,
@@ -315,6 +316,20 @@ class AFileTheBucketMissedIsPutThereTest(_AppealTest):
             self.upload()
         self.assertEqual(failures, [])
         self.assertEqual(self.bucket.listdir("")[1], [])
+
+
+    def test_staff_are_told_of_a_deleted_files_copy_that_cannot_be_removed(self):
+        with self.failing_saves(
+            1, then=lambda: PlanDocuments.objects.all().delete()
+        ), patch.object(self.bucket, "delete", side_effect=OSError("down")), patch(
+            EVENT
+        ) as event:
+            self.upload()
+        event.assert_called_once()
+        (name,) = self.bucket.listdir("")[1]
+        self.assertEqual(event.call_args.args, ("appeal_plan_file_deleted_copy_left",))
+        self.assertEqual(event.call_args.kwargs["file"], file_tag(name))
+        self.assertNotIn(name, str(event.call_args))
 
 
 class TheRepairThreadTest(SimpleTestCase):

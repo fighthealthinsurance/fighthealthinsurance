@@ -93,7 +93,7 @@ def _settled(plan_document_id: Any, name: str) -> bool:
             return False
         storage.reconnect()
         state = storage_health.bucket_copy_state(name, storage)
-        if not _still_kept(plan_document_id, name):
+        if not still_kept(plan_document_id, name):
             # An earlier try may have written it as it was being deleted, and
             # failed to remove it again. Nothing else ever would.
             if state == storage_health.COPY_HELD:
@@ -117,7 +117,8 @@ def _settled(plan_document_id: Any, name: str) -> bool:
         return False
 
 
-def _still_kept(plan_document_id: Any, name: str) -> bool:
+def still_kept(plan_document_id: Any, name: str) -> bool:
+    """Whether the row is there and still names this file."""
     from fighthealthinsurance.models import PlanDocuments
 
     return PlanDocuments.objects.filter(
@@ -148,8 +149,14 @@ def _put(
         saved_as = backend.save(name, ContentFile(content))
         if saved_as != name:
             # No row records the other name, so nothing would ever delete it.
-            backend.delete(saved_as)
-        elif not _still_kept(plan_document_id, name):
+            try:
+                backend.delete(saved_as)
+            except Exception as e:
+                logger.warning(
+                    f"{file_tag(name)} was also stored as {file_tag(saved_as)}, "
+                    f"which could not be removed: {error_text(e)}"
+                )
+        elif not still_kept(plan_document_id, name):
             # Deleted while it was being copied: the deletion wins.
             backend.delete(name)
             return True
