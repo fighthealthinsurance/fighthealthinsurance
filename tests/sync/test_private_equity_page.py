@@ -150,7 +150,7 @@ class PrivateEquityPageTest(TestCase):
 
     def test_the_laws_section_keeps_to_private_equity_and_points_at_the_rest(self):
         section = self.soup.find(id="states")
-        self.assertEqual([li["id"] for li in section.select("li")], ["states-name-pe", "states-maine", "states-control", "states-federal"])
+        self.assertEqual([li["id"] for li in section.select("li")], ["states-name-pe", "states-others", "states-maine", "states-control", "states-federal"])
         self.assertEqual(section.find(id="states-more").find("a")["href"], reverse("who-owns-care") + "#states")
         self.assertIsNotNone(self.soup.find(id="method-states"))
 

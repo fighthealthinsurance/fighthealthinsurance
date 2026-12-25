@@ -52,7 +52,7 @@ class WhoOwnsCarePageTest(TestCase):
 
     def test_state_laws_speak_for_the_recent_laws_only_and_cite_the_federal_report(self):
         states = self._section("states")
-        for item in ("states-refuse", "states-notice", "states-public", "states-federal-count", "states-federal", "states-cms"):
+        for item in ("states-refuse", "states-notice", "states-older", "states-rest", "states-public", "states-federal-count", "states-federal", "states-cms"):
             self.assertIn(f'id="{item}"', states)
         self.assertIn("Older state rules can also apply.", states)
         self.assertIn("(Government report, HHS, 2025)", states)
