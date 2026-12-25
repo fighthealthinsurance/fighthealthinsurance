@@ -148,11 +148,45 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
             ("AK", "Alaska"),
             ("VA", "Virginia"),
         ):
-            for plan in ({"self_insured": True}, {"programs": ("medicaid",)}):
+            for plan in (
+                {"self_insured": True},
+                {"programs": ("medicare_advantage",)},
+            ):
                 with self.subTest(state=state, plan=plan):
                     block = get_regulatory_citation_context(state, as_of=as_of, **plan)
                     assert block is not None
                     self.assertNotIn(law, block)
+
+    def test_indiana_law_reaches_medicaid_but_the_downcoding_law_does_not(self):
+        block = get_regulatory_citation_context(
+            "IN", as_of=datetime.date(2027, 1, 1), programs=("medicaid",)
+        )
+        assert block is not None
+        self.assertIn("Indiana prior-authorization", block)
+        self.assertIn("only if the denial is from a Medicaid managed care plan", block)
+        self.assertNotIn("State insurance mandates", block)
+        self.assertNotIn("downcode", block)
+
+    def test_state_laws_that_leave_medicaid_out_are_not_listed_for_it(self):
+        for state, law in (
+            ("ND", "North Dakota"),
+            ("AK", "Alaska"),
+            ("VA", "Virginia"),
+            ("WA", "Washington"),
+        ):
+            with self.subTest(state=state):
+                block = get_regulatory_citation_context(
+                    state, as_of=datetime.date(2027, 1, 1), programs=("medicaid",)
+                )
+                assert block is not None
+                self.assertNotIn(law, block)
+
+    def test_medicaid_beside_a_private_plan_keeps_the_indiana_exception(self):
+        block = get_regulatory_citation_context(
+            "IN", as_of=datetime.date(2027, 1, 1), programs=("medicaid", "erisa")
+        )
+        assert block is not None
+        self.assertIn("The exception is a state law", block)
 
     def test_virginia_law_says_it_covers_prescription_drugs_only(self):
         block = get_regulatory_citation_context(
