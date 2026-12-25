@@ -178,6 +178,50 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
         ),
     ),
     RegulatoryHook(
+        name="Medicaid managed care authorization rule (42 C.F.R. § 438.210)",
+        summary=(
+            "Medicaid managed care plans only, not fee-for-service Medicaid. "
+            "A denial or reduction must be decided by someone with "
+            "appropriate expertise in the enrollee's needs. The plan's "
+            "definition of medically necessary services may be no more "
+            "restrictive than the state Medicaid program's, and it may not "
+            "arbitrarily deny or reduce a required service solely because of "
+            "the diagnosis, type of illness, or condition. An expedited "
+            "request must be decided within 72 hours, and a standard one "
+            "within the state's limit, at most 7 calendar days (14 for a "
+            "rating period that started before 2026); either may be extended "
+            "by up to 14 days in some cases. A request for a covered "
+            "outpatient drug must get a response within 24 hours. Ask for the "
+            "reviewer's expertise and how the plan's criteria compare with "
+            "the state's. Claim a missed deadline only where the dates show "
+            "it and no extension applies. Some plans that combine Medicare "
+            "and Medicaid follow Medicare timelines instead."
+        ),
+        jurisdiction="US",
+        effective="in force",
+        # 438.210(a)(3)(ii), (a)(5)(i), (b)(3) and (d); (d)(3) takes the drug
+        # deadline from 42 U.S.C. 1396r-8(d)(5)(A), and (d)(4) sends integrated
+        # dual-eligible plans to 422.629-422.634.
+        source_url="https://www.ecfr.gov/current/title-42/section-438.210",
+        applies_to_self_insured=False,
+        public_programs=frozenset({MEDICAID}),
+        plain_summary=(
+            "For Medicaid managed care plans, not fee-for-service Medicaid: "
+            "someone with the right expertise must make any decision to deny "
+            "or reduce care. The plan may not define medically necessary care "
+            "more narrowly than the state's Medicaid program does, or "
+            "arbitrarily deny a required service solely because of a "
+            "diagnosis or condition. An urgent request must be decided within "
+            "72 hours, and a standard one within the state's limit, at most 7 "
+            "calendar days (14 in some older plan years); either can "
+            "sometimes be extended by up to 14 days. A request for most "
+            "covered prescription drugs must get a response within 24 hours. "
+            "Some plans "
+            "that combine Medicare and Medicaid follow Medicare timelines "
+            "instead."
+        ),
+    ),
+    RegulatoryHook(
         name="ACA internal appeal and external review rights (45 C.F.R. § 147.136)",
         summary=(
             "Non-grandfathered group health plans and health insurers must "
@@ -734,7 +778,9 @@ def get_regulatory_citation_context(
     (review). With nothing left, no block.
 
     Returns ``None`` unless the state has at least one verified hook, so the
-    overwhelming majority of appeals are unaffected. ``denial_text`` /
+    overwhelming majority of appeals are unaffected. Medicaid is the exception:
+    the federal Medicaid rules are listed whatever the state, even an unknown
+    one, and where the state has no hook they are all that is. ``denial_text`` /
     ``procedure`` / ``diagnosis`` are accepted for future service-specific
     refinement and are intentionally unused today.
 
@@ -746,19 +792,20 @@ def get_regulatory_citation_context(
     rely on a protection that does not apply to them.
     """
     abbr = _normalize_state(state)
-    if not abbr:
-        return None
     today = as_of or datetime.date.today()
-    if not any(
-        h.jurisdiction == abbr and _hook_in_effect(h, today) for h in STATE_HOOKS
-    ):
-        return None
-
     # A set first: programs may be a one-shot iterable, and it is read twice.
     keys = set(programs)
+    has_state_hook = any(
+        h.jurisdiction == abbr and _hook_in_effect(h, today) for h in STATE_HOOKS
+    )
+    if not has_state_hook and MEDICAID not in keys:
+        return None
+
     hooks = applicable_hooks(
         abbr, programs=keys, self_insured=self_insured, as_of=today
     )
+    if not has_state_hook:
+        hooks = [h for h in hooks if MEDICAID in h.public_programs]
     if not hooks:
         return None
     public = keys & PUBLIC_PROGRAMS
@@ -771,16 +818,21 @@ def get_regulatory_citation_context(
         if public
         else None
     )
-    if public_only and MEDICAID in public:
+    if MEDICAID in public and (public_only or not has_state_hook):
         # A state law reaches Medicaid managed care only when it says so
         # (Indiana's does; North Dakota's and Virginia's leave Medicaid out).
         caveat = (
-            f"Note: this is {label} coverage. The ACA appeal rules do not bind "
+            "Note: this is Medicaid coverage. The ACA appeal rules do not bind "
             "it, and a state insurance law reaches Medicaid only where that law "
             "says so. Rely only on the rules listed and on the program's own "
             "appeal process, and use any state law listed only if the denial "
             "is from a Medicaid managed care plan."
         )
+        if keys & (PUBLIC_PROGRAMS | PRIVATE_COVERAGE) - {MEDICAID}:
+            caveat += (
+                " More than one coverage source was given: apply the Medicaid "
+                "rules only if the denial is from the Medicaid plan."
+            )
     elif public_only:
         caveat = (
             f"Note: this is {label} coverage. State insurance mandates and the "
