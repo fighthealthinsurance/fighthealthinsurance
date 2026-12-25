@@ -79,6 +79,10 @@ class RegulatoryHook:
     # law and the ACA appeal rules do not bind Medicare, Medicaid, VA or FEHB
     # coverage, so for those only hooks written for the program are listed.
     public_programs: frozenset[str] = frozenset()
+    # Public programs this hook reaches as well as private coverage: a state
+    # law whose own text covers Medicaid managed care. Federal rules keep
+    # state law off Medicare Advantage (42 C.F.R. 422.402), so never list it.
+    also_public_programs: frozenset[str] = frozenset()
     # Whether the hook also reaches plans sold on the federal marketplace
     # (HealthCare.gov). Not a public program, so kept apart from
     # public_programs; a state's own marketplace is not covered.
@@ -418,18 +422,22 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
             "authorization may be required for the first 12 physical therapy "
             "or chiropractic visits of a new episode of care. Cite only the "
             "part the record supports; claim a missed deadline only where the "
-            "dates show it. Local government employer plans may be exempt, "
-            "and the visit rule does not reach state employee plans."
+            "dates show it. Local government employer plans may be exempt. In "
+            "Medicaid it reaches risk-based managed care plans, not "
+            "fee-for-service or the Pathways for Aging and Health and Wellness "
+            "waivers. The visit rule does not reach Medicaid or state employee "
+            "plans."
         ),
         jurisdiction="IN",
         effective="effective July 1, 2025",
         effective_date=datetime.date(2025, 7, 1),
         # Indiana SEA 480 (2025), P.L. 144-2025: IC 27-1-37.5 sections 1, 13.7,
-        # 20, 23 and 25-28, read in the 2026 Indiana Code. The chapter also
-        # reaches Medicaid managed care (section 5), left out here because the
-        # Medicaid block tells the model that state mandates do not apply.
+        # 20, 23 and 25-28, read in the 2026 Indiana Code. Section 5(a)(3)
+        # makes Medicaid risk based managed care a "health plan"; section 1
+        # exempts two waivers and yields to federal Medicaid law.
         source_url="https://iga.in.gov/ic/2026/Title_27/Article_1/Chapter_37.5.pdf",
         applies_to_self_insured=False,
+        also_public_programs=frozenset({MEDICAID}),
         plain_summary=(
             "A plan must answer a prior authorization request within 24 hours "
             "if it is urgent and 48 hours if not, leaving out weekends and "
@@ -441,8 +449,10 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
             "from the old plan for at least the first 90 days, once it has "
             "the paperwork. The first 12 physical therapy or chiropractic "
             "visits for a new problem need no prior authorization, except in "
-            "state employee plans. Local government employer plans may be "
-            "exempt from this law."
+            "Medicaid and state employee plans. Local government employer "
+            "plans may be exempt from this law. In Medicaid it reaches "
+            "managed care plans, not fee-for-service or the Pathways for "
+            "Aging and Health and Wellness waivers."
         ),
     ),
     RegulatoryHook(
@@ -687,7 +697,9 @@ def applicable_hooks(
     # tie-break the plan-law block uses (review).
     public_only = bool(public) and not keys & PRIVATE_COVERAGE
     if public_only:
-        hooks = [h for h in hooks if h.public_programs & public]
+        hooks = [
+            h for h in hooks if (h.public_programs | h.also_public_programs) & public
+        ]
     else:
         # Drop rules written only for a public program the patient doesn't
         # have (none known, or Original Medicare beside an employer plan).
@@ -716,7 +728,7 @@ def get_regulatory_citation_context(
 
     ``programs`` is classify_plan()'s result. For a public program (Medicare
     Advantage, Original Medicare, Medicaid, VA, FEHB) only hooks that declare
-    they reach it are kept, because state insurance law and the ACA appeal
+    they reach it are kept, because most state insurance law and the ACA appeal
     rules do not bind such coverage and the plan-law block says so; listing
     them here too would put two contradicting instructions in one prompt
     (review). With nothing left, no block.
@@ -759,7 +771,17 @@ def get_regulatory_citation_context(
         if public
         else None
     )
-    if public_only:
+    if public_only and MEDICAID in public:
+        # A state law reaches Medicaid managed care only when it says so
+        # (Indiana's does; North Dakota's and Virginia's leave Medicaid out).
+        caveat = (
+            f"Note: this is {label} coverage. The ACA appeal rules do not bind "
+            "it, and a state insurance law reaches Medicaid only where that law "
+            "says so. Rely only on the rules listed and on the program's own "
+            "appeal process, and use any state law listed only if the denial "
+            "is from a Medicaid managed care plan."
+        )
+    elif public_only:
         caveat = (
             f"Note: this is {label} coverage. State insurance mandates and the "
             "ACA appeal rules do not bind it; only the federal rules written "
@@ -775,6 +797,11 @@ def get_regulatory_citation_context(
             f"the private plan, not the {label} coverage, so apply them only if "
             "the denial concerns the private plan."
         )
+        if any(h.also_public_programs & public for h in hooks):
+            caveat += (
+                " The exception is a state law whose summary says it reaches "
+                "Medicaid managed care."
+            )
     elif self_insured is True:
         caveat = (
             "Note: this appears to be a self-insured (ERISA) employer plan. "

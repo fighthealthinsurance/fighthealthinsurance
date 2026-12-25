@@ -596,8 +596,8 @@ LAWS_FRAMING = (
 )
 MEDICAID_LAWS_NOTE = (
     "This is Medicaid coverage. Medicaid has its own federal appeal rules, "
-    "and the ACA appeal rules do not apply to it, so only federal rules "
-    "written for Medicaid are listed, if any. In some states a Medicaid "
+    "and the ACA appeal rules do not apply to it, so only rules that reach "
+    "Medicaid are listed, if any. In some states a Medicaid "
     "managed care plan is also licensed by the state, and then the state's "
     "own rules, such as an independent external review, may apply too. The "
     "state's Medicaid office or its Medicaid managed care ombudsman can say "
