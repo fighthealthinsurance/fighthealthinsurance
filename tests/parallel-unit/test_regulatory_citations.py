@@ -409,6 +409,69 @@ class TestPublicProgramFiltering(unittest.TestCase):
         self.assertIn("CMS-0057-F", result)
 
 
+class TestMedicaidManagedCareRule(unittest.TestCase):
+    """42 C.F.R. 438.210 is listed for Medicaid in every state, and only then."""
+
+    RULE = "42 C.F.R. § 438.210"
+
+    def test_medicaid_gets_the_rule_whatever_the_state(self):
+        for state in ("CA", "IN", "NV", "", None):
+            with self.subTest(state=state):
+                block = get_regulatory_citation_context(state, programs=("medicaid",))
+                assert block is not None
+                self.assertIn(self.RULE, block)
+                self.assertIn("this is Medicaid coverage", block)
+                self.assertNotIn("147.136", block)
+
+    def test_no_other_plan_gets_the_rule(self):
+        for programs in (
+            (),
+            ("erisa",),
+            ("erisa", "tpa"),
+            ("marketplace",),
+            ("government",),
+            ("other_group",),
+            ("medicare_advantage",),
+            ("medicare",),
+            ("va",),
+            ("fehb",),
+        ):
+            for state in ("CA", "NV", None):
+                with self.subTest(programs=programs, state=state):
+                    block = get_regulatory_citation_context(state, programs=programs)
+                    self.assertNotIn(self.RULE, block or "")
+
+    def test_other_plans_still_get_no_block_without_a_state_law(self):
+        for programs in ((), ("erisa",), ("medicare_advantage",)):
+            with self.subTest(programs=programs):
+                self.assertIsNone(
+                    get_regulatory_citation_context("NV", programs=programs)
+                )
+
+    def test_medicaid_beside_another_plan_says_whose_denial_it_covers(self):
+        for other in ("erisa", "medicare_advantage"):
+            with self.subTest(other=other):
+                block = get_regulatory_citation_context(
+                    "NV", programs=("medicaid", other)
+                )
+                assert block is not None
+                self.assertIn(self.RULE, block)
+                self.assertNotIn("147.136", block)
+                self.assertIn("only if the denial is from the Medicaid plan", block)
+
+    def test_the_collector_adds_it_from_the_plan_source(self):
+        denial = SimpleNamespace(
+            your_state="NV",
+            denial_text=None,
+            procedure=None,
+            diagnosis=None,
+            plan_source=SimpleNamespace(all=lambda: [SimpleNamespace(name="Medicaid")]),
+        )
+        result = AppealGenerator._collect_regulatory_context(denial)
+        assert result is not None
+        self.assertIn(self.RULE, result)
+
+
 class TestMedicareAdvantageOnlyHooks(unittest.TestCase):
     """CMS-4201-F binds Medicare Advantage only, so the prompt lists it only then."""
 
