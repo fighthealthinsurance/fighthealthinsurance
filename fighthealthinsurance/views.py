@@ -703,6 +703,7 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
         for key, c in bundle["counts"].items()
     ]
     how = {
+        "majority": "through",
         "joint": "joint owner of",
         "minority": "minority stake in",
         "public": "shareholder in publicly traded",
@@ -712,7 +713,7 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
             "name": f["firm"],
             "company": f["company"],
             "url": f["url"],
-            "how": how.get(f.get("stake", ""), "through"),
+            "how": how.get(f.get("stake", ""), "owner or part-owner of"),
             "with": f.get("with", ""),
         }
         for f in bundle["firms"]

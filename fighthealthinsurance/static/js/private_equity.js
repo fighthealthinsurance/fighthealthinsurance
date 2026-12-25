@@ -24,9 +24,10 @@ function line(li,bold,rest,href,linkText){
 function owned(s){
   const w=s.with?`, with ${s.with}`:'';
   if(s.stake==='public')return [`${s.company} is publicly traded.`,`${s.firm}, a private equity firm, holds shares in it. Source:`];
-  if(s.stake==='minority')return [`Part-owned by ${s.firm}, a private equity firm.`,`It holds a minority stake in ${s.company}. Source:`];
-  if(s.stake==='joint')return [`Jointly owned through ${s.firm}, a private equity firm.`,`It owns ${s.company}${w}. Source:`];
-  return [`Owned through ${s.firm}, a private equity firm.`,`It owns ${s.company}${w}. Source:`];
+  if(s.stake==='minority')return [`${s.firm}, a private equity firm, holds a minority stake in ${s.company}.`,'Source:'];
+  if(s.stake==='joint'&&s.with)return [`Jointly owned by ${s.firm}, a private equity firm, and ${s.with}.`,`They own ${s.company}. Source:`];
+  if(s.stake==='majority')return [`Owned through ${s.firm}, a private equity firm.`,`It owns ${s.company}. Source:`];
+  return [`${s.firm}, a private equity firm, is an owner.`,`It owns or part-owns ${s.company}${w}. Our source doesn't give its share. Source:`];
 }
 // One deal from the research list, in plain words. Exits are tracked for buyouts only.
 const EXITS={I:"its owner's shares began trading on the stock market. The list counts that as private equity leaving, though a firm may keep a stake",P:'passed to another private equity fund or firm',M:'sold to or merged with another company',B:"the list ends this buyout here, with the owner's bankruptcy. A private equity firm may have left earlier",C:'the hospital closed'};
@@ -59,7 +60,7 @@ function show(){
     li.append(el('h4','',p.n));
     li.append(el('p','dw-note',`${KINDS[p.t]}, ${p.c}, ${p.s}${p.o?'. Enrolled as '+p.o:''}`));
     if(p.f)for(const i of p.f){const s=DATA.firms[i];line(li,...owned(s),s.url,'our source');}
-    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record is a private equity fund. We researched who owns the company today and found no source clear enough to name a firm.");
+    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record has a private equity fund's name. We researched it and found no clear source for who owns the company today.");
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
     if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list marks it as ongoing.`);
     if(p.h){
