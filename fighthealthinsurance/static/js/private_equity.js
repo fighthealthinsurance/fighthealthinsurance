@@ -59,7 +59,16 @@ function show(){
     const li=el('li','pe-hit');
     li.append(el('h4','',p.n));
     li.append(el('p','dw-note',`${KINDS[p.t]}, ${p.c}, ${p.s}${p.o?'. Enrolled as '+p.o:''}`));
-    if(p.f)for(const i of p.f){const s=DATA.firms[i];line(li,...owned(s),s.url,'our source');}
+    if(p.f){
+      // Two named firms that own one company together share a line.
+      const by=new Map();for(const i of p.f){const s=DATA.firms[i];by.set(s.company,[...(by.get(s.company)||[]),s]);}
+      for(const [company,ss] of by){
+        if(ss.length===2&&ss.every(s=>s.stake==='joint')){
+          line(li,`Jointly owned by ${ss[0].firm} and ${ss[1].firm}, both private equity firms.`,`They own ${company}. Source for ${ss[0].firm}:`,ss[0].url,'what we read');
+          const href=ss[1].url;if(href&&href.startsWith('https://')){const a=el('a','','what we read');a.href=href;li.lastChild.append(` Source for ${ss[1].firm}: `,a,'.');}
+        }else for(const s of ss)line(li,...owned(s),s.url,'our source');
+      }
+    }
     if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record has a private equity fund's name. We researched it and found no clear source for who owns the company today.");
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
     if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list marks it as ongoing.`);

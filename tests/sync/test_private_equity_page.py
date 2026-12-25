@@ -146,9 +146,13 @@ class PrivateEquityPageTest(TestCase):
 
     def test_the_federal_report_is_labeled_as_a_report_and_sourced(self):
         self.assertIn("(Government report, HHS, 2025)", _label(self.soup.find(id="federal-report")))
-        self.assertIn("(Government report, HHS, 2025)", _text(self.soup.find(id="states-federal-count")))
-        for method in ("method-research", "method-states"):
-            self.assertIsNotNone(self.soup.find(id=method).find("a", href=re.compile(r"hhs-consolidation")), method)
+        self.assertIsNotNone(self.soup.find(id="method-research").find("a", href=re.compile(r"hhs-consolidation")))
+
+    def test_the_laws_section_keeps_to_private_equity_and_points_at_the_rest(self):
+        section = self.soup.find(id="states")
+        self.assertEqual([li["id"] for li in section.select("li")], ["states-name-pe", "states-maine", "states-control", "states-federal"])
+        self.assertEqual(section.find(id="states-more").find("a")["href"], reverse("who-owns-care") + "#states")
+        self.assertIsNotNone(self.soup.find(id="method-states"))
 
     def test_what_to_check_is_set_out_by_kind_of_care(self):
         for card in ("act-nursing-home", "act-hospice", "act-home-health", "act-hospital", "act-practice", "act-ask", "act-bills", "act-report"):

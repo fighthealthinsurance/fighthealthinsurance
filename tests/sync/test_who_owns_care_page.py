@@ -47,8 +47,17 @@ class WhoOwnsCarePageTest(TestCase):
         self.assertEqual(reverse("who-owns-care"), "/who-owns-your-care")
 
     def test_sections_come_in_the_agreed_order_with_action_before_the_lookup(self):
-        order = [self.html.index(f'<section class="fhi-stack" id="{name}"') for name in ("owners", "act", "lookup", "research", "limits", "sources")]
+        order = [self.html.index(f'<section class="fhi-stack" id="{name}"') for name in ("owners", "act", "lookup", "research", "states", "limits", "sources")]
         self.assertEqual(order, sorted(order))
+
+    def test_state_laws_speak_for_the_recent_laws_only_and_cite_the_federal_report(self):
+        states = self._section("states")
+        for item in ("states-refuse", "states-notice", "states-public", "states-federal-count", "states-federal", "states-cms"):
+            self.assertIn(f'id="{item}"', states)
+        self.assertIn("Older state rules can also apply.", states)
+        self.assertIn("(Government report, HHS, 2025)", states)
+        self.assertIn(reverse("private-equity") + "#states", states)
+        self.assertIn("hhs-consolidation", self.html[self.html.index('id="method-states"') :])
 
     def test_the_bill_rights_line_and_the_date_sit_above_the_first_numbers(self):
         top = self.html[: self.html.index('id="oc-numbers"')]
