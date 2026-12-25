@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from fighthealthinsurance.generate_appeal import AppealGenerator
 from fighthealthinsurance.regulatory_citations import (
     FEDERAL_HOOKS,
+    STATE_HOOKS,
     get_regulatory_citation_context,
     self_insured_from,
 )
@@ -44,11 +45,16 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIn("Massachusetts", block)
 
     def test_ai_oversight_state_hook(self):
-        block = get_regulatory_citation_context("CA")
-        self.assertIsNotNone(block)
+        block = get_regulatory_citation_context("IL")
         assert block is not None
-        self.assertIn("California", block)
+        self.assertIn("Illinois", block)
         self.assertIn("sole basis", block)
+
+    def test_california_bars_ai_denials_in_part_as_well_as_in_whole(self):
+        block = get_regulatory_citation_context("CA")
+        assert block is not None
+        self.assertIn("in whole or in part, on medical necessity", block)
+        self.assertNotIn("sole basis", block)
 
     def test_washington_explicit_hook_supersedes_generic(self):
         # Washington has a specific, individually-verified SB 5395 hook, so the
@@ -61,7 +67,7 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIn("June 11, 2026", block)
         self.assertIn("credentials", block)
         # AI-as-sole-basis framing is preserved.
-        self.assertIn("sole basis", block)
+        self.assertIn("sole means", block)
         # Federal hooks still ride along with the state hook.
         self.assertIn("CMS-0057-F", block)
         # No generic + explicit duplication: Washington appears exactly once.
@@ -108,7 +114,8 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
             ("IN", "Indiana prior-authorization", datetime.date(2025, 7, 1)),
             ("ND", "North Dakota prior-authorization", datetime.date(2026, 1, 1)),
             ("AK", "Alaska prior-authorization", datetime.date(2027, 1, 1)),
-            ("VA", "Virginia prescription-drug", datetime.date(2027, 1, 1)),
+            ("AL", "Alabama law on AI", datetime.date(2026, 10, 1)),
+            ("WA", "Washington prior-authorization", datetime.date(2026, 6, 11)),
             ("UT", "Utah prior-authorization", datetime.date(2027, 1, 1)),
             ("NE", "Nebraska prior-authorization", datetime.date(2026, 1, 1)),
             ("NV", "Nevada prior-authorization", datetime.date(2026, 1, 1)),
@@ -189,6 +196,12 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         block = get_regulatory_citation_context("VA", as_of=datetime.date(2027, 1, 1))
         assert block is not None
         self.assertIn("For prescription drugs only", block)
+
+    def test_virginia_law_is_in_force_before_its_2027_minimums(self):
+        block = get_regulatory_citation_context("VA", as_of=datetime.date(2026, 12, 1))
+        assert block is not None
+        self.assertIn("may not revoke or restrict the authorization", block)
+        self.assertIn("do not cite those minimums for anything earlier", block)
 
     def test_deemed_approval_waits_on_the_dates_in_the_record(self):
         for state in ("IN", "ND", "AK"):
@@ -426,6 +439,13 @@ class TestStatePriorAuthLaws(unittest.TestCase):
                     )
                     self.assertIn(law.name, block or "")
 
+    def test_no_wrapped_line_splits_a_hyphenated_word(self):
+        for hook in STATE_HOOKS:
+            with self.subTest(law=hook.name):
+                text = f"{hook.summary} {hook.plain_summary}"
+                self.assertNotRegex(text, r"\w- (?!and |or )")
+                self.assertNotIn("  ", text)
+
     def test_no_law_is_listed_for_self_insured_or_medicare_plans(self):
         for law in STATE_PRIOR_AUTH_LAWS:
             for plan in (
@@ -474,6 +494,11 @@ class TestStatePriorAuthLaws(unittest.TestCase):
         block = get_regulatory_citation_context("WV")
         assert block is not None
         self.assertIn("do not cite it for any other plan", block)
+
+    def test_new_york_step_therapy_override_is_granted_on_a_missed_deadline(self):
+        block = get_regulatory_citation_context("NY")
+        assert block is not None
+        self.assertIn("override step therapy is treated as granted", block)
 
     def test_missed_deadline_is_not_an_approval_in_new_york_or_arkansas(self):
         texts = {law.abbr: law.text for law in reversed(STATE_PRIOR_AUTH_LAWS)}

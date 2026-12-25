@@ -262,19 +262,11 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
 )
 
 
-# AI-oversight states: laws requiring human clinical review and barring AI as
-# the sole basis for a medical-necessity/utilization-review denial (per the
-# KFF federal/state tracker, enacted as of April 2026). We name them
-# descriptively and point to the tracker rather than inventing per-state
-# statute numbers we have not individually verified.
-_AI_OVERSIGHT_STATES: tuple[tuple[str, str], ...] = (
-    ("CA", "California"),
-    ("IL", "Illinois"),
-    ("AL", "Alabama"),
-    # Washington, Maryland, Texas, Utah, Nebraska, Iowa and Georgia are
-    # intentionally absent here: each has an explicit, individually-verified
-    # hook below, so listing them generically would duplicate those entries.
-)
+# AI-oversight states known only from the KFF federal/state tracker (April
+# 2026). Every other state here has a hook written from the law's own text;
+# Illinois's official site refused to serve 215 ILCS 134/85 (P.A. 103-0656),
+# so its entry stays general.
+_AI_OVERSIGHT_STATES: tuple[tuple[str, str], ...] = (("IL", "Illinois"),)
 
 _KFF_AI_TRACKER_URL = (
     "https://www.kff.org/patient-consumer-protections/"
@@ -290,22 +282,26 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         summary=(
             "For a fully insured Massachusetts plan. In network, no prior "
             "authorization may be required for primary, urgent, preventive, "
-            "maternity, or inpatient acute care; vaccinations; physical, "
-            "occupational, or speech therapy; outpatient substance use "
-            "treatment; drugs for serious persistent mental illness; the "
-            "chronic-condition drugs the state's statutes identify; or "
-            "imaging to stage or monitor an already confirmed cancer. "
-            "Emergency care needs none in or out of network. The state may "
-            "approve a time-limited exception for some of these. Where prior "
-            "authorization is allowed, a decision is due within 2 working "
-            "days of all necessary information, or 24 hours when the provider "
-            "documents serious jeopardy, and a request that misses the "
-            "deadline is deemed granted. A denial must be made by someone "
-            "licensed in the appropriate specialty. An approval lasts at "
-            "least 90 days or to the end of the benefit year, or for the "
-            "whole course of treatment for a stable chronic condition, and a "
-            "new plan must honor the prior plan's approval of a covered "
-            "benefit for 90 days. Cite only the part the record supports."
+            "maternity, or inpatient acute care (the state reads that as leaving "
+            "out scheduled or elective procedures); vaccinations; physical, "
+            "occupational, or speech therapy; outpatient substance use treatment; "
+            "drugs for serious persistent mental illness; the chronic-condition "
+            "drugs the state's statutes identify; or imaging to stage or monitor an "
+            "already confirmed cancer. Emergency care needs none in or out of "
+            "network. The state may approve a time-limited exception for some of "
+            "these. Where prior authorization is allowed, a decision is due within "
+            "2 working days of all necessary information, or 24 hours when the "
+            "provider requests it electronically and documents serious jeopardy, "
+            "and a request made on the state's designated form that misses the "
+            "deadline is deemed granted. A denial must be made by someone licensed "
+            "in the appropriate specialty. An approval lasts at least 90 days or to "
+            "the end of the benefit year, whichever is earlier, or for the whole "
+            "course of treatment for a chronic condition stable on an evidence-"
+            "based treatment plan, and a new plan must honor the prior plan's "
+            "approval of a covered benefit for 90 days. The state is letting "
+            "carriers phase these rules in under approved plans, so ask whether the "
+            "plan has put the rule in place rather than asserting a violation. Cite "
+            "only the part the record supports."
         ),
         jurisdiction="MA",
         effective="effective June 5, 2026",
@@ -314,17 +310,19 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         source_url="https://www.sec.state.ma.us/reg_pub/pdf/200/211052.pdf",
         applies_to_self_insured=False,
         plain_summary=(
-            "For a fully insured Massachusetts plan. In network, a plan may "
-            "not require prior authorization for primary, urgent, preventive, "
-            "maternity or inpatient acute care, physical, occupational or "
-            "speech therapy, certain chronic-condition drugs, or imaging to "
-            "stage or monitor a confirmed cancer, among others, though the "
-            "state can approve a temporary exception for some. Where prior "
-            "authorization is allowed, the plan has 2 working days after it "
-            "has the information it needs (24 hours when delay would be "
-            "dangerous), and a request that misses the deadline counts as "
-            "approved. A new plan must honor an earlier approval of a covered "
-            "benefit for 90 days."
+            "For a fully insured Massachusetts plan. In network, a plan may not "
+            "require prior authorization for primary, urgent, preventive, maternity "
+            "or unscheduled inpatient acute care, physical, occupational or speech "
+            "therapy, certain chronic-condition drugs, or imaging to stage or "
+            "monitor a confirmed cancer, among others, though the state can approve "
+            "a temporary exception for some. Where prior authorization is allowed, "
+            "the plan has 2 working days after it has the information it needs (24 "
+            "hours when the provider asks electronically and documents that delay "
+            "would be dangerous). A request made on the state's form counts as "
+            "approved if the plan misses the deadline. A new plan must honor an "
+            "earlier approval of a covered benefit for 90 days. Insurers are "
+            "phasing these rules in under plans the state approves, so some may not "
+            "have started."
         ),
     ),
     RegulatoryHook(
@@ -348,46 +346,46 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         ),
         applies_to_self_insured=False,
         plain_summary=(
-            "Only for coverage through West Virginia's Public Employees "
-            "Insurance Agency (PEIA). Someone with an approved treatment may "
-            "switch to a different covered treatment for the same condition "
-            "without a new prior authorization, if it is medically "
-            "appropriate, their provider documents that, and it costs the "
-            "plan no more than the approved one."
+            "Only for coverage through West Virginia's Public Employees Insurance "
+            "Agency (PEIA). Someone with an approved treatment may switch to a "
+            "different covered treatment for the same condition without a new prior "
+            "authorization, if it is medically appropriate, their provider "
+            "documents that, and it costs the plan no more than the approved one. "
+            "The two treatments may not run at the same time."
         ),
     ),
     RegulatoryHook(
         name="Washington prior-authorization AI-oversight and transparency law",
         summary=(
-            "An AI or algorithm may not be the sole basis to deny, delay, or "
-            "modify care; a licensed provider must make any medical-necessity "
-            "adverse determination, the tool must account for the patient's "
-            "individual clinical condition (not just group data), and the "
-            "denial notice must disclose the credentials, board certifications, "
-            "and specialty of the provider who had clinical oversight. Demand "
-            "that human reviewer's clinical rationale and credentials, and "
-            "confirmation that AI was not the sole basis for the denial."
+            "For prior authorization decisions. AI may not be the sole means used "
+            "to deny, delay, or modify care, and only a licensed physician or "
+            "licensed health professional may deny a request for medical necessity. "
+            "The tool must account for the patient's individual clinical "
+            "circumstances, not solely group data. A prior authorization denial "
+            "notice must disclose the credentials, board certifications, and "
+            "specialty of the provider who had clinical oversight. Ask for that "
+            "reviewer's clinical rationale and credentials, and whether AI was "
+            "used."
         ),
         jurisdiction="WA",
         effective="effective June 11, 2026",
-        # Washington SB 5395 (2026); effective date and provisions confirmed via
-        # the bill sponsor's office and a state-law summary (Holland & Knight,
-        # May 2026). Per this module's convention we render a descriptive name
-        # rather than the bill number into the prompt.
+        effective_date=datetime.date(2026, 6, 11),
+        # E2SSB 5395 (Laws of 2026, ch. 157), section 2. Section 3 repeats the
+        # same rules from January 1, 2027.
         source_url=(
-            "https://senatedemocrats.wa.gov/orwall/2026/03/25/orwall-bill-to-"
-            "improve-prior-authorization-transparency-signed-into-law/"
+            "https://lawfilesext.leg.wa.gov/biennium/2025-26/Pdf/Bills/"
+            "Session%20Laws/Senate/5395-S2.SL.pdf"
         ),
         applies_to_self_insured=False,
         plain_summary=(
-            "An AI tool or algorithm may not be the only basis for denying, "
-            "delaying or changing care. A licensed provider must make any "
-            "medical-necessity denial, the tool must account for the person's "
-            "own clinical condition (not just group data), and the denial "
-            "notice must give the credentials, board certifications and "
-            "specialty of the provider who oversaw the decision. An appeal can "
-            "ask for that reviewer's clinical reasoning and credentials, and "
-            "for confirmation that AI was not the only basis for the denial."
+            "For prior authorization decisions: an AI tool may not be the only "
+            "means of denying, delaying or changing care, and only a licensed "
+            "physician or licensed health professional may deny a request for "
+            "medical necessity. The tool must account for the person's own clinical "
+            "circumstances (not just group data), and the denial notice must give "
+            "the credentials, board certifications and specialty of the provider "
+            "who oversaw the decision. An appeal can ask for that reviewer's "
+            "clinical reasoning and credentials, and whether AI was used."
         ),
     ),
     RegulatoryHook(
@@ -406,8 +404,8 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         effective="effective October 1, 2025",
         effective_date=datetime.date(2025, 10, 1),
         # Md. Code, Insurance 15-10B-05.1 (HB 820 of 2025), subsections (b),
-        # (c)(1), (2), (4) and (d), read in the enrolled act.
-        source_url="https://mgaleg.maryland.gov/2025RS/bills/hb/hb0820T.pdf",
+        # (c)(1), (2), (4) and (d), read in chapter 747.
+        source_url="https://mgaleg.maryland.gov/2025RS/chapters_noln/Ch_747_hb0820T.pdf",
         applies_to_self_insured=False,
         plain_summary=(
             "An AI tool, algorithm or other software may not deny, delay or "
@@ -421,29 +419,31 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
     RegulatoryHook(
         name="Indiana law restricting AI as the sole basis for claim downcoding",
         summary=(
-            "An AI or algorithm may not be the sole basis to downcode a claim "
-            "(reduce a billed code to a lower-paying one) without review by a "
-            "qualified health professional. Cite it where a claim was downcoded "
-            "or a service reclassified to a lower level: demand confirmation "
-            "that a qualified human reviewed the change and that AI was not the "
-            "sole basis for it."
+            "An insurer may not use an automated tool, including AI, as the sole "
+            "basis to downcode a claim based on medical necessity without review of "
+            "the medical record by an employee or contractor of the insurer. If a "
+            "claim is downcoded, the insurer must give the provider the specific "
+            "reason, the clinical criteria used, and the original and revised "
+            "codes, and it must disclose when AI was used to downcode a claim or "
+            "deny prior authorization. Cite it only where a claim was downcoded or "
+            "AI was used in such a denial. Ask whether a person reviewed the "
+            "medical record and whether AI was used."
         ),
         jurisdiction="IN",
         effective="effective July 1, 2026",
         effective_date=datetime.date(2026, 7, 1),
-        # Indiana HB 1271 (2026); effective July 1, 2026 per the Holland & Knight
-        # state-law roundup (May 2026). Downcoding-specific -- the only hook here
-        # aimed at code reduction rather than outright denial. Gated by
-        # effective_date so it is not cited before it is in force.
-        source_url="https://legiscan.com/IN/bill/HB1271/2026",
+        # IC 27-1-52-9 and -11 (HB 1271 of 2026, P.L. 88-2026); section 0.3
+        # leaves Medicaid out. The date is from the Holland & Knight state-law
+        # roundup (May 2026).
+        source_url="https://iga.in.gov/ic/2026/Title_27/Article_1/Chapter_52.pdf",
         applies_to_self_insured=False,
         plain_summary=(
-            "An AI tool or algorithm may not be the only basis for downcoding "
-            "a claim (changing a billed code to a lower-paying one) without "
-            "review by a qualified health professional. It matters when a "
-            "claim was downcoded or a service moved to a lower level, and an "
-            "appeal can ask for confirmation that a qualified person reviewed "
-            "the change."
+            "An insurer may not use an automated tool, including AI, as the only "
+            "basis for downcoding a claim over medical necessity (paying it at a "
+            "lower level) unless one of its employees or contractors reviewed the "
+            "medical record. It must also disclose when AI was used to downcode a "
+            "claim or deny prior authorization. An appeal can ask whether that "
+            "review happened and whether AI was used."
         ),
     ),
     RegulatoryHook(
@@ -459,9 +459,11 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         jurisdiction="GA",
         effective="effective January 1, 2027",
         effective_date=datetime.date(2027, 1, 1),
-        # O.C.G.A. 33-46-7.1 (SB 444, Act 411 of 2026). The General Assembly's
-        # site did not serve the act, so this rests on trackers that agree.
-        source_url="https://www.legis.ga.gov/legislation/72666",
+        # O.C.G.A. 33-46-7.1 (SB 444 of 2026), read in the signed act.
+        source_url=(
+            "https://gov.georgia.gov/document/2026-signed-legislation/sb-444/"
+            "download"
+        ),
         applies_to_self_insured=False,
         plain_summary=(
             "An AI or other software tool may not issue a denial until a "
@@ -474,23 +476,23 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
     RegulatoryHook(
         name="Indiana prior-authorization deadlines and continuity law",
         summary=(
-            "A prior-authorization request must be answered within 24 hours "
-            "if urgent and 48 hours otherwise (weekends and legal holidays "
-            "excluded), and a service is deemed authorized when the reviewer misses "
-            "the deadline. A medical-necessity denial must be made by "
-            "a clinical peer, and give specific reasons and suggested "
-            "alternatives. An authorization is valid for at least one year if "
-            "care starts within 45 business days, and one from a previous "
-            "plan must be honored for at least the first 90 days under a new "
-            "plan that covers the service, once documented. No prior "
-            "authorization may be required for the first 12 physical therapy "
-            "or chiropractic visits of a new episode of care. Cite only the "
-            "part the record supports; claim a missed deadline only where the "
-            "dates show it. Local government employer plans may be exempt. In "
-            "Medicaid it reaches risk-based managed care plans, not "
-            "fee-for-service or the Pathways for Aging and Health and Wellness "
-            "waivers. The visit rule does not reach Medicaid or state employee "
-            "plans."
+            "A prior-authorization request must be answered within 24 hours if "
+            "urgent and 48 hours otherwise or for a prescription drug (weekends and "
+            "legal holidays excluded), and a service is deemed authorized when the "
+            "reviewer misses the deadline. A medical-necessity denial must be made "
+            "by a clinical peer, and give specific reasons and suggested "
+            "alternatives. An authorization is valid for at least one year if care "
+            "starts within 45 business days, and one from a previous plan must be "
+            "honored for at least the first 90 days under a new plan that covers "
+            "the service, once documented. No prior authorization may be required "
+            "for the first 12 physical therapy or chiropractic visits of a new "
+            "episode of care. Cite only the part the record supports; claim a "
+            "missed deadline only where the dates show it. It does not cover "
+            "dental, vision, cosmetic surgery, or step-therapy exception requests. "
+            "Local government employer plans may be exempt. In Medicaid it reaches "
+            "risk-based managed care plans, not fee-for-service or the Pathways for "
+            "Aging and Health and Wellness waivers. The visit rule does not reach "
+            "Medicaid or state employee plans."
         ),
         jurisdiction="IN",
         effective="effective July 1, 2025",
@@ -503,38 +505,39 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         applies_to_self_insured=False,
         also_public_programs=frozenset({MEDICAID}),
         plain_summary=(
-            "A plan must answer a prior authorization request within 24 hours "
-            "if it is urgent and 48 hours if not, leaving out weekends and "
-            "legal holidays. If it misses the deadline, the care counts as "
-            "authorized. A clinician must make any medical-necessity denial, "
-            "with specific reasons and suggested alternatives. An approval "
-            "lasts at least one year if care starts within 45 business days, "
-            "and a new plan that covers the service must honor an approval "
-            "from the old plan for at least the first 90 days, once it has "
-            "the paperwork. The first 12 physical therapy or chiropractic "
-            "visits for a new problem need no prior authorization, except in "
-            "Medicaid and state employee plans. Local government employer "
-            "plans may be exempt from this law. In Medicaid it reaches "
-            "managed care plans, not fee-for-service or the Pathways for "
-            "Aging and Health and Wellness waivers."
+            "A plan must answer a prior authorization request within 24 hours if it "
+            "is urgent and 48 hours if not (or for a prescription drug), leaving "
+            "out weekends and legal holidays. If it misses the deadline, the care "
+            "counts as authorized. A clinician must make any medical-necessity "
+            "denial, with specific reasons and suggested alternatives. An approval "
+            "lasts at least one year if care starts within 45 business days, and a "
+            "new plan that covers the service must honor an approval from the old "
+            "plan for at least the first 90 days, once it has the paperwork. The "
+            "first 12 physical therapy or chiropractic visits for a new problem "
+            "need no prior authorization, except in Medicaid and state employee "
+            "plans. It does not cover dental, vision, cosmetic surgery or step-"
+            "therapy exception requests, and local government employer plans may be "
+            "exempt from this law. In Medicaid it reaches managed care plans, not "
+            "fee-for-service or the Pathways for Aging and Health and Wellness "
+            "waivers."
         ),
     ),
     RegulatoryHook(
         name="North Dakota prior-authorization reform law",
         summary=(
-            "Once it has the information it needs, the reviewer must decide "
-            "a prior-authorization request within seven calendar days, or 72 "
-            "hours if urgent; services are deemed authorized when it misses "
-            "the law's deadlines or other requirements. A denial must be made "
-            "by a licensed physician or pharmacist with experience treating "
-            "the condition, and an appeal reviewed by a physician who was not "
-            "involved in the denial. An authorization is valid for at least "
-            "six months (12 months for a chronic or long-term condition), and "
-            "one from a previous plan must be honored for at least the first "
-            "60 days under a new policy that covers the service, once "
-            "documented. Cite only the part the record supports; claim a "
-            "missed deadline only where the dates show it. It does not reach "
-            "Medicaid or the state public employees retirement system plans."
+            "Once it has the information it needs, the reviewer must decide a "
+            "prior-authorization request within seven calendar days, or 72 hours if "
+            "urgent; services are deemed authorized when it misses the law's "
+            "deadlines or other requirements. A denial must be made by a licensed "
+            "physician or pharmacist with experience treating the condition, and an "
+            "appeal reviewed by a physician (or a pharmacist for a drug) who was "
+            "not involved in the denial. An authorization is valid for at least six "
+            "months (12 months for a chronic or long-term condition), and one from "
+            "a previous plan must be honored for at least the first 60 days under a "
+            "new policy that covers the service, once documented. Cite only the "
+            "part the record supports; claim a missed deadline only where the dates "
+            "show it. It does not reach Medicaid or the state public employees "
+            "retirement system plans."
         ),
         jurisdiction="ND",
         effective="effective January 1, 2026",
@@ -546,35 +549,34 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         applies_to_self_insured=False,
         plain_summary=(
             "Once a plan has the information it needs, it must decide a prior "
-            "authorization request within seven calendar days, or 72 hours if "
-            "it is urgent. If it misses the deadline, the care counts as "
-            "authorized. A licensed physician or pharmacist with experience "
-            "treating the condition must make any denial, and someone not "
-            "involved in the denial must review the appeal. An approval lasts "
-            "at least six months, or 12 months for a chronic or long-term "
-            "condition, and a new plan that covers the service must honor an "
-            "approval from the old plan for at least the first 60 days, once "
-            "it has the paperwork. The state public employees retirement "
-            "system plans are exempt."
+            "authorization request within seven calendar days, or 72 hours if it is "
+            "urgent. If it misses the deadline, the care counts as authorized. A "
+            "licensed physician or pharmacist with experience treating the "
+            "condition must make any denial, and someone not involved in the denial "
+            "must review the appeal. An approval lasts at least six months, or 12 "
+            "months for a chronic or long-term condition, and a new plan that "
+            "covers the service must honor an approval from the old plan for at "
+            "least the first 60 days, once it has the paperwork. Medicaid and the "
+            "state public employees retirement system plans are exempt."
         ),
     ),
     RegulatoryHook(
         name="Alaska prior-authorization reform law",
         summary=(
-            "An insurer must decide a complete prior-authorization request "
-            "within 72 hours, or 24 hours if expedited, and a request it does "
-            "not answer in time is considered approved. A denial must give "
-            "the specific evidence-based reasons and criteria and any missing "
-            "information. An authorization for a chronic condition is valid "
-            "for at least 12 months and renews for another 12 when the "
-            "provider certifies an unchanged treatment plan; any other is "
-            "valid for at least 90 days. An insurer must grant a step-therapy "
-            "exception when the required drugs were already tried, under this "
-            "or an earlier plan, and stopped because they did not work or "
-            "caused an adverse event. It applies to health plans issued or "
-            "renewed on or after January 1, 2027, so confirm the plan and the "
-            "request fall under it. Cite only the part the record supports; "
-            "claim a missed deadline only where the dates show it."
+            "An insurer must decide a complete prior-authorization request within "
+            "72 hours (not counting weekends if it was faxed), or 24 hours if "
+            "expedited, and a request is considered approved if the insurer neither "
+            "decides nor asks for more information in time. A denial must give the "
+            "specific evidence-based reasons and criteria and any missing "
+            "information. An authorization for a chronic condition is valid for at "
+            "least 12 months and renews for another 12 when the provider certifies "
+            "an unchanged treatment plan; any other is valid for at least 90 days. "
+            "An insurer must grant a step-therapy exception when the required drugs "
+            "were already tried, under this or an earlier plan, and stopped because "
+            "they did not work or caused an adverse event. It applies to health "
+            "plans issued or renewed on or after January 1, 2027, so confirm the "
+            "plan and the request fall under it. Cite only the part the record "
+            "supports; claim a missed deadline only where the dates show it."
         ),
         jurisdiction="AK",
         effective="effective January 1, 2027",
@@ -585,54 +587,57 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         source_url="https://www.akleg.gov/PDF/34/Bills/SB0133Z.PDF",
         applies_to_self_insured=False,
         plain_summary=(
-            "An insurer must decide a complete prior authorization request "
-            "within 72 hours, or 24 hours if expedited, and a request it does "
-            "not answer in time counts as approved. A denial must give the "
-            "specific reasons and criteria. An approval for a chronic "
-            "condition lasts at least 12 months and renews for another 12 "
-            "when the provider certifies that the treatment plan has not "
-            "changed; any other approval lasts at least 90 days. Someone who "
-            "already tried the required drugs, and stopped because they did "
-            "not work or caused an adverse event, must be given a "
-            "step-therapy exception. It applies to plans issued or renewed on "
-            "or after January 1, 2027, so check when the plan renewed."
+            "An insurer must decide a complete prior authorization request within "
+            "72 hours (not counting weekends if it was faxed), or 24 hours if "
+            "expedited, and a request counts as approved if the insurer neither "
+            "decides nor asks for more information in time. A denial must give the "
+            "specific reasons and criteria. An approval for a chronic condition "
+            "lasts at least 12 months and renews for another 12 when the provider "
+            "certifies that the treatment plan has not changed; any other approval "
+            "lasts at least 90 days. Someone who already tried the required drugs, "
+            "and stopped because they did not work or caused an adverse event, must "
+            "be given a step-therapy exception. It applies to plans issued or "
+            "renewed on or after January 1, 2027, so check when the plan renewed."
         ),
     ),
     RegulatoryHook(
         name="Virginia prescription-drug prior-authorization duration law",
         summary=(
-            "For prescription drugs only: once a drug is approved and has "
-            "been scheduled, provided or delivered, the carrier may not "
-            "revoke or restrict the authorization for at least six months "
-            "(initial) or 12 months (continued), apart from listed exceptions "
-            "such as fraud, a safety issue, a drug interaction, or a generic "
-            "or biosimilar joining the formulary. A new carrier must honor a "
-            "previous carrier's approval for at least the first 90 days, once "
-            "documented and subject to the new plan's coverage terms. A "
-            "licensed physician, or a pharmacist if none is available, must "
-            "review and approve a denial. Use it where an approved drug was "
-            "cut off early or a new plan refused to continue it, never for a "
-            "procedure or other service. Some integrated HMOs are exempt."
+            "For prescription drugs only: once a drug is approved and has been "
+            "scheduled, provided or delivered, the carrier may not revoke or "
+            "restrict the authorization, apart from listed exceptions such as "
+            "fraud, a safety issue, a drug interaction, or a generic or biosimilar "
+            "joining the formulary. From January 1, 2027, an authorization must "
+            "also last at least six months (initial) or 12 months (continued); do "
+            "not cite those minimums for anything earlier. A new carrier must honor "
+            "a previous carrier's approval for at least the first 90 days, once "
+            "documented and subject to the new plan's coverage terms. A licensed "
+            "physician, or a pharmacist if none is available, must review and "
+            "approve a denial. Use it where an approved drug was cut off early or a "
+            "new plan refused to continue it, never for a procedure or other "
+            "service. Some integrated HMOs are exempt."
         ),
         jurisdiction="VA",
-        effective="effective January 1, 2027",
-        effective_date=datetime.date(2027, 1, 1),
+        effective=(
+            "in force, with the 6- and 12-month minimums effective January 1, 2027"
+        ),
         # Virginia HB 736 (2026), ch. 213: Va. Code 38.2-3407.15:2(B)(5), (B)(7),
-        # (E) and (F), in the version effective January 1, 2027.
+        # (E) and (F). The version before January 1, 2027 has all of it but the
+        # 6- and 12-month minimums.
         source_url=(
             "https://law.lis.virginia.gov/vacodeupdates/title38.2/"
             "section38.2-3407.15:2/"
         ),
         applies_to_self_insured=False,
         plain_summary=(
-            "This law covers prescription drugs only. Once a drug is approved "
-            "and has been scheduled, provided or delivered, the insurer may "
-            "not take back or restrict the approval for at least six months, "
-            "or 12 months for a continued approval, apart from listed "
-            "exceptions such as fraud, a safety issue, a drug interaction or "
-            "a new generic. A new insurer must honor the old insurer's "
-            "approval for at least the first 90 days, once it has proof and "
-            "within the new plan's coverage terms. A licensed physician, or a "
+            "This law covers prescription drugs only. Once a drug is approved and "
+            "has been scheduled, provided or delivered, the insurer may not take "
+            "back or restrict the approval, apart from listed exceptions such as "
+            "fraud, a safety issue, a drug interaction or a new generic. From "
+            "January 1, 2027, an approval must also last at least six months, or 12 "
+            "months for a continued approval. A new insurer must honor the old "
+            "insurer's approval for at least the first 90 days, once it has proof "
+            "and within the new plan's coverage terms. A licensed physician, or a "
             "pharmacist if none is available, must approve any denial. Some "
             "integrated HMOs are exempt."
         ),
@@ -658,28 +663,27 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         applies_to_self_insured=False,
         also_public_programs=frozenset({MEDICAID}),
         plain_summary=(
-            "A company reviewing care for a plan may not use an automated "
-            "system, including an algorithm or AI, to make any part of a "
-            "medical-necessity denial. It covers plans issued or renewed on "
-            "or after January 1, 2026, and Medicaid managed care through a "
-            "health maintenance organization, not fee-for-service Medicaid. "
-            "An appeal can ask whether such a system was used and which "
-            "clinician made the decision."
+            "A company reviewing care for a plan may not use an automated system, "
+            "including an algorithm or AI, to make any part of a medical-necessity "
+            "denial. Using one for administrative support or fraud detection is "
+            "allowed. It covers plans issued or renewed on or after January 1, "
+            "2026, and Medicaid managed care through a health maintenance "
+            "organization, not fee-for-service Medicaid. An appeal can ask whether "
+            "such a system was used and which clinician made the decision."
         ),
     ),
     RegulatoryHook(
         name="Utah prior-authorization reform law",
         summary=(
-            "After receiving all necessary information, an insurer must "
-            "decide within 7 calendar days, or 72 hours for urgent care. A "
-            "medical-necessity denial must be made by someone who knows the "
-            "condition or consults a specialist who does, and who does not "
-            "rely solely on another source's recommendation. An "
-            "authorization lasts at least 12 months for a chronic or "
-            "long-term condition, with exceptions for some drugs, and at "
-            "least 6 months for an outpatient service. Cite only the part the "
-            "record supports; claim a missed deadline only where the dates "
-            "show it, and do not cite this law for an earlier denial."
+            "After receiving all necessary information, an insurer must decide "
+            "within 7 calendar days, or 72 hours for urgent care. A medical-"
+            "necessity denial must be made by someone who knows the condition or "
+            "consults a specialist who does, and who does not rely solely on "
+            "another source's recommendation. An authorization lasts at least 12 "
+            "months for a chronic or long-term condition, except that some drugs "
+            "can be shorter and an outpatient service need only get 6 months. Cite "
+            "only the part the record supports; claim a missed deadline only where "
+            "the dates show it, and do not cite this law for an earlier denial."
         ),
         jurisdiction="UT",
         effective="effective January 1, 2027",
@@ -689,31 +693,29 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         source_url="https://le.utah.gov/~2026/bills/sbillenr/SB0319.pdf",
         applies_to_self_insured=False,
         plain_summary=(
-            "Once it has the information it needs, an insurer must decide "
-            "within 7 calendar days, or 72 hours for urgent care. A "
-            "medical-necessity denial must come from someone who knows the "
-            "condition or consults a specialist who does, not solely from "
-            "another source such as software. An approval lasts at least 12 "
-            "months for a chronic or long-term condition, with exceptions for "
-            "some drugs, and at least 6 months for an outpatient service. It "
-            "starts January 1, 2027, so it does not help with an earlier "
-            "denial."
+            "Once it has the information it needs, an insurer must decide within 7 "
+            "calendar days, or 72 hours for urgent care. A medical-necessity denial "
+            "must come from someone who knows the condition or consults a "
+            "specialist who does, not solely from another source's recommendation. "
+            "An approval lasts at least 12 months for a chronic or long-term "
+            "condition, except that some drugs can be shorter and an outpatient "
+            "service need only get 6 months. It starts January 1, 2027, so it does "
+            "not help with an earlier denial."
         ),
     ),
     RegulatoryHook(
         name="Nebraska prior-authorization transparency law",
         summary=(
-            "After receiving all necessary information, the reviewer must "
-            "decide within 7 days, or 72 hours for urgent services; a service "
-            "is deemed authorized if it misses the deadline. No prior "
-            "authorization may be required for emergency care. AI may not be "
-            "the sole basis to deny, delay, or modify care for medical "
-            "necessity. An approval lasts at least one year, with exceptions "
-            "for inpatient stays and some drugs, and may not be revoked for "
-            "care given within 60 days while the enrollee is eligible. A new "
-            "plan must honor a documented prior approval for the first 60 "
-            "days. Cite only the part the record supports; claim a missed "
-            "deadline only where the dates show it."
+            "After receiving all necessary information, the reviewer must decide "
+            "within 7 days, or 72 hours for urgent services; a service is deemed "
+            "authorized if it misses the deadline. No prior authorization may be "
+            "required for emergency care. AI may not be the sole basis to deny, "
+            "delay, or modify care for medical necessity. An approval lasts at "
+            "least one year, with exceptions for inpatient stays and some drugs, "
+            "and may not be revoked for care given within 60 days of the approval "
+            "while the enrollee is eligible. A new plan must honor a documented "
+            "prior approval for the first 60 days. Cite only the part the record "
+            "supports; claim a missed deadline only where the dates show it."
         ),
         jurisdiction="NE",
         effective="effective January 1, 2026",
@@ -747,19 +749,78 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         ),
         jurisdiction="IA",
         effective="in force, with the AI limit effective July 1, 2026",
-        effective_date=datetime.date(2026, 7, 1),
         # Iowa Code 514F.8(1)(g), (1)(h) (leaves Medicaid managed care out),
         # (2)(a), (3), (4) and (6), read in the 2027 Code.
         source_url="https://www.legis.iowa.gov/docs/code/514F.8.pdf",
         applies_to_self_insured=False,
         plain_summary=(
-            "For health care services, not prescription drugs or dental care: "
-            "a plan must decide within 48 hours of an urgent request and 10 "
-            "calendar days of a nonurgent one (15 for complex cases or "
-            "unusually high volume). AI may not be the only basis for denying, "
+            "For health care services, not prescription drugs or dental care: a "
+            "plan must decide within 48 hours of an urgent request and 10 calendar "
+            "days of a nonurgent one (15 for complex cases or unusually high "
+            "volume). Since July 1, 2026, AI may not be the only basis for denying, "
             "delaying or downgrading a request based on medical necessity. An "
-            "approval lasts at least 90 days in the same plan and generally "
-            "cannot be taken back after the care is given."
+            "approval lasts at least 90 days in the same plan and generally cannot "
+            "be taken back after the care is given."
+        ),
+    ),
+    RegulatoryHook(
+        name="California law barring AI medical-necessity denials",
+        summary=(
+            "An AI, algorithm, or other software tool may not deny, delay, or "
+            "modify care based, in whole or in part, on medical necessity. Only a "
+            "licensed physician or a licensed health care professional competent in "
+            "the clinical issues may make that decision, after considering the "
+            "requesting provider's recommendation and the patient's clinical "
+            "history and individual circumstances. Ask whether such a tool was "
+            "used, and for the clinician who made the decision and their rationale."
+        ),
+        jurisdiction="CA",
+        effective="effective January 1, 2025",
+        effective_date=datetime.date(2025, 1, 1),
+        # Health & Safety Code 1367.01(k) and Insurance Code 10123.135 (SB 1120
+        # of 2024). Its reach into Medi-Cal managed care depends on federal
+        # approvals, so Medicaid is left out.
+        source_url=(
+            "https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?"
+            "bill_id=202320240SB1120"
+        ),
+        applies_to_self_insured=False,
+        plain_summary=(
+            "An AI, algorithm, or other software tool may not deny, delay, or "
+            "modify care based, in whole or in part, on medical necessity. Only a "
+            "licensed physician or a licensed health care professional competent in "
+            "the clinical issues may make that decision, after considering the "
+            "requesting provider's recommendation and the person's clinical history "
+            "and individual circumstances. An appeal can ask whether such a tool "
+            "was used, which clinician made the decision, and why."
+        ),
+    ),
+    RegulatoryHook(
+        name="Alabama law on AI in prior authorization",
+        summary=(
+            "A decision to deny, delay, or modify a prior authorization request for "
+            "medical necessity must be made by a licensed physician or another "
+            "health care professional competent to evaluate the AI's conclusion in "
+            "light of the clinical issues. It covers prior authorization only, and "
+            "started October 1, 2026, so it does not help with an earlier denial. "
+            "Ask which clinician made the decision and for their rationale."
+        ),
+        jurisdiction="AL",
+        effective="effective October 1, 2026",
+        effective_date=datetime.date(2026, 10, 1),
+        # SB 63 of 2026, sections 1(b)(3) and 2, read in the enrolled act.
+        source_url=(
+            "https://alison.legislature.state.al.us/files/pdf/"
+            "SearchableInstruments/2026RS/SB63-enr.pdf"
+        ),
+        applies_to_self_insured=False,
+        plain_summary=(
+            "A decision to deny, delay, or modify a prior authorization request for "
+            "medical necessity must be made by a licensed physician or another "
+            "health care professional competent to evaluate the AI's conclusion in "
+            "light of the clinical issues. It covers prior authorization only, and "
+            "started October 1, 2026, so it does not help with an earlier denial. "
+            "An appeal can ask which clinician made the decision, and why."
         ),
     ),
 )
@@ -769,7 +830,7 @@ _AI_OVERSIGHT_HOOKS: tuple[RegulatoryHook, ...] = tuple(
     RegulatoryHook(
         name=(
             f"{state_name} law restricting AI as the sole basis for a "
-            "medical-necessity or coverage denial"
+            "medical-necessity denial"
         ),
         summary=(
             "State law requires that AI or an algorithm not be the sole basis "
@@ -779,7 +840,7 @@ _AI_OVERSIGHT_HOOKS: tuple[RegulatoryHook, ...] = tuple(
             "clinical picture."
         ),
         jurisdiction=abbr,
-        effective="enacted as of 2025-2026 (see KFF tracker)",
+        effective="effective January 1, 2025",
         source_url=_KFF_AI_TRACKER_URL,
         applies_to_self_insured=False,
         plain_summary=(
@@ -874,7 +935,7 @@ def _hook_in_effect(hook: RegulatoryHook, today: datetime.date) -> bool:
     """A hook is citable only once it is in force.
 
     Hooks with no ``effective_date`` are already in force and always pass;
-    future-dated laws (e.g. IN HB 1271, GA SB 544) are withheld until their
+    future-dated laws (e.g. IN HB 1271, GA SB 444) are withheld until their
     effective date so we never cite a law before it applies.
     """
     return hook.effective_date is None or today >= hook.effective_date
