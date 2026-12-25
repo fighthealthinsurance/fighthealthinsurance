@@ -134,6 +134,7 @@ class WhoOwnsCarePageTest(TestCase):
         self.assertGreaterEqual(len(findings), 10)
         for finding in findings:
             self.assertIn('<span class="dw-note">', finding)
+            self.assertRegex(finding, r'<span class="dw-note">[^<]*<a href="https://')
         for card in ("research-for-profit", "research-nonprofit", "research-government"):
             self.assertIn(f'id="{card}"', research)
 

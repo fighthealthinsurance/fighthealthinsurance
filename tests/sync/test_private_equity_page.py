@@ -28,6 +28,11 @@ def _text(node) -> str:
     return re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
 
 
+def _label(node) -> str:
+    """Text of a source label, with the spaces a link adds taken back out."""
+    return re.sub(r"\s+([;),])", r"\1", re.sub(r"\(\s+", "(", _text(node)))
+
+
 def _pct(part: int, whole: int) -> str:
     return f"{round(100 * part / whole)}%" if whole else ""
 
@@ -133,12 +138,14 @@ class PrivateEquityPageTest(TestCase):
 
     def test_every_research_finding_has_a_label(self):
         for item in self.soup.select("#research-consistent li, #research-mixed li"):
-            notes = [_text(n) for n in item.select("span.dw-note")]
+            notes = [_label(n) for n in item.select("span.dw-note")]
             self.assertEqual(len(notes), 1, item.get("id"))
             self.assertRegex(notes[0], LABEL, item.get("id"))
+            # Each label links straight to its source.
+            self.assertTrue(item.select('span.dw-note a[href^="https://"]'), item.get("id"))
 
     def test_the_federal_report_is_labeled_as_a_report_and_sourced(self):
-        self.assertIn("(Government report, HHS, 2025)", _text(self.soup.find(id="federal-report")))
+        self.assertIn("(Government report, HHS, 2025)", _label(self.soup.find(id="federal-report")))
         self.assertIn("(Government report, HHS, 2025)", _text(self.soup.find(id="states-federal-count")))
         for method in ("method-research", "method-states"):
             self.assertIsNotNone(self.soup.find(id=method).find("a", href=re.compile(r"hhs-consolidation")), method)
