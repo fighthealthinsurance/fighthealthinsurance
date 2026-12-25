@@ -86,7 +86,7 @@
                         <li><a href="#act">What to check, by kind of care</a></li>
                         <li><a href="#lookup">Look up a hospital, hospice or home health agency</a></li>
                         <li><a href="#by-state">See your state</a></li>
-                        <li><a href="#act-ask">Three questions to ask any provider</a></li>
+                        <li><a href="#act-ask">Three questions to ask after a sale</a></li>
                         <li><a href="#act-bills">Your rights on bills</a></li>
                     </ul>
                     <p class="dw-note">In an emergency, go to the nearest emergency room. Don't stop to look up who owns it.</p>
@@ -488,7 +488,7 @@
             <p class="dw-kicker">What you can do</p>
             <h2 id="act-title">What to check, whoever the owner is</h2>
             <p class="dw-answer">You often can't find out if private equity owns a provider. You can check how it staffs, how it scores and what it will cost you.</p>
-            {% include "partials/care_checklist.html" %}
+            {% include "partials/care_checklist.html" with after_sale=True %}
         </section>
 
         <section class="fhi-stack" id="states" aria-labelledby="states-title">

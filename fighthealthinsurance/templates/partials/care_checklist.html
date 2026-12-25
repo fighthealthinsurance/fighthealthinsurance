@@ -37,18 +37,30 @@
                     <h3 class="fhi-card-title">A doctor's or dentist's practice</h3>
                     <ul class="dw-list">
                         <li><b>Confirm the practice takes your plan,</b> with the practice and with your insurer.</li>
-                        <li><b>Ask the three questions</b> below.</li>
+                        <li><b>Ask the questions</b> below.</li>
                         <li><b>After a sale, check again.</b> The practice's contract with your plan, its billing office and its prices can change.</li>
                     </ul>
                 </div>
                 <div class="fhi-card" id="act-ask">
-                    <h3 class="fhi-card-title">Three questions to ask any provider</h3>
+{% if after_sale %}
+                    <h3 class="fhi-card-title">Three questions to ask after a sale</h3>
                     <ol class="dw-list">
-                        <li>Who owns and runs this practice or service?</li>
-                        <li>Has that changed in the last few years?</li>
-                        <li>If it changes, will my clinician, my coverage or my bill change?</li>
+                        <li>Has the practice changed owners or billing companies lately?</li>
+                        <li>Is my coverage here still the same, for everyone who will treat me?</li>
+                        <li>Will my clinician, my bill or how I reach the office change?</li>
                     </ol>
-                    <p class="dw-note">Staff may not know. Asking still tells you something.</p>
+                    <p class="dw-note">A sale is when a practice's contract with your plan, its billing office and its prices tend to change. For questions to ask any provider, see <a href="{% url 'who-owns-care' %}#act-ask">who owns your care</a>.</p>
+{% else %}
+                    <h3 class="fhi-card-title">Five questions to ask any provider</h3>
+                    <ol class="dw-list">
+                        <li>Is everyone who will treat me in my plan's network, including the lab and the anesthesiologist?</li>
+                        <li>What will this cost me, and can I get the estimate in writing?</li>
+                        <li>Who will I see, and will it be the same person each visit?</li>
+                        <li>Who do I reach after hours, or if something goes wrong?</li>
+                        <li>Has the practice changed owners or billing companies lately? If so, is my coverage here still the same?</li>
+                    </ol>
+                    <p class="dw-note">These matter whoever the owner is. The first two tie to your rights on bills, below.</p>
+{% endif %}
                 </div>
             </div>
             <div class="dw-two">

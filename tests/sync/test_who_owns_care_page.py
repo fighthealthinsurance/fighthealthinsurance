@@ -139,6 +139,8 @@ class WhoOwnsCarePageTest(TestCase):
 
     def test_the_checklist_is_the_one_the_private_equity_page_uses(self):
         other = self.client.get(reverse("private-equity")).content.decode()
+        self.assertIn("Five questions to ask any provider", self.html)
+        self.assertEqual(len(re.findall(r"<li>", self.html[self.html.index('id="act-ask"') : self.html.index('id="act-bills"')])), 5)
         for marker in ('id="act-by-care"', 'id="act-bills"', 'id="act-ask"'):
             self.assertEqual(self.html.count(marker), 1)
             self.assertEqual(other.count(marker), 1)
