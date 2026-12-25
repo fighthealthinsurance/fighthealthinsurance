@@ -17,6 +17,8 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
+from fighthealthinsurance.state_prior_auth_laws import STATE_PRIOR_AUTH_LAWS
+
 # Plan programs, as far as intake and the denial tell us: the plan source
 # ("How do you get your insurance?"), the carrier's TPA flag, and whether the
 # denial letter matched the ERISA regulator. One classification shared by
@@ -267,14 +269,11 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
 # statute numbers we have not individually verified.
 _AI_OVERSIGHT_STATES: tuple[tuple[str, str], ...] = (
     ("CA", "California"),
-    ("TX", "Texas"),
     ("IL", "Illinois"),
     ("AL", "Alabama"),
-    ("UT", "Utah"),
-    # Washington (SB 5395) and Maryland (HB 1563) are intentionally absent
-    # here: each has an explicit, individually-verified hook below with a known
-    # bill number and effective date, so listing them generically would
-    # duplicate those entries.
+    # Washington, Maryland, Texas, Utah, Nebraska, Iowa and Georgia are
+    # intentionally absent here: each has an explicit, individually-verified
+    # hook below, so listing them generically would duplicate those entries.
 )
 
 _KFF_AI_TRACKER_URL = (
@@ -287,50 +286,74 @@ _KFF_AI_TRACKER_URL = (
 # Explicit, individually-sourced state reforms.
 _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
     RegulatoryHook(
-        name="Massachusetts prior-authorization elimination regulation",
+        name="Massachusetts prior-authorization regulation (211 CMR 52.07)",
         summary=(
-            "Massachusetts has eliminated prior authorization for a defined set "
-            "of essential services (including cancer imaging, chronic-disease "
-            "medications, maternity care, and primary care). For a "
-            "fully-insured Massachusetts plan, demand that a denied service "
-            "within the regulation be processed without prior authorization."
+            "For a fully insured Massachusetts plan. In network, no prior "
+            "authorization may be required for primary, urgent, preventive, "
+            "maternity, or inpatient acute care; vaccinations; physical, "
+            "occupational, or speech therapy; outpatient substance use "
+            "treatment; drugs for serious persistent mental illness; the "
+            "chronic-condition drugs the state's statutes identify; or "
+            "imaging to stage or monitor an already confirmed cancer. "
+            "Emergency care needs none in or out of network. The state may "
+            "approve a time-limited exception for some of these. Where prior "
+            "authorization is allowed, a decision is due within 2 working "
+            "days of all necessary information, or 24 hours when the provider "
+            "documents serious jeopardy, and a request that misses the "
+            "deadline is deemed granted. A denial must be made by someone "
+            "licensed in the appropriate specialty. An approval lasts at "
+            "least 90 days or to the end of the benefit year, or for the "
+            "whole course of treatment for a stable chronic condition, and a "
+            "new plan must honor the prior plan's approval of a covered "
+            "benefit for 90 days. Cite only the part the record supports."
         ),
         jurisdiction="MA",
         effective="effective June 5, 2026",
-        source_url=(
-            "https://www.mass.gov/news/governor-healey-announces-final-regs-"
-            "that-eliminate-prior-authorization-requirements-for-routine-and-"
-            "essential-health-care"
-        ),
+        # 211 CMR 52.07(3)(d), (4)(b), (c), (e), (f) and (5), read in the
+        # Secretary of the Commonwealth's copy.
+        source_url="https://www.sec.state.ma.us/reg_pub/pdf/200/211052.pdf",
         applies_to_self_insured=False,
         plain_summary=(
-            "Massachusetts has ended prior authorization for a defined set of "
-            "essential services, including cancer imaging, chronic-disease "
-            "medications, maternity care and primary care. For a fully insured "
-            "Massachusetts plan, a denied service on that list should be "
-            "handled without prior authorization."
+            "For a fully insured Massachusetts plan. In network, a plan may "
+            "not require prior authorization for primary, urgent, preventive, "
+            "maternity or inpatient acute care, physical, occupational or "
+            "speech therapy, certain chronic-condition drugs, or imaging to "
+            "stage or monitor a confirmed cancer, among others, though the "
+            "state can approve a temporary exception for some. Where prior "
+            "authorization is allowed, the plan has 2 working days after it "
+            "has the information it needs (24 hours when delay would be "
+            "dangerous), and a request that misses the deadline counts as "
+            "approved. A new plan must honor an earlier approval of a covered "
+            "benefit for 90 days."
         ),
     ),
     RegulatoryHook(
-        name="West Virginia continuity-of-care prior-authorization law",
+        name="West Virginia public employee plan treatment-flexibility law",
         summary=(
-            "A patient already approved for a treatment may switch to a "
-            "medically equivalent alternative of equal or lesser cost without "
-            "a new prior authorization. Cite it where a new PA is being "
-            "demanded for an equivalent therapy."
+            "Only for coverage through the West Virginia Public Employees "
+            "Insurance Agency (PEIA); do not cite it for any other plan. A "
+            "member with an approved treatment may receive a different "
+            "covered treatment for the same condition without a new prior "
+            "authorization if it is medically appropriate and its allowed "
+            "cost is no higher. The provider must document that, and the two "
+            "treatments may not run at the same time."
         ),
         jurisdiction="WV",
         effective="effective June 10, 2026",
+        effective_date=datetime.date(2026, 6, 10),
+        # W. Va. Code 5-16-7h (HB 4965), read in the enrolled act.
         source_url=(
-            "https://kffhealthnews.org/news/article/prior-authorization-"
-            "insurance-delays-coverage-denials-state-laws-west-virginia/"
+            "https://www.wvlegislature.gov/Bill_Text_HTML/2026_SESSIONS/RS/"
+            "bills/hb4965%20sub1%20enr.pdf"
         ),
         applies_to_self_insured=False,
         plain_summary=(
-            "Someone already approved for a treatment may switch to a "
-            "medically equivalent alternative of equal or lower cost without "
-            "a new prior authorization. It matters when a plan asks for a new "
-            "prior authorization for an equivalent therapy."
+            "Only for coverage through West Virginia's Public Employees "
+            "Insurance Agency (PEIA). Someone with an approved treatment may "
+            "switch to a different covered treatment for the same condition "
+            "without a new prior authorization, if it is medically "
+            "appropriate, their provider documents that, and it costs the "
+            "plan no more than the approved one."
         ),
     ),
     RegulatoryHook(
@@ -368,31 +391,31 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
         ),
     ),
     RegulatoryHook(
-        name=("Maryland utilization-review human-determination and AI-reporting law"),
+        name="Maryland law on AI in utilization review",
         summary=(
-            "Only a licensed health-care professional may render an adverse "
-            "(medical-necessity) determination, and the carrier must report to "
-            "the Insurance Commissioner each quarter whether AI was used in its "
-            "adverse decisions. Demand confirmation that a licensed professional "
-            "-- not an algorithm -- made this determination, and that the "
-            "carrier is recording its AI use as the law requires."
+            "An AI, algorithm, or other software tool may not deny, delay, or "
+            "modify health care services or replace the health care provider's "
+            "role in the determination. It must base its determinations on "
+            "the enrollee's own clinical history, circumstances, or record, "
+            "not solely on a group dataset. The law reaches carriers and the "
+            "pharmacy benefit managers and review agents working for them. "
+            "Ask whether such a tool was used, and for the clinician who made "
+            "the decision and their rationale."
         ),
         jurisdiction="MD",
-        effective="effective June 1, 2026",
-        # Maryland HB 1563 (2026); text/effective date per mgaleg.maryland.gov
-        # and the Holland & Knight state-law roundup (May 2026). Descriptive
-        # name per this module's convention (bill number kept out of the prompt).
-        source_url=(
-            "https://mgaleg.maryland.gov/mgawebsite/Legislation/Details/HB1563"
-        ),
+        effective="effective October 1, 2025",
+        effective_date=datetime.date(2025, 10, 1),
+        # Md. Code, Insurance 15-10B-05.1 (HB 820 of 2025), subsections (b),
+        # (c)(1), (2), (4) and (d), read in the enrolled act.
+        source_url="https://mgaleg.maryland.gov/2025RS/bills/hb/hb0820T.pdf",
         applies_to_self_insured=False,
         plain_summary=(
-            "Only a licensed health care professional may make a "
-            "medical-necessity denial, and the insurer must report to the "
-            "state Insurance Commissioner every quarter whether it used AI in "
-            "its denials. An appeal can ask for confirmation that a licensed "
-            "professional, not an algorithm, made the decision, and that the "
-            "insurer is reporting its AI use as the law requires."
+            "An AI tool, algorithm or other software may not deny, delay or "
+            "change health care services, or replace the health care provider "
+            "who makes the decision. Such a tool must look at the person's "
+            "own clinical history, circumstances or record, not only at group "
+            "data. An appeal can ask whether a tool was used, which clinician "
+            "made the decision, and why."
         ),
     ),
     RegulatoryHook(
@@ -426,29 +449,26 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
     RegulatoryHook(
         name="Georgia AI utilization-review oversight law",
         summary=(
-            "An AI or algorithm may not be the sole basis for an adverse "
-            "utilization-review determination; a qualified human must review. "
-            "It may apply only to health plans or policies issued, delivered, "
-            "or renewed on or after its effective date, so confirm the plan was "
-            "issued or renewed under the new law before relying on it, and "
-            "demand a qualified human reviewer where it applies."
+            "An AI or other software tool may not issue an adverse "
+            "determination until a qualified person has conducted a "
+            "utilization review in which a clinical peer participates, and it "
+            "may not override the clinical peer's judgment. Ask who the "
+            "clinical peer was and for their rationale. It applies to reviews "
+            "from its effective date, so do not cite it for an earlier denial."
         ),
         jurisdiction="GA",
         effective="effective January 1, 2027",
         effective_date=datetime.date(2027, 1, 1),
-        # Georgia SB 544 (2026); effective Jan 1, 2027 per the Holland & Knight
-        # state-law roundup (May 2026). Gated by effective_date so we do not
-        # cite a not-yet-in-force law (consistent with this module's "cite only
-        # where it actually applies" framing); the summary also flags that it
-        # may bind only newly issued/renewed plans.
-        source_url="https://legiscan.com/GA/bill/SB544/2026",
+        # O.C.G.A. 33-46-7.1 (SB 444, Act 411 of 2026). The General Assembly's
+        # site did not serve the act, so this rests on trackers that agree.
+        source_url="https://www.legis.ga.gov/legislation/72666",
         applies_to_self_insured=False,
         plain_summary=(
-            "An AI tool or algorithm may not be the only basis for a "
-            "utilization-review denial; a qualified person must review it. It "
-            "may apply only to plans issued, delivered or renewed on or after "
-            "January 1, 2027, so it is worth checking when the plan was issued "
-            "or renewed."
+            "An AI or other software tool may not issue a denial until a "
+            "qualified person has done a utilization review with a clinical "
+            "peer taking part, and it may not override the clinical peer's "
+            "judgment. It starts January 1, 2027, so it does not help with an "
+            "earlier denial."
         ),
     ),
     RegulatoryHook(
@@ -617,6 +637,131 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
             "integrated HMOs are exempt."
         ),
     ),
+    RegulatoryHook(
+        name="Texas law barring automated adverse determinations",
+        summary=(
+            "A utilization review agent may not use an automated decision "
+            "system, including an algorithm or AI, to make an adverse "
+            "determination, wholly or partly; administrative support and "
+            "fraud detection are allowed. It covers plans issued or renewed "
+            "on or after January 1, 2026. In Medicaid it reaches health "
+            "maintenance organizations in the state's managed care program, "
+            "not fee-for-service. Ask whether such a system played any part "
+            "in the denial, and which clinician made it."
+        ),
+        jurisdiction="TX",
+        effective="plans issued or renewed on or after January 1, 2026",
+        effective_date=datetime.date(2026, 1, 1),
+        # Tex. Ins. Code 4201.156 (SB 815 of 2025); 4201.057(a) and (b) bring
+        # in HMOs contracting with the Medicaid managed care program.
+        source_url="https://statutes.capitol.texas.gov/Docs/IN/htm/IN.4201.htm",
+        applies_to_self_insured=False,
+        also_public_programs=frozenset({MEDICAID}),
+        plain_summary=(
+            "A company reviewing care for a plan may not use an automated "
+            "system, including an algorithm or AI, to make any part of a "
+            "medical-necessity denial. It covers plans issued or renewed on "
+            "or after January 1, 2026, and Medicaid managed care through a "
+            "health maintenance organization, not fee-for-service Medicaid. "
+            "An appeal can ask whether such a system was used and which "
+            "clinician made the decision."
+        ),
+    ),
+    RegulatoryHook(
+        name="Utah prior-authorization reform law",
+        summary=(
+            "After receiving all necessary information, an insurer must "
+            "decide within 7 calendar days, or 72 hours for urgent care. A "
+            "medical-necessity denial must be made by someone who knows the "
+            "condition or consults a specialist who does, and who does not "
+            "rely solely on another source's recommendation. An "
+            "authorization lasts at least 12 months for a chronic or "
+            "long-term condition, with exceptions for some drugs, and at "
+            "least 6 months for an outpatient service. Cite only the part the "
+            "record supports; claim a missed deadline only where the dates "
+            "show it, and do not cite this law for an earlier denial."
+        ),
+        jurisdiction="UT",
+        effective="effective January 1, 2027",
+        effective_date=datetime.date(2027, 1, 1),
+        # Utah SB 319 (2026), subsections (5), (6)(e) and (7) of the amended
+        # section, and section 3 (effective date), read in the enrolled act.
+        source_url="https://le.utah.gov/~2026/bills/sbillenr/SB0319.pdf",
+        applies_to_self_insured=False,
+        plain_summary=(
+            "Once it has the information it needs, an insurer must decide "
+            "within 7 calendar days, or 72 hours for urgent care. A "
+            "medical-necessity denial must come from someone who knows the "
+            "condition or consults a specialist who does, not solely from "
+            "another source such as software. An approval lasts at least 12 "
+            "months for a chronic or long-term condition, with exceptions for "
+            "some drugs, and at least 6 months for an outpatient service. It "
+            "starts January 1, 2027, so it does not help with an earlier "
+            "denial."
+        ),
+    ),
+    RegulatoryHook(
+        name="Nebraska prior-authorization transparency law",
+        summary=(
+            "After receiving all necessary information, the reviewer must "
+            "decide within 7 days, or 72 hours for urgent services; a service "
+            "is deemed authorized if it misses the deadline. No prior "
+            "authorization may be required for emergency care. AI may not be "
+            "the sole basis to deny, delay, or modify care for medical "
+            "necessity. An approval lasts at least one year, with exceptions "
+            "for inpatient stays and some drugs, and may not be revoked for "
+            "care given within 60 days while the enrollee is eligible. A new "
+            "plan must honor a documented prior approval for the first 60 "
+            "days. Cite only the part the record supports; claim a missed "
+            "deadline only where the dates show it."
+        ),
+        jurisdiction="NE",
+        effective="effective January 1, 2026",
+        effective_date=datetime.date(2026, 1, 1),
+        # LB 77 (2025), sections 7-12 and 17, read in the slip law. Urgent
+        # requests drop to 48 hours on January 1, 2028.
+        source_url=("https://nebraskalegislature.gov/FloorDocs/109/PDF/Slip/LB77.pdf"),
+        applies_to_self_insured=False,
+        plain_summary=(
+            "Once it has the information it needs, a plan must decide within "
+            "7 days, or 72 hours for urgent care, and a service counts as "
+            "authorized if the plan misses that deadline. AI may not be the "
+            "only basis for a medical-necessity denial. An approval lasts at "
+            "least a year, with exceptions for hospital stays and some drugs. "
+            "A new plan must honor a documented earlier approval for the "
+            "first 60 days."
+        ),
+    ),
+    RegulatoryHook(
+        name="Iowa prior-authorization law",
+        summary=(
+            "Health care services only, not prescription drugs or dental "
+            "care. A decision is due within 48 hours of an urgent request and "
+            "10 calendar days of a nonurgent one (15 for complex cases or "
+            "unusually high volume). Since July 1, 2026, AI may not be the "
+            "sole basis to deny, delay, or downgrade a request based on "
+            "medical necessity. An approval lasts at least 90 days in the "
+            "same plan and generally may not be revoked or restricted after "
+            "the service is provided. Cite only the part the record supports; "
+            "claim a missed deadline only where the dates show it."
+        ),
+        jurisdiction="IA",
+        effective="in force, with the AI limit effective July 1, 2026",
+        effective_date=datetime.date(2026, 7, 1),
+        # Iowa Code 514F.8(1)(g), (1)(h) (leaves Medicaid managed care out),
+        # (2)(a), (3), (4) and (6), read in the 2027 Code.
+        source_url="https://www.legis.iowa.gov/docs/code/514F.8.pdf",
+        applies_to_self_insured=False,
+        plain_summary=(
+            "For health care services, not prescription drugs or dental care: "
+            "a plan must decide within 48 hours of an urgent request and 10 "
+            "calendar days of a nonurgent one (15 for complex cases or "
+            "unusually high volume). AI may not be the only basis for denying, "
+            "delaying or downgrading a request based on medical necessity. An "
+            "approval lasts at least 90 days in the same plan and generally "
+            "cannot be taken back after the care is given."
+        ),
+    ),
 )
 
 # Per-state AI-oversight hooks, generated from the KFF tracker list.
@@ -648,8 +793,32 @@ _AI_OVERSIGHT_HOOKS: tuple[RegulatoryHook, ...] = tuple(
     for abbr, state_name in _AI_OVERSIGHT_STATES
 )
 
+# Said to the model after every law in the table, never shown to people.
+_ONLY_WHERE_SUPPORTED = (
+    "Cite only the part the record supports, and claim a missed deadline only "
+    "where the dates show it."
+)
+
+_PRIOR_AUTH_LAW_HOOKS: tuple[RegulatoryHook, ...] = tuple(
+    RegulatoryHook(
+        name=law.name,
+        summary=f"{law.text} {_ONLY_WHERE_SUPPORTED}",
+        jurisdiction=law.abbr,
+        effective=law.effective,
+        effective_date=law.effective_date,
+        source_url=law.source_url,
+        applies_to_self_insured=False,
+        also_public_programs=(
+            frozenset({MEDICAID}) if law.medicaid_managed_care else frozenset()
+        ),
+        plain_summary=law.text,
+    )
+    for law in STATE_PRIOR_AUTH_LAWS
+)
+
 STATE_HOOKS: tuple[RegulatoryHook, ...] = (
     *_EXPLICIT_STATE_HOOKS,
+    *_PRIOR_AUTH_LAW_HOOKS,
     *_AI_OVERSIGHT_HOOKS,
 )
 
@@ -669,6 +838,9 @@ _STATE_NAME_TO_ABBR: dict[str, str] = {
     "north dakota": "ND",
     "alaska": "AK",
     "virginia": "VA",
+    "nebraska": "NE",
+    "iowa": "IA",
+    **{law.state.lower(): law.abbr for law in STATE_PRIOR_AUTH_LAWS},
 }
 
 
