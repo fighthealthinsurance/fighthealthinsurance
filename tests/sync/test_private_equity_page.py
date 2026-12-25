@@ -840,6 +840,13 @@ class PrivateEquityBuildersRefuseBadInputTest(TestCase):
             done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "private_equity" / script), "--help"], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, script + done.stderr[-300:])
 
+    def test_a_fund_tied_to_two_companies_names_only_the_one_in_the_providers_name(self):
+        build = _lookup_builder()
+        row = {"firm": "Marie Curie Partners", "portfolio_company": "Alpha Care; Bravo Kids"}
+        confirmed = {("Marie Curie Partners", "Alpha Care"): "https://example.com/a", ("Marie Curie Partners", "Bravo Kids"): "https://example.com/b"}
+        self.assertEqual(build.confirmed_pairs(row, confirmed, "ALPHA HOSPITAL OF TULSA "), [("Marie Curie Partners", "Alpha Care")])
+        self.assertEqual(build.confirmed_pairs(row, confirmed, "TULSA HOME HEALTH "), [])
+
     def test_a_confirmed_firm_needs_an_https_source(self):
         build = _lookup_builder()
         cols = ["firm", "portfolio_company", "status", "source_url", "read_directly"]

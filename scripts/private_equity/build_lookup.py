@@ -73,12 +73,18 @@ def load_stakes(path: Path) -> dict[tuple[str, str], dict]:
     return out
 
 
-def confirmed_pairs(row: dict, confirmed: dict) -> list[tuple[str, str]]:
+def confirmed_pairs(row: dict, confirmed: dict, names: str = "") -> list[tuple[str, str]]:
     """The confirmed (firm, company) pairs behind a reviewed owner, or none if
-    any company it is tied to is unconfirmed or unknown."""
+    any company it is tied to is unconfirmed or unknown. A fund tied to several
+    companies names one only when the provider's own name carries its name."""
     companies = [c.strip() for c in row.get("portfolio_company", "").split(";") if c.strip()]
     pairs = [(row["firm"], c) for c in companies]
-    return pairs if pairs and all(p in confirmed for p in pairs) else []
+    if not pairs or not all(p in confirmed for p in pairs):
+        return []
+    if len(pairs) == 1:
+        return pairs
+    words = set(re.findall(r"[a-z0-9]+", names.lower()))
+    return [p for p in pairs if len(key := p[1].split()[0].lower()) >= 5 and key in words]
 
 
 def load_exited(path: Path | None) -> set[tuple[str, str]]:
@@ -303,7 +309,7 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
             row = reviewed.get(r["ASSOCIATE ID - OWNER"])
             if row is None or (row["firm"], row.get("portfolio_company", "").strip()) in exited:
                 continue
-            pairs = confirmed_pairs(row, confirmed)
+            pairs = confirmed_pairs(row, confirmed, f"{info[e]['DOING BUSINESS AS NAME']} {info[e]['ORGANIZATION NAME']}")
             if pairs:
                 firms[e].update(pairs)
             else:
