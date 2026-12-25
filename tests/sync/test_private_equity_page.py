@@ -193,7 +193,10 @@ class PrivateEquityMedicareFilesTest(TestCase):
         self.assertEqual(foot.count("Self-reported, low"), 3)
         section = _text(self.soup.find(id="medicare-files"))
         self.assertNotIn("at least this many", section)
-        self.assertIn("incomplete, and we haven't checked each one", section)
+        self.assertIn("They are incomplete.", section)
+        traced = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", _text(self.soup.find(id="said-yes-traced")))]
+        self.assertEqual(traced[0], sum(c["said_yes"] for c in LOOKUP["counts"].values()))
+        self.assertEqual(traced[0], sum(traced[1:]))
 
     def test_the_two_charts_draw_the_bundles_shares(self):
         for chart, field in (("for-profit-chart", "for_profit"), ("answered-chart", "answered")):
@@ -389,7 +392,7 @@ class PrivateEquityLookupPageTest(TestCase):
         form = self.soup.find(id="lookup-form")
         self.assertIn("private_equity_lookup.json", form["data-src"])
         self.assertEqual(len(form.select("#lookup-state option")), 52)
-        self.assertIn("could not verify", form["data-none"])
+        self.assertIn("found no sign", form["data-none"])
         self.assertIn("not a no", form["data-none"])
 
     def test_every_field_has_a_label_and_the_status_is_announced(self):
@@ -401,7 +404,11 @@ class PrivateEquityLookupPageTest(TestCase):
         for item in ("lookup-named", "lookup-estimated", "lookup-said-yes", "lookup-research-list", "lookup-history"):
             self.assertRegex(_text(self.soup.find(id=item)), r"How sure: (medium|low)", item)
         self.assertIn("No firm is named", _text(self.soup.find(id="lookup-estimated")))
-        self.assertIn("could not verify", _text(self.soup.find(id="lookup-none")))
+        self.assertIn("not a no", _text(self.soup.find(id="lookup-none")))
+        # The page says what research found, never that we skipped it.
+        page = _text(self.soup)
+        for phrase in ("haven't checked", "haven't confirmed", "haven't read", "didn't check", "could not verify"):
+            self.assertNotIn(phrase, page, phrase)
 
     def test_the_counts_table_matches_the_bundle(self):
         for key, c in LOOKUP["counts"].items():
@@ -419,7 +426,8 @@ class PrivateEquityLookupPageTest(TestCase):
         self.assertIn("A past buyout doesn't show who owns it today.", js)
         # A bankruptcy is not read as the day a private equity firm left.
         self.assertIn("A private equity firm may have left earlier", js)
-        self.assertIn("From the research list; we haven't checked it.", js)
+        self.assertIn("We looked for a source for this buyout and found none that confirms it.", js)
+        self.assertNotIn("haven't", js)
         # A deal-wide source is never worded as a check of this hospital.
         self.assertIn("We read a source for the buyout as a whole. This hospital's place in it, and what came next, are from the research list.", js)
         self.assertIn("We read a source for this hospital's buyout, not for what came next.", js)
@@ -901,7 +909,7 @@ class PrivateEquityZipCheckTest(TestCase):
     def test_the_page_is_dated_at_the_top(self):
         note = _text(self.soup.find(id="pe-checked"))
         self.assertIn("one point in time", note)
-        self.assertTrue(note.endswith("Numbers and links checked December 21, 2026."), note)
+        self.assertTrue(note.endswith("Owners researched December 25, 2026. Other numbers and links checked December 21, 2026."), note)
         # The date sits above the first numbers.
         self.assertIsNotNone(self.soup.find(id="pe-checked").find_next(id="pe-numbers"))
 

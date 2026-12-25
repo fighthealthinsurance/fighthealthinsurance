@@ -48,7 +48,12 @@ The counts live in `fighthealthinsurance/static/private_equity.json`, which
 
 `build_lookup.py` writes `static/private_equity_lookup.json`: hospitals,
 hospices and home health agencies with a private equity sign. The page says
-"could not verify" for everything else.
+"no sign found, which is not a no" for everything else.
+
+`confirmed_firms.csv` (here) is the list of firms the page names. A row needs
+a source we opened that shows the firm owns the company today. `stake` is
+majority, joint, minority, public (shares in a listed company) or unknown,
+`with` names a co-owner, and `checked` is the day we read the source.
 
 ```
 python -I scripts/private_equity/build_lookup.py --raw-dir DIR \

@@ -54,6 +54,25 @@ def load_confirmed(path: Path) -> dict[tuple[str, str], str]:
     return out
 
 
+STAKES = ("majority", "joint", "minority", "public")
+
+
+def load_stakes(path: Path) -> dict[tuple[str, str], dict]:
+    """What the source says about a confirmed firm's share: majority, joint,
+    minority or public (a shareholder in a listed company), and who it owns
+    the company with. Left out when the source doesn't say."""
+    out: dict[tuple[str, str], dict] = {}
+    for r in csv.DictReader(path.open(newline="")):
+        more = {}
+        if r.get("stake", "") in STAKES:
+            more["stake"] = r["stake"]
+        if r.get("with", "").strip():
+            more["with"] = r["with"].strip()
+        if more:
+            out[(r["firm"].strip(), r["portfolio_company"].strip())] = more
+    return out
+
+
 def confirmed_pairs(row: dict, confirmed: dict) -> list[tuple[str, str]]:
     """The confirmed (firm, company) pairs behind a reviewed owner, or none if
     any company it is tied to is unconfirmed or unknown."""
@@ -257,7 +276,7 @@ def hospital_history(path: Path, checks: dict | None = None, chains: dict | None
     return dict(by_ccn), summary
 
 
-def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, history: dict | None = None) -> dict:
+def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, history: dict | None = None, stakes: dict | None = None) -> dict:
     providers, counts = [], {}
     history = history or {}
     deals: list[dict] = []
@@ -329,7 +348,7 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
             providers.append(p)
         counts[key] = {"label": label, "as_of": file_date(owners), "listed": sum(1 for p in providers if p["t"] == LETTER[key]), **tally}
     # Every confirmed pair is listed, so a provider's "f" is an index into it.
-    firms_out = [{"firm": f, "company": c, "url": confirmed[(f, c)]} for f, c in sorted(confirmed)]
+    firms_out = [{"firm": f, "company": c, "url": confirmed[(f, c)], **(stakes or {}).get((f, c), {})} for f, c in sorted(confirmed)]
     return {"counts": counts, "deals": deals, "firms": firms_out, "providers": providers}
 
 
@@ -346,15 +365,18 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     checks = load_checks(args.deal_checks)
     history, summary = hospital_history(args.hospital_deals, checks, load_chains(args.chain_names, checks))
+    exited = load_exited(args.exited_from)
     bundle = build(
         args.raw_dir,
         load_reviewed(args.reviewed),
         load_confirmed(args.confirmed),
-        load_exited(args.exited_from),
+        exited,
         held_hospitals(args.hospital_deals, checks),
         history,
+        load_stakes(args.confirmed),
     )
     bundle["hospital_deals"] = summary
+    bundle["exited_pairs"] = len(exited)
     args.out.write_text(json.dumps(bundle, separators=(",", ":"), sort_keys=True) + "\n")
     for key, c in bundle["counts"].items():
         print(key, c)

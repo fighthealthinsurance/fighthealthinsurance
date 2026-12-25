@@ -702,10 +702,30 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
         {"key": key, **{k: f"{v:,}" if isinstance(v, int) else v for k, v in c.items()}}
         for key, c in bundle["counts"].items()
     ]
+    how = {
+        "joint": "joint owner of",
+        "minority": "minority stake in",
+        "public": "shareholder in publicly traded",
+    }
     firms = [
-        {"name": f["firm"], "company": f["company"], "url": f["url"]}
+        {
+            "name": f["firm"],
+            "company": f["company"],
+            "url": f["url"],
+            "how": how.get(f.get("stake", ""), "through"),
+            "with": f.get("with", ""),
+        }
         for f in bundle["firms"]
     ]
+    yes = [p for p in bundle["providers"] if p.get("y")]
+    yes_named = sum(1 for p in yes if p.get("f"))
+    yes_estimated = sum(1 for p in yes if p.get("e") and not p.get("f"))
+    said_yes = {
+        "total": f"{len(yes):,}",
+        "named": f"{yes_named:,}",
+        "estimated": f"{yes_estimated:,}",
+        "other": f"{len(yes) - yes_named - yes_estimated:,}",
+    }
     deals = bundle["hospital_deals"]
     buyouts = [(year, bought) for year, bought, _ in deals["years"]]
     history = {
@@ -732,6 +752,8 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
     return {
         "counts": counts,
         "firms": firms,
+        "said_yes": said_yes,
+        "exited_pairs": bundle.get("exited_pairs", 0),
         "history": history,
         "by_state": _private_equity_by_state(bundle),
     }

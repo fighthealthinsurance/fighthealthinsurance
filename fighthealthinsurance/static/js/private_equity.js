@@ -20,6 +20,14 @@ function line(li,bold,rest,href,linkText){
   if(href&&href.startsWith('https://')){const a=el('a','',linkText);a.href=href;p.append(' ',a,'.');}
   li.append(p);
 }
+// A named firm, worded by the share our source gives it.
+function owned(s){
+  const w=s.with?`, with ${s.with}`:'';
+  if(s.stake==='public')return [`${s.company} is publicly traded.`,`${s.firm}, a private equity firm, holds shares in it. Source:`];
+  if(s.stake==='minority')return [`Part-owned by ${s.firm}, a private equity firm.`,`It holds a minority stake in ${s.company}. Source:`];
+  if(s.stake==='joint')return [`Jointly owned through ${s.firm}, a private equity firm.`,`It owns ${s.company}${w}. Source:`];
+  return [`Owned through ${s.firm}, a private equity firm.`,`It owns ${s.company}${w}. Source:`];
+}
 // One deal from the research list, in plain words. Exits are tracked for buyouts only.
 const EXITS={I:"its owner's shares began trading on the stock market. The list counts that as private equity leaving, though a firm may keep a stake",P:'passed to another private equity fund or firm',M:'sold to or merged with another company',B:"the list ends this buyout here, with the owner's bankruptcy. A private equity firm may have left earlier",C:'the hospital closed'};
 function deal(ul,d){
@@ -35,7 +43,7 @@ function deal(ul,d){
     else li.append(" The list doesn't say what happened next.");
   }
   // k: 2 = our source names this hospital, 1 = it covers the buyout as a whole.
-  li.append(d.k===2?(d.kx?" We read a source for this hospital's buyout and for what came next.":" We read a source for this hospital's buyout, not for what came next."):d.k===1?" We read a source for the buyout as a whole. This hospital's place in it, and what came next, are from the research list.":" From the research list; we haven't checked it.");
+  li.append(d.k===2?(d.kx?" We read a source for this hospital's buyout and for what came next.":" We read a source for this hospital's buyout, not for what came next."):d.k===1?" We read a source for the buyout as a whole. This hospital's place in it, and what came next, are from the research list.":" From the research list. We looked for a source for this buyout and found none that confirms it.");
   for(const [href,text] of [[d.a,'Source for the deal'],[d.xl,'Source for what came next']])if(href&&href.startsWith('https://')){const a=el('a','',text);a.href=href;li.append(' ',a,'.');}
   ul.append(li);
 }
@@ -50,8 +58,8 @@ function show(){
     const li=el('li','pe-hit');
     li.append(el('h4','',p.n));
     li.append(el('p','dw-note',`${KINDS[p.t]}, ${p.c}, ${p.s}${p.o?'. Enrolled as '+p.o:''}`));
-    if(p.f)for(const i of p.f){const s=DATA.firms[i];line(li,`Owned through ${s.firm}, a private equity firm.`,`It owns ${s.company}. Confirmed:`,s.url,'our source');}
-    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record looks like a private equity fund. We haven't confirmed the firm, so we don't name it.");
+    if(p.f)for(const i of p.f){const s=DATA.firms[i];line(li,...owned(s),s.url,'our source');}
+    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record is a private equity fund. We researched who owns the company today and found no source clear enough to name a firm.");
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
     if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list marks it as ongoing.`);
     if(p.h){
