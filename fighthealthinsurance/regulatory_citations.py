@@ -403,6 +403,166 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
             "or renewed."
         ),
     ),
+    RegulatoryHook(
+        name="Indiana prior-authorization deadlines and continuity law",
+        summary=(
+            "A prior-authorization request must be answered within 24 hours "
+            "if urgent and 48 hours otherwise (weekends and legal holidays "
+            "excluded), and a service is deemed authorized when the reviewer misses "
+            "the deadline. A medical-necessity denial must be made by "
+            "a clinical peer, and give specific reasons and suggested "
+            "alternatives. An authorization is valid for at least one year if "
+            "care starts within 45 business days, and one from a previous "
+            "plan must be honored for at least the first 90 days under a new "
+            "plan that covers the service, once documented. No prior "
+            "authorization may be required for the first 12 physical therapy "
+            "or chiropractic visits of a new episode of care. Cite only the "
+            "part the record supports; claim a missed deadline only where the "
+            "dates show it. Local government employer plans may be exempt, "
+            "and the visit rule does not reach state employee plans."
+        ),
+        jurisdiction="IN",
+        effective="effective July 1, 2025",
+        effective_date=datetime.date(2025, 7, 1),
+        # Indiana SEA 480 (2025), P.L. 144-2025: IC 27-1-37.5 sections 1, 13.7,
+        # 20, 23 and 25-28, read in the 2026 Indiana Code. The chapter also
+        # reaches Medicaid managed care (section 5), left out here because the
+        # Medicaid block tells the model that state mandates do not apply.
+        source_url="https://iga.in.gov/ic/2026/Title_27/Article_1/Chapter_37.5.pdf",
+        applies_to_self_insured=False,
+        plain_summary=(
+            "A plan must answer a prior authorization request within 24 hours "
+            "if it is urgent and 48 hours if not, leaving out weekends and "
+            "legal holidays. If it misses the deadline, the care counts as "
+            "authorized. A clinician must make any medical-necessity denial, "
+            "with specific reasons and suggested alternatives. An approval "
+            "lasts at least one year if care starts within 45 business days, "
+            "and a new plan that covers the service must honor an approval "
+            "from the old plan for at least the first 90 days, once it has "
+            "the paperwork. The first 12 physical therapy or chiropractic "
+            "visits for a new problem need no prior authorization, except in "
+            "state employee plans. Local government employer plans may be "
+            "exempt from this law."
+        ),
+    ),
+    RegulatoryHook(
+        name="North Dakota prior-authorization reform law",
+        summary=(
+            "Once it has the information it needs, the reviewer must decide "
+            "a prior-authorization request within seven calendar days, or 72 "
+            "hours if urgent; services are deemed authorized when it misses "
+            "the law's deadlines or other requirements. A denial must be made "
+            "by a licensed physician or pharmacist with experience treating "
+            "the condition, and an appeal reviewed by a physician who was not "
+            "involved in the denial. An authorization is valid for at least "
+            "six months (12 months for a chronic or long-term condition), and "
+            "one from a previous plan must be honored for at least the first "
+            "60 days under a new policy that covers the service, once "
+            "documented. Cite only the part the record supports; claim a "
+            "missed deadline only where the dates show it. It does not reach "
+            "Medicaid or the state public employees retirement system plans."
+        ),
+        jurisdiction="ND",
+        effective="effective January 1, 2026",
+        effective_date=datetime.date(2026, 1, 1),
+        # North Dakota SB 2280 (2025), section 4 for the date; N.D.C.C. chapter
+        # 26.1-36.12, sections 01, 03-06 and 10-13. An appeal about a drug may
+        # be reviewed by a pharmacist (section 04(2)).
+        source_url="https://ndlegis.gov/cencode/t26-1c36-12.pdf",
+        applies_to_self_insured=False,
+        plain_summary=(
+            "Once a plan has the information it needs, it must decide a prior "
+            "authorization request within seven calendar days, or 72 hours if "
+            "it is urgent. If it misses the deadline, the care counts as "
+            "authorized. A licensed physician or pharmacist with experience "
+            "treating the condition must make any denial, and someone not "
+            "involved in the denial must review the appeal. An approval lasts "
+            "at least six months, or 12 months for a chronic or long-term "
+            "condition, and a new plan that covers the service must honor an "
+            "approval from the old plan for at least the first 60 days, once "
+            "it has the paperwork. The state public employees retirement "
+            "system plans are exempt."
+        ),
+    ),
+    RegulatoryHook(
+        name="Alaska prior-authorization reform law",
+        summary=(
+            "An insurer must decide a complete prior-authorization request "
+            "within 72 hours, or 24 hours if expedited, and a request it does "
+            "not answer in time is considered approved. A denial must give "
+            "the specific evidence-based reasons and criteria and any missing "
+            "information. An authorization for a chronic condition is valid "
+            "for at least 12 months and renews for another 12 when the "
+            "provider certifies an unchanged treatment plan; any other is "
+            "valid for at least 90 days. An insurer must grant a step-therapy "
+            "exception when the required drugs were already tried, under this "
+            "or an earlier plan, and stopped because they did not work or "
+            "caused an adverse event. It applies to health plans issued or "
+            "renewed on or after January 1, 2027, so confirm the plan and the "
+            "request fall under it. Cite only the part the record supports; "
+            "claim a missed deadline only where the dates show it."
+        ),
+        jurisdiction="AK",
+        effective="effective January 1, 2027",
+        effective_date=datetime.date(2027, 1, 1),
+        # Alaska SB 133 (2025), ch. 21 SLA 25: AS 21.07.100, .130, .140 and
+        # .160; section 6 for the date. News lists of 2026 reforms wrongly
+        # give 2026.
+        source_url="https://www.akleg.gov/PDF/34/Bills/SB0133Z.PDF",
+        applies_to_self_insured=False,
+        plain_summary=(
+            "An insurer must decide a complete prior authorization request "
+            "within 72 hours, or 24 hours if expedited, and a request it does "
+            "not answer in time counts as approved. A denial must give the "
+            "specific reasons and criteria. An approval for a chronic "
+            "condition lasts at least 12 months and renews for another 12 "
+            "when the provider certifies that the treatment plan has not "
+            "changed; any other approval lasts at least 90 days. Someone who "
+            "already tried the required drugs, and stopped because they did "
+            "not work or caused an adverse event, must be given a "
+            "step-therapy exception. It applies to plans issued or renewed on "
+            "or after January 1, 2027, so check when the plan renewed."
+        ),
+    ),
+    RegulatoryHook(
+        name="Virginia prescription-drug prior-authorization duration law",
+        summary=(
+            "For prescription drugs only: once a drug is approved and has "
+            "been scheduled, provided or delivered, the carrier may not "
+            "revoke or restrict the authorization for at least six months "
+            "(initial) or 12 months (continued), apart from listed exceptions "
+            "such as fraud, a safety issue, a drug interaction, or a generic "
+            "or biosimilar joining the formulary. A new carrier must honor a "
+            "previous carrier's approval for at least the first 90 days, once "
+            "documented and subject to the new plan's coverage terms. A "
+            "licensed physician, or a pharmacist if none is available, must "
+            "review and approve a denial. Use it where an approved drug was "
+            "cut off early or a new plan refused to continue it, never for a "
+            "procedure or other service. Some integrated HMOs are exempt."
+        ),
+        jurisdiction="VA",
+        effective="effective January 1, 2027",
+        effective_date=datetime.date(2027, 1, 1),
+        # Virginia HB 736 (2026), ch. 213: Va. Code 38.2-3407.15:2(B)(5), (B)(7),
+        # (E) and (F), in the version effective January 1, 2027.
+        source_url=(
+            "https://law.lis.virginia.gov/vacodeupdates/title38.2/"
+            "section38.2-3407.15:2/"
+        ),
+        applies_to_self_insured=False,
+        plain_summary=(
+            "This law covers prescription drugs only. Once a drug is approved "
+            "and has been scheduled, provided or delivered, the insurer may "
+            "not take back or restrict the approval for at least six months, "
+            "or 12 months for a continued approval, apart from listed "
+            "exceptions such as fraud, a safety issue, a drug interaction or "
+            "a new generic. A new insurer must honor the old insurer's "
+            "approval for at least the first 90 days, once it has proof and "
+            "within the new plan's coverage terms. A licensed physician, or a "
+            "pharmacist if none is available, must approve any denial. Some "
+            "integrated HMOs are exempt."
+        ),
+    ),
 )
 
 # Per-state AI-oversight hooks, generated from the KFF tracker list.
@@ -452,6 +612,9 @@ _STATE_NAME_TO_ABBR: dict[str, str] = {
     "maryland": "MD",
     "indiana": "IN",
     "georgia": "GA",
+    "north dakota": "ND",
+    "alaska": "AK",
+    "virginia": "VA",
 }
 
 

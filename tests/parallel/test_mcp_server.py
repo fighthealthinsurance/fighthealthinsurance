@@ -640,7 +640,7 @@ class AppealRightsTest(TestCase):
                     "get_appeal_rights",
                     {"plan_source": plan_source, "state": state},
                 )
-                for state in ("CA", "MA", "WA", "TX", "MD", "IN", "GA", "WV")
+                for state in ("CA", "MA", "WA", "TX", "MD", "IN", "GA", "WV", "ND")
                 for plan_source in PLAN_SOURCES
             }
         for (state, plan_source), reply in replies.items():

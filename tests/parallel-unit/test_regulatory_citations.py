@@ -82,17 +82,16 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
 
     def test_indiana_downcoding_hook_gated_by_effective_date(self):
         # Indiana HB 1271 (downcoding-specific) takes effect 2026-07-01; before
-        # then it is IN's only hook, so the whole block is suppressed rather
-        # than cite a not-yet-in-force law.
-        self.assertIsNone(
-            get_regulatory_citation_context("IN", as_of=datetime.date(2026, 6, 30))
+        # then only the 2025 prior-authorization law is listed.
+        before = get_regulatory_citation_context(
+            "IN", as_of=datetime.date(2026, 6, 30)
         )
+        assert before is not None
+        self.assertNotIn("downcode", before)
         in_force = get_regulatory_citation_context(
             "IN", as_of=datetime.date(2026, 7, 1)
         )
-        self.assertIsNotNone(in_force)
         assert in_force is not None
-        self.assertIn("Indiana", in_force)
         self.assertIn("downcode", in_force)
 
     def test_georgia_hook_gated_until_2027(self):
@@ -109,6 +108,69 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIn("Georgia", in_force)
         # Summary flags that it may bind only newly issued/renewed plans.
         self.assertIn("renewed", in_force)
+
+    def test_prior_authorization_laws_start_on_their_effective_dates(self):
+        for state, name, starts in (
+            ("IN", "Indiana prior-authorization", datetime.date(2025, 7, 1)),
+            ("ND", "North Dakota prior-authorization", datetime.date(2026, 1, 1)),
+            ("AK", "Alaska prior-authorization", datetime.date(2027, 1, 1)),
+            ("VA", "Virginia prescription-drug", datetime.date(2027, 1, 1)),
+        ):
+            with self.subTest(state=state):
+                self.assertIsNone(
+                    get_regulatory_citation_context(
+                        state, as_of=starts - datetime.timedelta(days=1)
+                    )
+                )
+                block = get_regulatory_citation_context(state, as_of=starts)
+                assert block is not None
+                self.assertIn(name, block)
+
+    def test_new_state_names_are_normalized(self):
+        as_of = datetime.date(2027, 1, 1)
+        for name, abbr in (
+            ("North Dakota", "ND"),
+            ("Alaska", "AK"),
+            ("Virginia", "VA"),
+        ):
+            with self.subTest(state=name):
+                by_name = get_regulatory_citation_context(name, as_of=as_of)
+                self.assertIsNotNone(by_name)
+                self.assertEqual(
+                    by_name, get_regulatory_citation_context(abbr, as_of=as_of)
+                )
+
+    def test_prior_authorization_laws_skip_plans_they_do_not_reach(self):
+        as_of = datetime.date(2027, 1, 1)
+        for state, law in (
+            ("IN", "Indiana"),
+            ("ND", "North Dakota"),
+            ("AK", "Alaska"),
+            ("VA", "Virginia"),
+        ):
+            for plan in ({"self_insured": True}, {"programs": ("medicaid",)}):
+                with self.subTest(state=state, plan=plan):
+                    block = get_regulatory_citation_context(state, as_of=as_of, **plan)
+                    assert block is not None
+                    self.assertNotIn(law, block)
+
+    def test_virginia_law_says_it_covers_prescription_drugs_only(self):
+        block = get_regulatory_citation_context(
+            "VA", as_of=datetime.date(2027, 1, 1)
+        )
+        assert block is not None
+        self.assertIn("For prescription drugs only", block)
+
+    def test_deemed_approval_waits_on_the_dates_in_the_record(self):
+        for state in ("IN", "ND", "AK"):
+            with self.subTest(state=state):
+                block = get_regulatory_citation_context(
+                    state, as_of=datetime.date(2027, 1, 1)
+                )
+                assert block is not None
+                self.assertIn(
+                    "claim a missed deadline only where the dates show it", block
+                )
 
     def test_self_insured_caveat_wording(self):
         self_insured = get_regulatory_citation_context("MA", self_insured=True)
