@@ -58,8 +58,8 @@
     <div class="fhi-stack fhi-stack-loose">
         <div class="fhi-stack" id="pe-top">
             <p class="dw-answer" id="pe-answer">Private equity firms own a small share of hospitals and nursing homes, and a larger share of some services. No complete public record shows who owns what.</p>
-            <p>A private equity firm pools investors' money to buy companies, often with borrowed money, and usually aims to sell them within several years. Below: how much of health care these firms own, what research found, and what you can check yourself.</p>
-            <p class="dw-note" id="pe-checked">Ownership changes, so this page is a picture of one point in time. Each number carries its own date. Numbers and links checked December 21, 2026.</p>
+            <p>A private equity firm pools investors' money to buy companies, often with borrowed money, and usually aims to sell them within several years.</p>
+            <p class="dw-note" id="pe-checked">Ownership changes, so this is a picture of one point in time. Numbers and links checked December 21, 2026.</p>
             <div class="dw-stats" id="pe-numbers">
                 <div class="dw-stat" id="stat-hospitals"><p class="dw-kicker">General hospitals</p><p class="dw-stat-head"><b class="dw-num">3.5%</b> <strong>were private equity-owned in 2024</strong></p><span>A wider count, with other kinds of hospital and part-owners, finds 11.9%.</span><p class="dw-note">Study, 2026. How sure: medium</p></div>
                 <div class="dw-stat" id="stat-nursing-homes"><p class="dw-kicker">Nursing homes</p><p class="dw-stat-head"><b class="dw-num">5%</b> <strong>had private equity owners in 2022</strong></p><span>An older estimate put it at 11%.</span><p class="dw-note">Government estimate, GAO, 2023. How sure: medium</p></div>
@@ -92,14 +92,13 @@
                     <p class="dw-note">In an emergency, go to the nearest emergency room. Don't stop to look up who owns it.</p>
                 </div>
             </div>
-            <p class="dw-key" id="pe-labels"><b>Labels on each number:</b> <span><b>Official:</b> a government file of every Medicare provider;</span> <span><b>Self-reported:</b> what providers told Medicare about their owners;</span> <span><b>Government estimate:</b> an agency's own analysis;</span> <span><b>Government report:</b> an agency's summary of research and public comments;</span> <span><b>Study:</b> peer-reviewed research;</span> <span><b>Survey:</b> what a sample of people answered;</span> <span><b>Tracker:</b> an outside group's own list, by its own definition;</span> <span><b>Industry:</b> a trade source, not peer reviewed.</span></p>
-            <p class="dw-key" id="pe-sure"><b>How sure</b> rates how well a number answers "what share is private equity-owned now": <span><b>High:</b> a full count from official records;</span> <span><b>Medium:</b> a recent, careful estimate with a known gap;</span> <span><b>Low:</b> old, self-reported, mixed with other owners, or from a method we can't check.</span> Each row below gives its reason.</p>
+            <p class="dw-note" id="pe-labels-link">Each number names its kind of source and how sure we are. <a href="#pe-labels">What the labels mean</a>.</p>
         </section>
 
         <section class="fhi-stack" id="how-much" aria-labelledby="how-much-title">
             <h2 id="how-much-title">How much, by kind of care</h2>
             <p class="dw-answer">The share is small in hospitals and nursing homes. It is larger in emergency rooms, addiction treatment and dental care.</p>
-            <p>Every number here is an estimate. Most rest on lists of sales that researchers match to providers by hand. One is a survey of doctors. Each has its own gaps.</p>
+            <p>Every number here is an estimate, and each has its own gaps.</p>
             <p class="dw-how"><a href="#method-how-much">How we got these numbers<span class="fhi-visually-hidden">: How much, by kind of care</span></a></p>
             <div class="fhi-card" id="how-much-chart">
                 <h3 class="fhi-card-title">Private equity's share, by what is counted</h3>
@@ -203,7 +202,7 @@
         <section class="fhi-stack" id="medicare-files" aria-labelledby="medicare-files-title">
             <h2 id="medicare-files-title">What Medicare's own files show</h2>
             <p class="dw-answer">Medicare's public files show which providers are for-profit. They show few of the private equity owners.</p>
-            <p>Providers tell Medicare who owns them, and can mark an owner as a private equity company or a real estate investment trust, a company that owns buildings and rents them out. Many leave the question blank. Private equity owners often sit several companies above the one that fills in the form.</p>
+            <p>Medicare's enrollment form asks each provider whether an owner is a private equity company or a real estate investment trust, a company that owns buildings and rents them out. Many leave it blank. The firm often sits several companies above the one filling in the form.</p>
             <p class="dw-how"><a href="#method-medicare-files">How we got these numbers<span class="fhi-visually-hidden">: What Medicare's own files show</span></a></p>
             <div class="dw-two">
                 <div class="fhi-card" id="for-profit-chart">
@@ -215,7 +214,7 @@
                     </div>
                 </div>
                 <div class="fhi-card" id="answered-chart">
-                    <h3 class="fhi-card-title">Answered the private equity question</h3>
+                    <h3 class="fhi-card-title">Answered Medicare's private equity question</h3>
                     <p class="dw-note">Share of providers that answered yes or no for at least one owner. An answer isn't proof: we didn't check them. <span>(Self-reported, low)</span></p>
                     <div class="dw-bars">
                         {% for s in pe.settings %}<div class="dw-bar pe-pale" data-s="{{ s.key }}"><div class="dw-bar-name">{{ s.label }}<span class="dw-bar-tag">{{ s.pe_reported }} said yes</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:{{ s.answered_w }}%"></div></div><div class="dw-bar-value dw-num">{{ s.answered }}</div></div>
@@ -504,17 +503,6 @@
             </div>
         </section>
 
-        <section class="fhi-stack" id="unknown" aria-labelledby="unknown-title">
-            <p class="dw-kicker">Not known</p>
-            <h2 id="unknown-title">What nobody can tell you yet</h2>
-            <div class="fhi-cards">
-                <div class="fhi-card" id="unknown-practice"><h3 class="fhi-card-title">Who owns your doctor's practice</h3><p>No complete nationwide public list names the owners of medical practices. Researchers buy sales data and match it by hand.</p></div>
-                <div class="fhi-card" id="unknown-current"><h3 class="fhi-card-title">Today's full count</h3><p>Most estimates here likely miss some sales, and most are a year or more old.</p></div>
-                <div class="fhi-card" id="unknown-long-run"><h3 class="fhi-card-title">What happens later</h3><p>Few studies follow providers past three years, or after the firm sells.</p></div>
-            </div>
-            <p>We try to update this page when Medicare's files and the outside counts change.</p>
-        </section>
-
         <section class="fhi-stack" id="more-data" aria-labelledby="more-data-title">
             <p class="dw-kicker">Beyond this page</p>
             <h2 id="more-data-title">Where to find more data like this</h2>
@@ -524,6 +512,15 @@
                 <li><h3 class="fhi-card-title"><a href="https://github.com/sungilkim94/Kim-PE-Data">Hospital deal list from Kim and others</a></h3><p>Each short-term acute care hospital bought by private equity from 2000 to 2023, with sale dates. The data behind the 3.5% figure, <a href="#hospital-deals-chart">our chart of buyouts by year</a> and the past buyouts in <a href="#lookup">our lookup</a>.</p></li>
                 <li><h3 class="fhi-card-title"><a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/skilled-nursing-facility-all-owners">CMS ownership files</a></h3><p>Every owner each Medicare nursing home, hospital, hospice and home health agency reported. Free to download. No ads.</p></li>
             </ul>
+            <div class="fhi-card" id="not-public-yet">
+                <h3 class="fhi-card-title">Not in any public source yet</h3>
+                <ul class="dw-list">
+                    <li><b>Who owns a doctor's practice.</b> No public list names practice owners. Researchers buy sales data and match it by hand.</li>
+                    <li><b>A full count for today.</b> Most estimates miss some sales and are a year or more old.</li>
+                    <li><b>What happens years later.</b> Few studies follow providers past three years, or after the firm sells.</li>
+                </ul>
+                <p class="dw-note">We update this page when Medicare's files and the outside counts change.</p>
+            </div>
             <p class="fhi-notice fhi-notice-info" id="join-forces-pe">Know a public data source we should include? Send it our way. <a href="{% url 'contact' %}">Get in touch</a>.</p>
             <p class="dw-note">Checked December 21, 2026.</p>
         </section>
@@ -536,6 +533,11 @@
                     <summary><h2 class="fhi-accordion-question" id="sources-title">Sources and method</h2></summary>
                     <div class="fhi-accordion-body fhi-stack">
                         <p>Each estimate is as its source published it. The Medicare file counts are our math from CMS's files. Each year is when the source was published; the table says which year it measures.</p>
+                        <div class="dw-method" id="method-labels">
+                            <h3 class="fhi-card-title">What the labels mean</h3>
+                            <p class="dw-key" id="pe-labels"><b>Labels on each number:</b> <span><b>Official:</b> a government file of every Medicare provider;</span> <span><b>Self-reported:</b> what providers told Medicare about their owners;</span> <span><b>Government estimate:</b> an agency's own analysis;</span> <span><b>Government report:</b> an agency's summary of research and public comments;</span> <span><b>Study:</b> peer-reviewed research;</span> <span><b>Survey:</b> what a sample of people answered;</span> <span><b>Tracker:</b> an outside group's own list, by its own definition;</span> <span><b>Industry:</b> a trade source, not peer reviewed.</span></p>
+                            <p class="dw-key" id="pe-sure"><b>How sure</b> rates how well a number answers "what share is private equity-owned now": <span><b>High:</b> a full count from official records;</span> <span><b>Medium:</b> a recent, careful estimate with a known gap;</span> <span><b>Low:</b> old, self-reported, mixed with other owners, or from a method we can't check.</span> Each row below gives its reason.</p>
+                        </div>
                         <div class="dw-method" id="method-how-much">
                             <h3 class="fhi-card-title">How much, by kind of care</h3>
                             <ol class="dw-sources">
