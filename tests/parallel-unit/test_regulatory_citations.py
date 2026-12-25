@@ -16,6 +16,7 @@ from fighthealthinsurance.regulatory_citations import (
     get_regulatory_citation_context,
     self_insured_from,
 )
+from fighthealthinsurance.state_prior_auth_laws import STATE_PRIOR_AUTH_LAWS
 
 
 class TestGetRegulatoryCitationContext(unittest.TestCase):
@@ -24,8 +25,8 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIsNone(get_regulatory_citation_context(""))
 
     def test_returns_none_for_state_without_hooks(self):
-        # Nevada has no curated hook today, so we inject nothing.
-        self.assertIsNone(get_regulatory_citation_context("NV"))
+        # Kansas has no curated hook today, so we inject nothing.
+        self.assertIsNone(get_regulatory_citation_context("KS"))
 
     def test_massachusetts_block_includes_state_and_federal_hooks(self):
         block = get_regulatory_citation_context("MA")
@@ -66,26 +67,20 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         # No generic + explicit duplication: Washington appears exactly once.
         self.assertEqual(block.count("Washington"), 1)
 
-    def test_maryland_explicit_hook_supersedes_generic(self):
-        # Maryland HB 1563 was upgraded from the generic AI-oversight list to an
-        # explicit hook: licensed-professional adverse determinations + quarterly
-        # reporting to the Insurance Commissioner of whether AI was used.
+    def test_maryland_law_says_software_may_not_deny_care(self):
+        # Md. Code, Insurance 15-10B-05.1(d) (HB 820 of 2025), once miscited
+        # as HB 1563 of 2026.
         block = get_regulatory_citation_context("MD")
-        self.assertIsNotNone(block)
         assert block is not None
-        self.assertIn("Maryland", block)
-        self.assertIn("licensed", block)
-        self.assertIn("Commissioner", block)
-        self.assertIn("quarter", block)
+        self.assertIn("may not deny, delay, or modify health care services", block)
+        self.assertNotIn("HB1563", block)
         # Listed exactly once (no generic + explicit duplication).
         self.assertEqual(block.count("Maryland"), 1)
 
     def test_indiana_downcoding_hook_gated_by_effective_date(self):
         # Indiana HB 1271 (downcoding-specific) takes effect 2026-07-01; before
         # then only the 2025 prior-authorization law is listed.
-        before = get_regulatory_citation_context(
-            "IN", as_of=datetime.date(2026, 6, 30)
-        )
+        before = get_regulatory_citation_context("IN", as_of=datetime.date(2026, 6, 30))
         assert before is not None
         self.assertNotIn("downcode", before)
         in_force = get_regulatory_citation_context(
@@ -95,7 +90,7 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIn("downcode", in_force)
 
     def test_georgia_hook_gated_until_2027(self):
-        # Georgia SB 544 is not in force until 2027-01-01; citing it earlier
+        # Georgia SB 444 is not in force until 2027-01-01; citing it earlier
         # cuts against the module's "cite only where it applies" framing.
         self.assertIsNone(
             get_regulatory_citation_context("GA", as_of=datetime.date(2026, 12, 31))
@@ -106,8 +101,7 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIsNotNone(in_force)
         assert in_force is not None
         self.assertIn("Georgia", in_force)
-        # Summary flags that it may bind only newly issued/renewed plans.
-        self.assertIn("renewed", in_force)
+        self.assertIn("clinical peer", in_force)
 
     def test_prior_authorization_laws_start_on_their_effective_dates(self):
         for state, name, starts in (
@@ -115,6 +109,9 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
             ("ND", "North Dakota prior-authorization", datetime.date(2026, 1, 1)),
             ("AK", "Alaska prior-authorization", datetime.date(2027, 1, 1)),
             ("VA", "Virginia prescription-drug", datetime.date(2027, 1, 1)),
+            ("UT", "Utah prior-authorization", datetime.date(2027, 1, 1)),
+            ("NE", "Nebraska prior-authorization", datetime.date(2026, 1, 1)),
+            ("NV", "Nevada prior-authorization", datetime.date(2026, 1, 1)),
         ):
             with self.subTest(state=state):
                 self.assertIsNone(
@@ -189,9 +186,7 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIn("The exception is a state law", block)
 
     def test_virginia_law_says_it_covers_prescription_drugs_only(self):
-        block = get_regulatory_citation_context(
-            "VA", as_of=datetime.date(2027, 1, 1)
-        )
+        block = get_regulatory_citation_context("VA", as_of=datetime.date(2027, 1, 1))
         assert block is not None
         self.assertIn("For prescription drugs only", block)
 
@@ -253,7 +248,9 @@ class TestPublicProgramFiltering(unittest.TestCase):
     def test_original_medicare_va_and_fehb_get_no_block(self):
         for program in ("medicare", "va", "fehb"):
             with self.subTest(program=program):
-                self.assertIsNone(get_regulatory_citation_context("MA", programs=(program,)))
+                self.assertIsNone(
+                    get_regulatory_citation_context("MA", programs=(program,))
+                )
 
     def test_a_government_employer_plan_keeps_state_and_aca_hooks(self):
         block = get_regulatory_citation_context("MA", programs=("government",))
@@ -348,8 +345,12 @@ class TestPublicProgramFiltering(unittest.TestCase):
     def test_a_tpa_carrier_is_not_a_second_plan(self):
         """The flag says who administers the plan; beside a public program it
         must not turn the coverage into "more than one source" (review)."""
-        self.assertIsNone(get_regulatory_citation_context("MA", programs=("medicare", "tpa")))
-        block = get_regulatory_citation_context("MA", programs=("medicare_advantage", "tpa"))
+        self.assertIsNone(
+            get_regulatory_citation_context("MA", programs=("medicare", "tpa"))
+        )
+        block = get_regulatory_citation_context(
+            "MA", programs=("medicare_advantage", "tpa")
+        )
         assert block is not None
         self.assertIn("this is Medicare Advantage coverage", block)
         self.assertNotIn("More than one coverage source", block)
@@ -400,7 +401,9 @@ class TestPublicProgramFiltering(unittest.TestCase):
             denial_text=None,
             procedure=None,
             diagnosis=None,
-            plan_source=SimpleNamespace(all=lambda: [SimpleNamespace(name="Medicare Advantage")]),
+            plan_source=SimpleNamespace(
+                all=lambda: [SimpleNamespace(name="Medicare Advantage")]
+            ),
         )
         result = AppealGenerator._collect_regulatory_context(denial)
         assert result is not None
@@ -409,13 +412,82 @@ class TestPublicProgramFiltering(unittest.TestCase):
         self.assertIn("CMS-0057-F", result)
 
 
+class TestStatePriorAuthLaws(unittest.TestCase):
+    """The table of state laws, across every row."""
+
+    IN_2027 = datetime.date(2027, 1, 2)
+
+    def test_every_law_is_listed_for_an_insured_plan(self):
+        for law in STATE_PRIOR_AUTH_LAWS:
+            for state in (law.abbr, law.state):
+                with self.subTest(law=law.name, state=state):
+                    block = get_regulatory_citation_context(
+                        state, as_of=self.IN_2027, programs=("marketplace",)
+                    )
+                    self.assertIn(law.name, block or "")
+
+    def test_no_law_is_listed_for_self_insured_or_medicare_plans(self):
+        for law in STATE_PRIOR_AUTH_LAWS:
+            for plan in (
+                {"self_insured": True},
+                {"programs": ("medicare_advantage",)},
+            ):
+                with self.subTest(law=law.name, plan=plan):
+                    block = get_regulatory_citation_context(
+                        law.abbr, as_of=self.IN_2027, **plan
+                    )
+                    self.assertNotIn(law.name, block or "")
+
+    def test_medicaid_gets_a_law_only_when_its_text_names_medicaid(self):
+        for law in STATE_PRIOR_AUTH_LAWS:
+            with self.subTest(law=law.name):
+                block = get_regulatory_citation_context(
+                    law.abbr, as_of=self.IN_2027, programs=("medicaid",)
+                )
+                assert block is not None
+                self.assertEqual(law.name in block, law.medicaid_managed_care)
+                if law.medicaid_managed_care:
+                    self.assertRegex(law.reach, "Medicaid( and CHIP)? managed care")
+
+    def test_later_laws_wait_for_their_dates(self):
+        before = datetime.date(2026, 12, 31)
+        for state, name in (
+            ("CO", "Colorado law on AI"),
+            ("MN", "Minnesota law on automated denials"),
+            ("NY", "New York law on repeat reviews"),
+        ):
+            with self.subTest(state=state):
+                self.assertNotIn(
+                    name, get_regulatory_citation_context(state, as_of=before) or ""
+                )
+                self.assertIn(
+                    name,
+                    get_regulatory_citation_context(state, as_of=self.IN_2027) or "",
+                )
+
+    def test_texas_automation_ban_reaches_medicaid_managed_care(self):
+        block = get_regulatory_citation_context("TX", programs=("medicaid",))
+        assert block is not None
+        self.assertIn("Texas law barring automated adverse determinations", block)
+
+    def test_west_virginia_law_is_only_for_the_state_employee_plan(self):
+        block = get_regulatory_citation_context("WV")
+        assert block is not None
+        self.assertIn("do not cite it for any other plan", block)
+
+    def test_missed_deadline_is_not_an_approval_in_new_york_or_arkansas(self):
+        texts = {law.abbr: law.text for law in reversed(STATE_PRIOR_AUTH_LAWS)}
+        self.assertIn("counts as a denial that can be appealed", texts["NY"])
+        self.assertNotRegex(texts["AR"], "deemed|automatic")
+
+
 class TestMedicaidManagedCareRule(unittest.TestCase):
     """42 C.F.R. 438.210 is listed for Medicaid in every state, and only then."""
 
     RULE = "42 C.F.R. § 438.210"
 
     def test_medicaid_gets_the_rule_whatever_the_state(self):
-        for state in ("CA", "IN", "NV", "", None):
+        for state in ("CA", "IN", "KS", "", None):
             with self.subTest(state=state):
                 block = get_regulatory_citation_context(state, programs=("medicaid",))
                 assert block is not None
@@ -436,7 +508,7 @@ class TestMedicaidManagedCareRule(unittest.TestCase):
             ("va",),
             ("fehb",),
         ):
-            for state in ("CA", "NV", None):
+            for state in ("CA", "KS", None):
                 with self.subTest(programs=programs, state=state):
                     block = get_regulatory_citation_context(state, programs=programs)
                     self.assertNotIn(self.RULE, block or "")
@@ -445,14 +517,14 @@ class TestMedicaidManagedCareRule(unittest.TestCase):
         for programs in ((), ("erisa",), ("medicare_advantage",)):
             with self.subTest(programs=programs):
                 self.assertIsNone(
-                    get_regulatory_citation_context("NV", programs=programs)
+                    get_regulatory_citation_context("KS", programs=programs)
                 )
 
     def test_medicaid_beside_another_plan_says_whose_denial_it_covers(self):
         for other in ("erisa", "medicare_advantage"):
             with self.subTest(other=other):
                 block = get_regulatory_citation_context(
-                    "NV", programs=("medicaid", other)
+                    "KS", programs=("medicaid", other)
                 )
                 assert block is not None
                 self.assertIn(self.RULE, block)
@@ -461,7 +533,7 @@ class TestMedicaidManagedCareRule(unittest.TestCase):
 
     def test_the_collector_adds_it_from_the_plan_source(self):
         denial = SimpleNamespace(
-            your_state="NV",
+            your_state="KS",
             denial_text=None,
             procedure=None,
             diagnosis=None,
@@ -503,9 +575,7 @@ class TestMedicareAdvantageOnlyHooks(unittest.TestCase):
                     self.assertNotIn("Medicare Advantage plans only", block)
 
     def test_kept_for_a_medicare_advantage_plan(self):
-        block = get_regulatory_citation_context(
-            "CA", programs=("medicare_advantage",)
-        )
+        block = get_regulatory_citation_context("CA", programs=("medicare_advantage",))
         assert block is not None
         self.assertIn("CMS-4201-F", block)
         self.assertIn("Medicare Advantage plans only", block)
@@ -570,7 +640,7 @@ class TestCollectRegulatoryContext(unittest.TestCase):
 
     def test_returns_none_for_state_without_hook(self):
         self.assertIsNone(
-            AppealGenerator._collect_regulatory_context(self._denial(your_state="NV"))
+            AppealGenerator._collect_regulatory_context(self._denial(your_state="KS"))
         )
 
     def test_returns_none_when_state_missing(self):

@@ -623,7 +623,6 @@ class AppealRightsTest(TestCase):
 
     async def test_appeal_rights_are_written_for_the_person_not_the_letter(self):
         drafting = (
-            "patient",
             "Argue the medical case",
             "Name one of them",
             "Name ERISA only",
@@ -640,7 +639,7 @@ class AppealRightsTest(TestCase):
                     "get_appeal_rights",
                     {"plan_source": plan_source, "state": state},
                 )
-                for state in ("CA", "MA", "WA", "TX", "MD", "IN", "GA", "WV", "ND")
+                for state in ("CA", "MA", "WA", "TX", "MD", "IN", "GA", "WV", "ND", "NY")
                 for plan_source in PLAN_SOURCES
             }
         for (state, plan_source), reply in replies.items():
@@ -658,6 +657,9 @@ class AppealRightsTest(TestCase):
                     data["deadlines"],
                 ]
             )
+            # The word itself: "outpatient" and "inpatient" are kinds of care.
+            with self.subTest(state=state, plan=plan_source, phrase="patient"):
+                self.assertNotRegex(said, r"(?i)\bpatient")
             for phrase in drafting:
                 with self.subTest(state=state, plan=plan_source, phrase=phrase):
                     self.assertNotIn(phrase, said)
@@ -666,7 +668,7 @@ class AppealRightsTest(TestCase):
         for hook in (*FEDERAL_HOOKS, *STATE_HOOKS):
             with self.subTest(hook=hook.name):
                 self.assertGreater(len(hook.plain_summary), 80)
-                self.assertNotIn("patient", hook.plain_summary)
+                self.assertNotRegex(hook.plain_summary, r"(?i)\bpatient")
                 self.assertNotRegex(hook.plain_summary, r"(^|\. )(Demand|Cite|Insist)")
 
     async def test_the_plan_sources_offered_match_the_intake_list(self):
