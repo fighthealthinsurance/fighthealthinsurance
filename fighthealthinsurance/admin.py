@@ -9,6 +9,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.models import Count, DateTimeField, IntegerField
 from django.db.models.expressions import RawSQL
+from django.forms.formsets import DELETION_FIELD_NAME
 from django.http import (
     HttpResponse,
     HttpResponseNotAllowed,
@@ -19,9 +20,15 @@ from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.text import Truncator
 from loguru import logger
 
 from fighthealthinsurance.constants import SITE_BANNER_CANNED_MESSAGES
+from fighthealthinsurance.scheduled_emails import (
+    SEND_AGAIN_LIMIT,
+    send_chosen_again,
+    unsent_emails,
+)
 from fighthealthinsurance.templatetags.bundles import versioned
 
 from fhi_users.audit import AuditLog
@@ -44,6 +51,7 @@ from fighthealthinsurance.models import (
     PaidReviewSession,
     DataSource,
     Denial,
+    DenialBullshitRating,
     DenialQA,
     DenialTypes,
     DenialTypesRelation,
@@ -73,6 +81,7 @@ from fighthealthinsurance.models import (
     PlanDocuments,
     PlanSource,
     PlanSponsor,
+    PlanSponsorOtherName,
     PlanSourceRelation,
     PlanType,
     PlanTypesRelation,
@@ -85,6 +94,7 @@ from fighthealthinsurance.models import (
     PubMedArticleSummarized,
     PubMedQueryData,
     Regulator,
+    ScheduledEmail,
     SiteBanner,
     SecondaryAppealProfessionalRelation,
     SecondaryDenialProfessionalRelation,
@@ -333,7 +343,7 @@ class DenialAdmin(admin.ModelAdmin):
         "insurance_company_obj",
         "insurance_plan_obj",
         "patient_visible",
-        "appeal_result",
+        "appeal_outcome",
         "referral_source",
         "triage_category_current",
         "appeal_deadline_current",
@@ -356,10 +366,78 @@ class DenialAdmin(admin.ModelAdmin):
         "denial_type__name",
         "date",
         ("appeal_text", admin.EmptyFieldListFilter),
+        "appeal_outcome",
         "referral_source",
     )
     ordering = ("-date",)
     autocomplete_fields = ["insurance_company_obj", "insurance_plan_obj"]
+
+
+class DenialBullshitRatingForm(forms.ModelForm):
+    """The person's answer is about one letter, so it is only taken for the
+    letter that was on the form, while that is still the denial's letter."""
+
+    rated_letter = forms.CharField(widget=forms.HiddenInput)
+
+    class Meta:
+        model = DenialBullshitRating
+        fields = ("share_permission",)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["rated_letter"].initial = self.instance.text_hash
+
+    def clean(self):
+        from fighthealthinsurance.ml.denial_triage import text_hash
+
+        super().clean()
+        cleaned = self.cleaned_data
+        # Locked until the save, so a new rating waits, then resets the answer.
+        rated = (
+            DenialBullshitRating.objects.select_for_update(of=("self",))
+            .filter(pk=self.instance.pk)
+            .values_list("text_hash", "denial__denial_text")
+            .first()
+        )
+        if rated is None or rated[0] != cleaned.get("rated_letter"):
+            raise forms.ValidationError(
+                "This denial's letter was replaced and rated again after you "
+                "opened this page. Reopen it, and ask about the new letter."
+            )
+        permission = DenialBullshitRating.SharePermission
+        if (
+            cleaned.get("share_permission", "")
+            in (permission.ASKED.value, permission.GRANTED.value)
+            and text_hash(rated[1]) != rated[0]
+        ):
+            raise forms.ValidationError(
+                "This rating is of a letter that has since been replaced. Run "
+                "rate_bullshit_denials to rate the new one first."
+            )
+        return cleaned
+
+
+@admin.register(DenialBullshitRating)
+class DenialBullshitRatingAdmin(admin.ModelAdmin):
+    """Ratings from rate_bullshit_denials; staff only edit whether the person
+    said their denial may be shared."""
+
+    form = DenialBullshitRatingForm
+    list_display = ("denial_id", "score", "kind", "share_permission", "rated_at")
+    list_filter = ("share_permission", "kind")
+    ordering = ("-score", "-rated_at")
+    readonly_fields = (
+        "denial",
+        "score",
+        "kind",
+        "reason",
+        "rubric_version",
+        "text_hash",
+        "rated_at",
+    )
+
+    def has_add_permission(self, request):
+        return False
 
 
 def _submissions_link(lead_id: int, count: int):
@@ -530,10 +608,17 @@ class FollowUpAdmin(admin.ModelAdmin):
         "email",
         "denial_id",
         "response_date",
+        "appeal_outcome",
+        "letter_sent",
         "more_follow_up_requested",
     )
     search_fields = ("email", "appeal_result", "user_comments")
-    list_filter = ("response_date", "more_follow_up_requested")
+    list_filter = (
+        "response_date",
+        "appeal_outcome",
+        "letter_sent",
+        "more_follow_up_requested",
+    )
     ordering = ("-response_date",)
 
 
@@ -551,6 +636,66 @@ class FollowUpSchedAdmin(admin.ModelAdmin):
     search_fields = ("email",)
     list_filter = ("follow_up_date", "follow_up_sent")
     ordering = ("-follow_up_date",)
+
+
+class ScheduledEmailStateFilter(admin.SimpleListFilter):
+    title = "state"
+    parameter_name = "state"
+
+    def lookups(self, request, model_admin):
+        return (
+            ("unsent", "Not sent: waiting for you"),
+            ("scheduled", "Scheduled"),
+            ("sent", "Sent"),
+        )
+
+    def queryset(self, request, queryset):
+        if self.value() == "unsent":
+            return queryset & unsent_emails()
+        if self.value() == "scheduled":
+            return queryset.filter(sent=False).exclude(pk__in=unsent_emails())
+        if self.value() == "sent":
+            return queryset.filter(sent=True)
+        return queryset
+
+
+@admin.register(ScheduledEmail)
+class ScheduledEmailAdmin(admin.ModelAdmin):
+    """Emails waiting for business hours, sent, and failed. Staff send the
+    failed ones again here or at /timbit/help/unsent_emails."""
+
+    list_display = (
+        "id",
+        "to_email",
+        "subject",
+        "why_not_sent",
+        "created",
+        "sent_at",
+    )
+    list_filter = (ScheduledEmailStateFilter, "template_name", "created")
+    search_fields = ("to_email", "subject")
+    ordering = ("-created",)
+    # The context holds the recipient's own links.
+    exclude = ("context",)
+    readonly_fields = tuple(
+        f.name for f in ScheduledEmail._meta.fields if f.name != "context"
+    )
+    actions = ("send_selected_again",)
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="Last error", empty_value="-")
+    def why_not_sent(self, obj):
+        # The email's own page has all of it.
+        return Truncator(obj.last_error or "").chars(150) or None
+
+    @admin.action(
+        description=f"Send again now (up to {SEND_AGAIN_LIMIT} that failed)",
+        permissions=["change"],
+    )
+    def send_selected_again(self, request, queryset):
+        send_chosen_again(request, queryset)
 
 
 @admin.register(PlanType)
@@ -624,6 +769,21 @@ class InsuranceCompanyAdmin(admin.ModelAdmin):
                 "description": (
                     "Where appeals get sent. Used to populate "
                     "Denial.appeal_fax_number and to suggest portals/addresses."
+                ),
+            },
+        ),
+        (
+            "Size",
+            {
+                "fields": (
+                    "approx_members",
+                    "approx_members_year",
+                    "approx_members_source",
+                ),
+                "description": (
+                    "Normalizes the staff insurer scoreboard. Change these in "
+                    "the insurance_companies fixture: a deploy reloads it over "
+                    "whatever is typed here."
                 ),
             },
         ),
@@ -1372,11 +1532,12 @@ class AppealAdmin(admin.ModelAdmin):
         "chat",
         "pending",
         "sent",
+        "outcome",
         "success",
         "creation_date",
     )
     search_fields = ("uuid", "appeal_text")
-    list_filter = ("pending", "sent", "success", "creation_date")
+    list_filter = ("pending", "sent", "outcome", "success", "creation_date")
     ordering = ("-creation_date",)
     # Use raw_id_fields to avoid loading all Denials in FK dropdown
     raw_id_fields = ("for_denial",)
@@ -2362,35 +2523,111 @@ class PlanSponsorForm(forms.ModelForm):
                     f"{same.first()} is already on the list with no EIN. "
                     "Use that one, or give this one its EIN.",
                 )
+        # A new name that another company goes by would make a second
+        # company of it (PlanSponsorOtherName).
+        if normalized and normalized != normalize_name(self.initial.get("name") or ""):
+            held = (
+                PlanSponsorOtherName.objects.filter(normalized_name=normalized)
+                .exclude(sponsor_id=self.instance.pk or 0)
+                .select_related("sponsor")
+                .first()
+            )
+            if held is not None:
+                self.add_error(
+                    "name",
+                    f"{held.sponsor} already goes by that name. Use that one, "
+                    "or remove the name there first.",
+                )
         return cleaned
+
+
+class PlanSponsorOtherNameFormSet(forms.BaseInlineFormSet):
+    """A company's other names as one request leaves them: one typed twice
+    is refused here rather than at the database."""
+
+    def clean(self):
+        from fighthealthinsurance.plan_sponsors import normalize_name
+
+        super().clean()
+        seen: set[str] = set()
+        for form in self.forms:
+            cleaned = getattr(form, "cleaned_data", {})
+            if cleaned.get(DELETION_FIELD_NAME):
+                continue
+            normalized = normalize_name(cleaned.get("name") or "")
+            if normalized and normalized in seen:
+                form.add_error("name", "That name is here twice.")
+            seen.add(normalized)
+
+
+class PlanSponsorOtherNameInline(admin.TabularInline):
+    """Other names a company goes by, so a file that uses one finds it."""
+
+    model = PlanSponsorOtherName
+    formset = PlanSponsorOtherNameFormSet
+    fields = ("name",)
+    extra = 1
+    verbose_name = "other name"
+    verbose_name_plural = "other names (also known as)"
 
 
 @admin.register(PlanSponsor)
 class PlanSponsorAdmin(admin.ModelAdmin):
     """The running list of companies behind shared plan documents. Staff fix
-    a name or EIN here, or add a company to link a document to by hand."""
+    a name or EIN here, add a company to link a document to by hand, or
+    give a company the other names its documents use."""
 
     form = PlanSponsorForm
-    list_display = ("name", "ein", "documents", "created_at")
-    search_fields = ("name", "normalized_name", "ein")
+    inlines = (PlanSponsorOtherNameInline,)
+    # Named here: the model's own ordering is dropped once documents are counted.
+    ordering = ("name",)
+    list_display = ("name", "also_known_as", "ein", "documents", "created_at")
+    search_fields = (
+        "name",
+        "normalized_name",
+        "ein",
+        "other_names__name",
+        "other_names__normalized_name",
+    )
     readonly_fields = ("normalized_name", "first_document", "created_at")
 
     def get_queryset(self, request):
         return (
             super()
             .get_queryset(request)
-            .annotate(document_count=Count("policy_documents"))
+            # Each document once, however many other names a search joins.
+            .annotate(document_count=Count("policy_documents", distinct=True))
+            .prefetch_related("other_names")
         )
 
     @admin.display(description="Documents", ordering="document_count")
     def documents(self, obj: PlanSponsor) -> int:
         return getattr(obj, "document_count", 0)
 
+    @admin.display(description="Other names")
+    def also_known_as(self, obj: PlanSponsor) -> str:
+        return ", ".join(other.name for other in obj.other_names.all())
+
     def save_model(self, request, obj, form, change):
         from fighthealthinsurance.plan_sponsors import normalize_name
 
         obj.normalized_name = normalize_name(obj.name)
         super().save_model(request, obj, form, change)
+
+    def save_related(self, request, form, formsets, change):
+        from fighthealthinsurance.plan_sponsors import keep_old_name
+
+        # After the other names typed in this request are saved.
+        super().save_related(request, form, formsets, change)
+        if change and "name" in form.changed_data:
+            kept = keep_old_name(form.instance, form.initial.get("name") or "")
+            if kept is not None:
+                self.message_user(
+                    request,
+                    f'"{kept.name}" is kept as another name for this company, '
+                    "so a file that still uses it finds it. Remove it under "
+                    "other names if it was wrong.",
+                )
 
 
 class CompanyCheckFilter(admin.SimpleListFilter):

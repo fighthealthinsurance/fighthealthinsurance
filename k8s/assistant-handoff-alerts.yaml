@@ -63,7 +63,7 @@ spec:
         # 240 is 80% of MCP_PREPARE_APPEAL_MAX_LIVE, whose default (300) is
         # set in fighthealthinsurance/settings.py. A rule cannot read a
         # Django setting, so the number is written out here: change both
-        # together. tests/async-unit/test_assistant_handoff_alerts.py fails
+        # together. tests/parallel-unit/test_assistant_handoff_alerts.py fails
         # when they drift, including when k8s/deploy.yaml overrides the cap.
         - alert: FhiAssistantHandoffNearCap
           expr: max(fhi_assistant_handoff_live_links) > 240

@@ -21,7 +21,7 @@ import ray
 # ``logger`` travels with it, carrying whatever sinks the process has attached.
 # A stdlib logging.Handler owns a threading RLock, which does not pickle, and
 # the actor then cannot be created at all. See
-# tests/sync/test_actor_classes_survive_pickling.py.
+# tests/parallel/test_actor_classes_survive_pickling.py.
 
 
 @ray.remote(max_restarts=-1, max_task_retries=-1)

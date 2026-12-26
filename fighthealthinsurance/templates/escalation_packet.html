@@ -28,12 +28,20 @@ Fight Your Health Insurance Denial: Regulator Escalation Letters
 {% else %}
 {% if state_choices %}
 <div class="alert-box alert-box-warning" id="escalation-state-picker">
+  {% if state_for_medicaid %}
+  <h4 style="margin-top:0;">Which state is your Medicaid plan in?</h4>
+  <p>
+    Each state runs its own Medicaid program. Pick yours and we'll show you
+    who to contact, or skip it and we'll draft your letters now.
+  </p>
+  {% else %}
   <h4 style="margin-top:0;">Add a letter to your state's Department of Insurance?</h4>
   <p>
     We don't know which state you're in, so we can't draft the letter to your
     state insurance regulator yet. Pick your state and we'll draft it with the
     others, or skip it and we'll draft the rest now.
   </p>
+  {% endif %}
   <form action="{% url 'escalation_packet' %}" method="post" class="fhi-stack">
     {% csrf_token %}
     <input type="hidden" name="email" value="{{ user_email }}">
@@ -46,9 +54,21 @@ Fight Your Health Insurance Denial: Regulator Escalation Letters
       <option value="{{ abbreviation }}">{{ name }}</option>
       {% endfor %}
     </select>
-    <button type="submit" class="fhi-button fhi-button-primary">Add my state's letter</button>
-    <button type="button" id="escalation-skip-state" class="fhi-button fhi-button-neutral">Skip the state letter</button>
+    <button type="submit" class="fhi-button fhi-button-primary">{% if state_for_medicaid %}Show my state's agency{% else %}Add my state's letter{% endif %}</button>
+    <button type="button" id="escalation-skip-state" class="fhi-button fhi-button-neutral">{% if state_for_medicaid %}Skip{% else %}Skip the state letter{% endif %}</button>
   </form>
+</div>
+{% endif %}
+{% if overseer %}
+<div class="alert-box alert-box-info" id="escalation-overseer">
+  <h4 style="margin-top:0;">Your plan is overseen by {{ overseer.name }}</h4>
+  <p>
+    State insurance regulators don't oversee this kind of plan, so we don't
+    draft a letter to one. For a complaint or an outside review, contact
+    {{ overseer.name }}{% if overseer.phone %} at {{ overseer.phone }}{% endif %}{% if overseer.website %} or visit
+    <a href="{{ overseer.website }}" target="_blank" rel="noopener noreferrer">{{ overseer.website }}</a>{% endif %}.
+    Your denial letter also explains how to appeal.
+  </p>
 </div>
 {% endif %}
 <div class="alert-box" style="background:#f8f9fa; border:1px solid #dee2e6; padding:1rem;">
@@ -58,7 +78,7 @@ Fight Your Health Insurance Denial: Regulator Escalation Letters
       <li>
         <strong>{{ r.name }}</strong>
         {% if r.phone %}<br><span style="font-size:0.9rem;">📞 {{ r.phone }}</span>{% endif %}
-        {% if r.url %}<br><span style="font-size:0.9rem;">🔗 <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{{ r.url }}</a></span>{% endif %}
+        {% if r.url %}<br><span style="font-size:0.9rem;">🔗 <a href="{{ r.url }}" target="_blank" rel="noopener noreferrer">{% if r.recipient_type == 'doi' %}File your complaint online{% else %}{{ r.url }}{% endif %}</a></span>{% endif %}
         {% if r.rationale %}<br><span style="color:#555; font-size:0.9rem;">{{ r.rationale }}</span>{% endif %}
       </li>
     {% endfor %}
@@ -169,7 +189,8 @@ would be lost with it (only its own Save button stores an edit).
         link.href = payload.recipient_url;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = payload.recipient_url;
+        link.textContent =
+          payload.recipient_type === 'doi' ? 'File your complaint online' : payload.recipient_url;
         linkLine.appendChild(link);
         wrapper.appendChild(linkLine);
       }

@@ -1,6 +1,6 @@
 // Runs the compiled formPersistence bundle against a fake DOM and a fake
 // localStorage, and reports what the restore rule did. Driven by
-// tests/sync/test_form_persistence_behaviour.py; prints one JSON object.
+// tests/parallel/test_form_persistence_behaviour.py; prints one JSON object.
 //
 // The bundle initialises itself on DOMContentLoaded; the fake document
 // records listeners and this fires that event, so production's own

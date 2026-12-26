@@ -21,7 +21,25 @@ candidate appeals. It has no polling loop and is not part of the health check
 below. The launch list is in `fighthealthinsurance/polling_actor_setup.py`; the
 health-check list is in `fighthealthinsurance/actor_health_status.py`.
 
-How they are started and kept alive:
+## The denied-item normalization backfill
+
+`denied_items_normalize_actor` is a one-shot actor, not a loop, and is not in
+the health check. It fills `Denial.normalized_procedure`,
+`Denial.normalized_diagnosis` and `OngoingChat.normalized_denied_item` from
+the text people entered, which it never changes. The rules are in
+`fighthealthinsurance/denied_item_normalization.py`; it makes no model or
+network calls. Each deploy's launch job starts it. A run reads every row and
+writes only those whose stored value differs, so it also picks up rows added
+or edited since the last run, and a change to the rules.
+Staff see the result in the normalized version of the Procedures Denied Chart,
+linked from the staff dashboard next to the as-entered one.
+
+```bash
+python manage.py normalize_denied_items           # on the Ray cluster
+python manage.py normalize_denied_items --inline  # in this process, no Ray
+```
+
+## Launching and keeping the polling actors alive
 
 - The `web-actor-launch` Job in `k8s/deploy.yaml` launches them once per
   deploy (`POLLING_ACTORS=1`, see `scripts/start-server.sh`).

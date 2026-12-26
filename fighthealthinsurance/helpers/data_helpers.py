@@ -152,8 +152,12 @@ class RemoveDataHelper:
         MailingListSubscriber.objects.filter(email__iexact=email).delete()
         DemoRequests.objects.filter(email__iexact=email).delete()
         InterestedProfessional.objects.filter(email__iexact=email).delete()
-        # Unsent queued emails, so none goes out after the deletion.
-        ScheduledEmail.objects.filter(to_email__iexact=email, sent=False).delete()
+        # Queued emails, so none goes out after the deletion, and the record of
+        # those sent, except that a Cofactor AI introduction went
+        # (pro_signups.intro_was_sent), so they aren't introduced twice.
+        ScheduledEmail.objects.filter(to_email__iexact=email).exclude(
+            sent=True, purpose="proconnector_intro"
+        ).delete()
         # One that only copies them still goes to its recipient, without them.
         address = email.strip().lower()
         copied = [

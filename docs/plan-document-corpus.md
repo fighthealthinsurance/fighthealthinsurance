@@ -673,7 +673,7 @@ document matching" with `plan_document_matcher.enabled` as its live check
 so `--all-experiments` turns it on locally.
 
 The test suites pin it off: `tests/conftest.py` sets it to `False` in an
-autouse `override_settings` for every suite, and `tests/async-unit/conftest.py`
+autouse `override_settings` for every suite, and `tests/parallel-unit/conftest.py`
 also scrubs the variable from the environment, since tox passes the
 environment through. A test that needs the behaviour uses
 `override_settings(PLAN_DOCUMENT_MATCHING_ENABLED=True)`, which wins over

@@ -14,7 +14,8 @@ Did one of the appeal letters work for you? Either way, we'd value your feedback
 It looks like you didn't end up with an appeal letter this time. If something got in the way, we'd value hearing what, so we can improve.
 {% endif %}
 </p>
-{% if selected_appeal or generated_proposals %}{% include "emails/partials/appeal_level.html" %}{% endif %}
+{% if selected_appeal or generated_proposals %}{% include "emails/partials/appeal_level.html" %}
+{% include "emails/partials/outcome_links.html" %}{% endif %}
 <p>
 If you have a minute, please fill out the follow-up form.
 </p>

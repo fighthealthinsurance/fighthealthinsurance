@@ -969,6 +969,8 @@ def send_proconnector_intro_email(
         context={"body": body, "name": pro.name},
         to_email=pro.email,
         cc=_intro_cc_recipients(cc, new_signup=new_signup),
+        # Staff see that it failed and send it again from the record.
+        queue_if_unsent=False,
     )
 
 
@@ -1001,6 +1003,7 @@ def send_proconnector_test_email(
         template_name="proconnector_intro",
         context={"body": f"{test_banner}\n\n{body}", "name": pro.name},
         to_email=test_email,
+        queue_if_unsent=False,
     )
 
 

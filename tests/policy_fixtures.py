@@ -10,7 +10,7 @@ PDF is, so a phrase can break across lines.
 The facts the tests look for (the *_RULE constants, BILLING_CODE) sit past
 everything a long paste's previews show the model -- its first 2000 and last
 500 characters, and the first 24000 its last-resort variant sends -- so only
-a search of the stored text can find them. tests/sync/test_document_search.py
+a search of the stored text can find them. tests/parallel/test_document_search.py
 checks that placement.
 """
 

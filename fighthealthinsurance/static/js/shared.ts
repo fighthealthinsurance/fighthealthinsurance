@@ -210,7 +210,7 @@ const storeTextareaLocal = async function (event: Event) {
 // by the webpack build (see webpack.config.js). They must never be loaded
 // from the third-party package tree under static/js: it is no longer
 // collected and nginx denies it outright, which is what broke PDF loading
-// and OCR in production. tests/async-unit/test_worker_assets.py pins this.
+// and OCR in production. tests/parallel-unit/test_worker_assets.py pins this.
 const workers_path = "/static/js/dist/workers/";
 
 // pdf.js. The worker is published under a .js name (see webpack.config.js):

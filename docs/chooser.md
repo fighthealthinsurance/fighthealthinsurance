@@ -316,7 +316,8 @@ None of these fields leave the server in the exports.
    effort, bounded by `CHOOSER_EVIDENCE_JUDGING_TIMEOUT` for both together.
 
    Beside the PubMed lookup, `_web_evidence_for` runs OpenRouter's web
-   search on the pair when `OPENROUTER_API_KEY` is set and `CHOOSER_WEB_SEARCH`
+   search and Serpent API's on the pair when `OPENROUTER_API_KEY` or
+   `APISERPANT_KEY` is set and `CHOOSER_WEB_SEARCH`
    is on (off in tests), with the same relevance guardrail real appeals use
    (`ml/web_search_context.py`, see [ml-backends.md](ml-backends.md)): each
    page is asked research judging's three questions about its excerpt, by
@@ -941,7 +942,7 @@ environment variables of the same name.
 | `CHOOSER_EVIDENCE_LIMIT` | `5` | Articles attached to a scenario |
 | `CHOOSER_PUBMED_LIVE_SEARCH` | `True` (`False` in tests) | Search PubMed when nothing is cached for the pair |
 | `CHOOSER_PUBMED_SEARCH_TIMEOUT` | `20.0` | Seconds a live search may take |
-| `CHOOSER_WEB_SEARCH` | `True` (`False` in tests) | Also search the web (OpenRouter, when `OPENROUTER_API_KEY` is set) for a case's evidence, keeping only pages judged relevant |
+| `CHOOSER_WEB_SEARCH` | `True` (`False` in tests) | Also search the web (OpenRouter and Serpent API, whichever of `OPENROUTER_API_KEY` and `APISERPANT_KEY` are set) for a case's evidence, keeping only pages judged relevant |
 | `CHOOSER_WEB_SEARCH_TIMEOUT` | `25.0` | Seconds that search and its judging may take (25 at most) |
 | `CHOOSER_SIMULATED_QA` | `True` (`False` in tests) | Give appeal cases a simulated interview |
 | `CHOOSER_JUDGE_EVIDENCE` | `True` (`False` in tests) | Judge a case's evidence as it is built: Jev when `TYPESAFE_RESEARCH_JUDGING_ENABLED` is on, our own model for whatever Jev does not judge. Off also hides our own model's stored verdicts |

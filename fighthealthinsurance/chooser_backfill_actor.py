@@ -14,7 +14,7 @@ writing is left to finish, and declines a second backfill.
 
 loguru is imported inside the methods, not at module scope: Ray pickles the
 class by value, and a module-level logger carries the process's sinks, whose
-locks do not pickle (tests/sync/test_actor_classes_survive_pickling.py).
+locks do not pickle (tests/parallel/test_actor_classes_survive_pickling.py).
 """
 
 import os

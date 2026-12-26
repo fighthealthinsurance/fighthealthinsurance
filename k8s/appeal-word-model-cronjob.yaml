@@ -1,0 +1,73 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  # Staff word model: refit weekly on the stored word counts, for the Appeal
+  # Outcomes page (ml/appeal_word_model.py). Nothing patients see reads it.
+  # Applied by scripts/build.sh.
+  name: fhi-appeal-word-model
+  namespace: totallylegitco
+spec:
+  suspend: false
+  schedule: "43 10 * * 0"
+  # Never overlap two fits; a missed run waits for next week.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # Minutes of arithmetic at most; an hour is stuck, not busy.
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 600
+      template:
+        metadata:
+          labels:
+            group: fight-health-insurance-prod-webbackend-batch
+        spec:
+          # Non-root, as the fingerprint backfill Job runs the same image:
+          # the fit only talks to Postgres and stdout.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          containers:
+            - image: ${FHI_BASE}:${FHI_VERSION}
+              name: totallylegitco
+              # start-server.sh runs the fit command when this is set.
+              env:
+                - name: FIT_APPEAL_WORD_MODEL
+                  value: "1"
+                - name: PDBHOST
+                  valueFrom:
+                    configMapKeyRef:
+                      name: fhi-db-config
+                      key: PDBHOST
+              envFrom:
+                - secretRef:
+                    name: fight-health-insurance-secret
+                - secretRef:
+                    name: fight-health-insurance-primary-secret
+                # Last, so the repo's flags win over the Secrets (k8s/feature-flags.yaml).
+                - configMapRef:
+                    name: fhi-feature-flags
+              imagePullPolicy: Always
+              # Same partial hardening as the intake outbox relay.
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+              # The same image and the same Django import floor as the intake
+              # outbox relay (about 1 GiB measured there before it does any
+              # work), so the same sizing.
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: 1536Mi
+                limits:
+                  cpu: "500m"
+                  memory: 3Gi
+          restartPolicy: Never

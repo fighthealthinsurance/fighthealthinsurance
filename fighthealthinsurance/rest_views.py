@@ -7,7 +7,7 @@ import typing
 from typing import Optional
 
 from django.core.exceptions import SuspiciousFileOperation
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.http.response import HttpResponseBase
@@ -29,12 +29,13 @@ from rest_framework.decorators import (
     authentication_classes,
     permission_classes,
 )
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from fhi_users.audit import is_professional_user
 from fhi_users.auth import auth_utils
 from fhi_users.models import PatientUser, ProfessionalUser, UserDomain
 from fighthealthinsurance import (
@@ -65,6 +66,7 @@ from fighthealthinsurance.upload_limits import stored_size_limit
 from fighthealthinsurance.models import (
     Appeal,
     AppealAttachment,
+    AppealOutcome,
     ChooserCandidate,
     ChooserSkip,
     ChooserTask,
@@ -76,7 +78,6 @@ from fighthealthinsurance.models import (
     OngoingChat,
     PriorAuthRequest,
     ProposedPriorAuth,
-    PubMedMiniArticle,
     SecondaryAppealProfessionalRelation,
 )
 from fighthealthinsurance.pro_signups import record_professional_submission
@@ -84,8 +85,6 @@ from fighthealthinsurance.pubmed_tools import PubMedTools
 from fighthealthinsurance.utils import strip_internal_keys
 from fighthealthinsurance.rest_mixins import (
     CreateMixin,
-    DeleteMixin,
-    DeleteOnlyMixin,
     SerializerMixin,
 )
 from fighthealthinsurance.type_utils import User
@@ -257,7 +256,7 @@ class HealthHistoryViewSet(viewsets.ViewSet, CreateMixin):
     @extend_schema(responses=serializers.StatusResponseSerializer)
     def perform_create(self, request: Request, serializer) -> Response:
         """Update the denial record with provided health history context."""
-        logger.debug(f"Updating denial with {serializer.validated_data}")
+        logger.debug(f"Updating denial fields {sorted(serializer.validated_data)}")
         common_view_logic.DenialCreatorHelper.update_denial(
             **serializer.validated_data,
         )
@@ -1039,6 +1038,9 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
     PubMed article selection, search, and appeal statistics (both relative and absolute).
     """
 
+    # Every action works on the signed-in user's own appeals.
+    permission_classes = [IsAuthenticated]
+
     appeal_assembly_helper = AppealAssemblyHelper()
 
     def get_serializer_class(self):
@@ -1054,6 +1056,8 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
             return serializers.InviteProviderSerializer
         elif self.action == "select_articles":
             return serializers.SelectAppealArticlesSerializer
+        elif self.action == "record_outcome":
+            return serializers.RecordAppealOutcomeSerializer
         else:
             return None
 
@@ -1077,6 +1081,73 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         return Response(
             serializers.SuccessSerializer(
                 {"message": f"Selected {len(pmids)} articles for this appeal"}
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        request=serializers.RecordAppealOutcomeSerializer,
+        responses={
+            200: serializers.SuccessSerializer,
+            400: serializers.ErrorSerializer,
+            403: serializers.ErrorSerializer,
+            404: serializers.ErrorSerializer,
+        },
+    )
+    @action(detail=False, methods=["post"])
+    def record_outcome(self, request: Request) -> Response:
+        """Record the insurer's answer to an appeal: won, won in part, or lost.
+
+        Sets the appeal's outcome, success and response date (what the
+        statistics endpoints read), and offers the outcome to the appeal's
+        denial, which keeps the most definite one reported
+        (Denial.record_outcome). Recording again corrects the outcome.
+
+        Only an active professional may record one, and only on an appeal
+        they work on: a patient can see their appeal but does not write the
+        professional's record of it (they report outcomes through the
+        follow-up form), even if they are a professional elsewhere.
+        """
+        current_user: User = request.user  # type: ignore
+        if not is_professional_user(current_user):
+            return Response(
+                serializers.ErrorSerializer(
+                    {"error": "Only a professional can record an appeal's outcome."}
+                ).data,
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = self.deserialize(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        allowed = get_object_or_404(
+            Appeal.filter_to_professionals_appeals(current_user),
+            id=serializer.validated_data["appeal_id"],
+        )
+        outcome = serializer.validated_data["outcome"]
+        # The appeal and its denial are written together under the appeal's
+        # lock, so two corrections landing at once cannot leave the appeal
+        # with one's outcome and the denial with the other's. Locked by pk:
+        # the access query ORs several filters, which FOR UPDATE refuses.
+        # Lock order is appeal, then denial (Denial.record_outcome); the
+        # follow-up path locks only the denial, so the two cannot deadlock.
+        with transaction.atomic():
+            appeal = Appeal.objects.select_for_update().get(pk=allowed.pk)
+            appeal.outcome = outcome
+            appeal.success = AppealOutcome.success_for(outcome)
+            appeal.response_date = (
+                serializer.validated_data.get("response_date")
+                or appeal.response_date
+                or timezone.localdate()
+            )
+            appeal.save(
+                update_fields=["outcome", "success", "response_date", "mod_date"]
+            )
+            if appeal.for_denial is not None:
+                appeal.for_denial.record_outcome(outcome)
+        return Response(
+            serializers.SuccessSerializer(
+                {
+                    "message": f"Recorded the appeal as {AppealOutcome(outcome).label.lower()}"
+                }
             ).data,
             status=status.HTTP_200_OK,
         )
@@ -1364,14 +1435,27 @@ class AppealViewSet(viewsets.ViewSet, SerializerMixin):
         professional_id = serializer.validated_data.get("professional_id")
         email = serializer.validated_data.get("email")
 
+        # Anyone who can see the appeal may invite a professional to it, its
+        # patient included, but not themselves: that would give the patient a
+        # professional's rights over it (record_outcome).
+        works_on_appeal = (
+            Appeal.filter_to_professionals_appeals(current_user).filter(pk=pk).exists()
+        )
+
+        def refuse_self_invite(professional: ProfessionalUser) -> None:
+            if professional.user_id == current_user.pk and not works_on_appeal:
+                raise PermissionDenied("You cannot add yourself to this appeal.")
+
         if professional_id:
             professional = get_object_or_404(ProfessionalUser, id=professional_id)
+            refuse_self_invite(professional)
             SecondaryAppealProfessionalRelation.objects.create(
                 appeal=appeal, professional=professional
             )
         else:
             try:
                 professional_user = ProfessionalUser.objects.get(user__email=email)
+                refuse_self_invite(professional_user)
                 SecondaryAppealProfessionalRelation.objects.create(
                     appeal=appeal, professional=professional_user
                 )
@@ -1660,22 +1744,6 @@ class InterestedProfessionalViewSet(viewsets.ViewSet, CreateMixin):
         )
 
 
-class SendToUserViewSet(viewsets.ViewSet, SerializerMixin):
-    """Send a draft appeal to a user to fill in."""
-
-    serializer_class = serializers.SendToUserSerializer
-
-    @extend_schema(responses=serializers.StatusResponseSerializer)
-    def post(self, request):
-        current_user: User = request.user  # type: ignore
-        serializer = self.deserialize(request.data)
-        serializer.is_valid(raise_exception=True)
-        # TODO: Send an e-mail to the patient
-        appeal = Appeal.filter_to_allowed_appeals(current_user).get(
-            id=serializer.validated_data["appeal_id"]
-        )
-
-
 def attachment_read_limit() -> int:
     """The most stored bytes a download reads: the upload limit, plus encryption's growth of about a third."""
     return stored_size_limit(serializers.MAX_ATTACHMENT_BYTES)
@@ -1689,6 +1757,7 @@ class AppealAttachmentViewSet(viewsets.ViewSet):
     attachments. Files are encrypted at rest and decrypted on retrieval.
     """
 
+    permission_classes = [IsAuthenticated]
     serializer_class = serializers.AppealAttachmentSerializer
 
     @extend_schema(
@@ -1841,6 +1910,8 @@ class AppealAttachmentViewSet(viewsets.ViewSet):
 class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
     """ViewSet for managing prior authorization requests."""
 
+    permission_classes = [IsAuthenticated]
+
     def get_serializer_class(self):
         if self.action == "create":
             return serializers.PriorAuthCreateSerializer
@@ -1858,7 +1929,8 @@ class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
         request=serializers.ExtractPatientFieldsSerializer,
         responses={200: serializers.ExtractPatientFieldsResponseSerializer},
     )
-    @action(detail=False, methods=["post"])
+    # Answers a signed-out caller itself, with a 401.
+    @action(detail=False, methods=["post"], permission_classes=[AllowAny])
     @llm_usage.http_entry(llm_usage.PRO)
     def extract_patient_fields(self, request: Request) -> Response:
         """
@@ -2199,10 +2271,6 @@ class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        answers = None
-        if "answers" in serializer.validated_data:
-            answers = serializer.validated_data["answers"]
-
         # Verify token
         token = serializer.validated_data["token"]
         if str(prior_auth.token) != str(token):
@@ -2316,6 +2384,7 @@ class PriorAuthViewSet(viewsets.ViewSet, SerializerMixin):
 class ProposedPriorAuthViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for viewing proposed prior authorizations."""
 
+    permission_classes = [IsAuthenticated]
     serializer_class = serializers.ProposedPriorAuthSerializer
 
     def get_queryset(self):

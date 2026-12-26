@@ -1,6 +1,6 @@
 'use strict';
 // The browser side of the assistant handoff, run rather than read. Driven by
-// tests/sync/test_assistant_handoff.py; prints one JSON object.
+// tests/parallel/test_assistant_handoff.py; prints one JSON object.
 //
 //   node assistant_handoff_behaviour.cjs landing <script file> <scenario>
 //     Runs the landing page's first <script> (taken from the rendered page)

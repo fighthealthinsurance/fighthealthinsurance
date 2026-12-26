@@ -1,13 +1,13 @@
 import re
 from datetime import date
-from typing import Any, Dict, Optional
+from typing import Dict
 
 from loguru import logger
 
 from fighthealthinsurance.letter_openings import (
     readdress_review_board_salutation,
 )
-from fighthealthinsurance.models import PriorAuthRequest, ProposedPriorAuth, UserDomain
+from fighthealthinsurance.models import PriorAuthRequest, UserDomain
 
 
 class PriorAuthTextSubstituter:

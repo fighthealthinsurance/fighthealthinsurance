@@ -249,7 +249,7 @@ def _pubmed_live_search_allowed() -> bool:
 def _web_search_allowed() -> bool:
     """Whether a scenario's evidence also gets a web search (see
     _web_evidence_for). Read per call: off in tests, which would otherwise
-    reach OpenRouter."""
+    reach OpenRouter or Serpent."""
     return bool(getattr(settings, "CHOOSER_WEB_SEARCH", True))
 
 
@@ -1023,7 +1023,7 @@ def _web_evidence_item(result: Any, judgment: research_judging.Judgment) -> dict
 
 
 async def _web_evidence_for(procedure: str, diagnosis: str) -> List[dict]:
-    """Web pages a search on the pair found (OpenRouter's web search, see
+    """Web pages a search on the pair found (OpenRouter's or Serpent's, see
     ml/web_search_context.py), each judged on topic and not against the
     treatment, at most web_search_context.MAX_KEPT, strongest support first,
     within CHOOSER_WEB_SEARCH_TIMEOUT; [] when the search is off, not

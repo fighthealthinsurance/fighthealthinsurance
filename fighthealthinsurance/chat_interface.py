@@ -27,7 +27,6 @@ from channels.db import database_sync_to_async
 from loguru import logger
 
 from fhi_users.models import User
-from fighthealthinsurance import settings
 from fighthealthinsurance.chat.chat_persistence import (
     apersist_chat_turn,
     apersist_microsite_context,
@@ -111,6 +110,7 @@ from fighthealthinsurance.chat.tools import (
     DocumentSearchTool,
     FinancialAssistanceTool,
     GenerateAppealLetterTool,
+    LinkCheckTool,
     MedicaidEligibilityTool,
     MedicaidGovLookupTool,
     MedicaidInfoTool,
@@ -129,7 +129,6 @@ from fighthealthinsurance.chat.appeal_letter_generator import (
     looks_like_letter_request,
     wants_fresh_letter,
 )
-from fighthealthinsurance.extralink_context_helper import ExtraLinkContextHelper
 from fighthealthinsurance.rag_client import get_rag_context_for_denial
 from fighthealthinsurance.ml import chat_gate
 from fighthealthinsurance.ml.chat_policy import aget_chat_policy
@@ -298,6 +297,8 @@ class ChatInterface:
         # sent to the backend model.
         self.debug_llm: bool = debug_llm
         self._doc_fetch_count: list[int] = [0]
+        # Per-session cap for check_links (same shape as _doc_fetch_count).
+        self._link_check_count: list[int] = [0]
         # Runner-up answer from the most recent top-level LLM fan-out,
         # offered to the client as a side-by-side alternate when presentable
         # AND closely tied with the winner (see scores_closely_tied).
@@ -1573,6 +1574,16 @@ class ChatInterface:
             chat=self.chat,
         )
         response_text, context, _ = await doc_fetcher_tool.handle(
+            response_text, context, **tool_kwargs
+        )
+
+        # Checks links work before the model gives them to someone.
+        link_check_tool = LinkCheckTool(
+            self.send_status_message,
+            call_llm_callback=follow_up,
+            check_count=self._link_check_count,
+        )
+        response_text, context, _ = await link_check_tool.handle(
             response_text, context, **tool_kwargs
         )
 

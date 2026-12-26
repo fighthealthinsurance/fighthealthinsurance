@@ -40,20 +40,29 @@ from fighthealthinsurance.fax_status import (
 )
 from fighthealthinsurance.fax_number_check import NonFaxNumber, lookup_non_fax_number
 from fighthealthinsurance.fax_utils import FaxSendReport, flexible_fax_magic
-from fighthealthinsurance.utils import build_fallback_email, get_env_variable
+from fighthealthinsurance.utils import (
+    build_fallback_email,
+    describe_error_for_logging,
+    get_env_variable,
+)
 
 if TYPE_CHECKING:
     from fighthealthinsurance.models import FaxesToSend
 
 
-def fax_followup_subject(fax_success: bool, missing_destination: bool) -> str:
+def fax_followup_subject(
+    fax_success: bool, missing_destination: bool, direct: bool = False
+) -> str:
     """The patient's follow-up subject says how the fax went, as its body
-    does (emails/fax_followup.txt)."""
+    does (emails/fax_followup.txt). A direct fax (FaxesToSend.direct) is a
+    document the person uploaded, not an appeal we wrote, so its subject
+    doesn't call it one."""
+    what = "fax" if direct else "appeal fax"
     if fax_success:
-        return "Your appeal fax was sent"
+        return f"Your {what} was sent"
     if missing_destination:
-        return "We need a fax number to send your appeal"
-    return "There may have been a problem sending your appeal fax"
+        return "We need a fax number to send your " + ("fax" if direct else "appeal")
+    return f"There may have been a problem sending your {what}"
 
 
 # What support reads about a failure reason (fax_status.FAILURE_*).
@@ -152,8 +161,10 @@ def send_fax_status_notification(
             settings.DEFAULT_FROM_EMAIL,
             ["support42@fighthealthinsurance.com"],
         )
-    except Exception:
-        logger.opt(exception=True).error("Error sending fax status notification")
+    except Exception as e:
+        logger.opt(exception=True).error(
+            f"Error sending fax status notification: {describe_error_for_logging(e)}"
+        )
 
 
 def load_fax(hashed_email: str, fax_uuid: Union[str, UUID]) -> Optional["FaxesToSend"]:
@@ -207,7 +218,8 @@ def precheck_fax(fax: "FaxesToSend") -> str:
         logger.info(f"Fax uuid={fax.uuid} already sent successfully; skipping")
         return STATUS_ALREADY_SENT
     denial = fax.denial_id
-    if denial is None:
+    # A direct fax is an uploaded document with no denial behind it.
+    if denial is None and not fax.direct:
         logger.warning(f"Fax uuid={fax.uuid} has no denial id")
         send_fax_status_notification(fax, False, False, missing_denial=True)
         return STATUS_MISSING_DENIAL
@@ -441,6 +453,7 @@ def finalize_fax(
     if fax.professional:
         return True
     from fighthealthinsurance.email_utils import is_blocked_email
+    from fighthealthinsurance.scheduled_emails import queue_unsent_email
 
     if is_blocked_email(email):
         logger.info("Skipping fax follow-up email to blocked address")
@@ -460,18 +473,30 @@ def finalize_fax(
             "fax_number": fax.destination,
             # A number we know is a voice line, or one the fax line said a
             # person / phone menu answered, or that is out of service.
-            "known_non_fax": non_fax,
+            "known_non_fax": (
+                {"description": non_fax.description} if non_fax else None
+            ),
             "failure_reason": getattr(fax, "failure_reason", None),
+            "direct": fax.direct,
         }
-        build_fallback_email(
-            fax_followup_subject(fax_success, missing_destination),
-            "fax_followup",
-            context,
-            email,
-        ).send()
+        subject = fax_followup_subject(fax_success, missing_destination, fax.direct)
+        try:
+            build_fallback_email(subject, "fax_followup", context, email).send()
+        except Exception as e:
+            queue_unsent_email(
+                to_email=email,
+                subject=subject,
+                template_name="fax_followup",
+                context=context,
+                error=e,
+                staff_copy=False,
+            )
+            raise
         logger.info("Fax follow-up email sent")
-    except Exception:
-        logger.opt(exception=True).error("Error sending fax follow-up email")
+    except Exception as e:
+        logger.opt(exception=True).error(
+            f"Error sending fax follow-up email: {describe_error_for_logging(e, email)}"
+        )
     return True
 
 

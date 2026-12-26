@@ -19,7 +19,9 @@ text part saying the same:
   week, so a number nobody clears does not make every Monday read as
   trouble. Then every other count that is not zero under four headings:
   arrived, read, not readable, storage check. A count of zero is left out.
-  If Monday's look did not finish, the next day's sends the week instead.
+  If Monday's look did not finish, the next day's sends the week instead,
+  for the same 7 days up to Sunday, so no day is left out of every week
+  and none is counted in two.
 - Any other day's look sends a short email only when a count that should be
   zero is new or has grown since the last look, naming those counts alone.
   A number staff were told already is not sent again.
@@ -433,14 +435,15 @@ def summary_counts(
     today: datetime.date, last: Optional[datetime.date] = None
 ) -> dict[str, Any]:
     """All a look needs: the week's counts (the 7 days up to and including
-    yesterday), what stands now, the day counters since the last look
+    the Sunday before this week's Monday, week_end), what stands now, the day counters since the last look
     (``last``, last_look's answer), what that look found, and what the
     week's looks found."""
     yesterday = today - datetime.timedelta(days=1)
     since = last or today - datetime.timedelta(days=LOOK_BACK_DAYS)
     files = counted_files()
+    sunday = week_end(today)
     return {
-        "week": window_counts(today - datetime.timedelta(days=7), yesterday, files),
+        "week": window_counts(sunday - datetime.timedelta(days=6), sunday, files),
         "now": now_counts(today, files),
         # The last look counted days up to the one before it.
         "new": day_counts(since, yesterday),
@@ -728,12 +731,20 @@ def as_html(
     )
 
 
+def week_end(today: datetime.date) -> datetime.date:
+    """The last day the week's summary counts: the Sunday before this
+    week's Monday, which is yesterday on Monday. A summary sent late, on a
+    later day, still counts that week: counting the 7 days before it would
+    leave a day out of every summary and count another in two."""
+    return today - datetime.timedelta(days=today.weekday() + 1)
+
+
 def week_message(today: datetime.date, counts: dict[str, Any]) -> Message:
-    """The week's summary: the 7 days up to and including yesterday."""
-    yesterday = today - datetime.timedelta(days=1)
+    """The week's summary: the 7 days up to and including week_end."""
+    last_day = week_end(today)
     things = len(problem_rows(today, counts))
     still_open = len(still_open_rows(today, counts))
-    lines = [f"Shared plan documents, the 7 days up to {yesterday} (UTC). Counts only."]
+    lines = [f"Shared plan documents, the 7 days up to {last_day} (UTC). Counts only."]
     if not counts["week"]["received"]:
         lines.append("No files arrived in these 7 days.")
     sections = week_sections(today, counts)

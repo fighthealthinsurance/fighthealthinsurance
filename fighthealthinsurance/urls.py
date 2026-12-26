@@ -35,6 +35,7 @@ from fighthealthinsurance.blog import BlogFeed
 from fighthealthinsurance import (
     agent_docs,
     assistant_handoff_views,
+    appeal_outcomes,
     assistant_terms_views,
     evaluator_accounts,
     fax_views,
@@ -180,6 +181,16 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         name="subscriber_cleanup",
     ),
     path(
+        "timbit/help/unsent_emails",
+        staff_member_required(staff_views.UnsentEmailsView.as_view()),
+        name="unsent_emails",
+    ),
+    path(
+        "timbit/help/insurance_companies",
+        staff_member_required(staff_views.InsuranceCompanyNamesView.as_view()),
+        name="insurance_company_names",
+    ),
+    path(
         "timbit/help/delete_user_data",
         staff_member_required(staff_views.AdminDeleteDataView.as_view()),
         name="admin_delete_user_data",
@@ -210,9 +221,24 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         name="model_usage_dashboard",
     ),
     path(
+        "timbit/help/appeal_outcomes",
+        staff_member_required(appeal_outcomes.AppealOutcomesView.as_view()),
+        name="appeal_outcomes",
+    ),
+    path(
         "timbit/help/plan_documents",
         staff_member_required(staff_views.PlanDocumentsDashboardView.as_view()),
         name="plan_documents_dashboard",
+    ),
+    path(
+        "timbit/help/insurer_scoreboard",
+        staff_member_required(staff_views.InsurerScoreboardView.as_view()),
+        name="insurer_scoreboard",
+    ),
+    path(
+        "timbit/help/bullshit_denials",
+        staff_member_required(staff_views.BullshitDenialsView.as_view()),
+        name="bullshit_denials",
     ),
     path(
         "timbit/help/storage",
@@ -346,6 +372,17 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         fax_views.FaxSentView.as_view(),
         name="fax-sent",
     ),
+    # Fax a PDF the person already has, with no appeal flow before it.
+    path(
+        "v0/fax",
+        fax_views.DirectFaxView.as_view(),
+        name="direct-fax",
+    ),
+    path(
+        "v0/fax/sent",
+        fax_views.DirectFaxSentView.as_view(),
+        name="direct-fax-sent",
+    ),
     path(
         "v0/stagefax",
         fax_views.StageFaxView.as_view(),
@@ -461,6 +498,14 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         "private-equity-in-health-care",
         views.PrivateEquityView.as_view(),
         name="private-equity",
+    ),
+    # Insurance navigation (very early): staying in network before care, and
+    # letters for when the network fails you. Always routed, but 404 unless
+    # AVOIDING_THE_BILLS_PAGE_ENABLED is on (Dev/Test).
+    path(
+        "avoiding-the-bills",
+        views.AvoidingTheBillsView.as_view(),
+        name="avoiding-the-bills",
     ),
     path(
         "turning-26",

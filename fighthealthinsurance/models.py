@@ -419,7 +419,7 @@ class DemoRequests(models.Model):
     phone = models.CharField(max_length=300, default="", blank=True)
     # Request provenance for these (business/sales) leads. The full IP is
     # stored here -- not ASN-only -- so sales can vet inbound demo requests.
-    # Free-form text rather than GenericIPAddressField: the value comes from the
+    # Free-form text rather than GenericIPAddressField: the value can be the
     # client-controlled X-Forwarded-For header (see audit.get_client_ip) and is
     # never validated, so a malformed/spoofed value must persist instead of
     # raising on write. Bounded to max_length at the write boundary.
@@ -429,6 +429,197 @@ class DemoRequests(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class AppealOutcome(models.TextChoices):
+    """What happened to an appeal once it reached the insurer.
+
+    One vocabulary for every place an outcome is reported: the patient's
+    follow-up form (``FollowUp`` and ``Denial``) and a professional's record
+    of an appeal (``Appeal``). Outcomes are reported more than once -- a
+    follow-up email at 30 days and again at 90 -- so ``supersedes`` decides
+    whether a later report replaces the one already stored.
+    """
+
+    WON = "won", "Won"
+    # Counted as a win, as denial_watch counts an appeal won in part.
+    PARTIAL = "partial", "Won in part"
+    LOST = "lost", "Lost"
+    PENDING = "pending", "No answer yet"
+    NOT_SENT = "not_sent", "Appeal not sent"
+    UNDISCLOSED = "undisclosed", "Did not wish to disclose"
+    OTHER = "other", "Other"
+
+    @classmethod
+    def decided(cls) -> "tuple[AppealOutcome, ...]":
+        """The outcomes in which the insurer gave its answer."""
+        return (cls.WON, cls.PARTIAL, cls.LOST)
+
+    @classmethod
+    def from_followup_answer(
+        cls, answer: typing.Optional[str]
+    ) -> "typing.Optional[AppealOutcome]":
+        """The outcome for an answer to the follow-up form's ``appeal_result``
+        question (``FollowUpForm.Appeal_Result_Choices``), or None for no
+        answer. An answer the form no longer offers is kept as OTHER, so a
+        reply is never read as no reply."""
+        if not answer or not answer.strip():
+            return None
+        return _FOLLOWUP_ANSWER_OUTCOMES.get(answer.strip(), cls.OTHER)
+
+    @classmethod
+    def followup_answer_for(cls, outcome: typing.Optional[str]) -> str:
+        """The follow-up form's answer for an outcome named in a link
+        (``?result=won``), or "" when it names none the form offers."""
+        for answer, value in _FOLLOWUP_ANSWER_OUTCOMES.items():
+            if value == outcome:
+                return answer
+        return ""
+
+    @classmethod
+    def success_for(cls, outcome: typing.Optional[str]) -> typing.Optional[bool]:
+        """``Appeal.success`` for an outcome: True for a win in whole or in
+        part, False for a loss, None while the insurer has not decided."""
+        if outcome in (cls.WON, cls.PARTIAL):
+            return True
+        if outcome == cls.LOST:
+            return False
+        return None
+
+    @classmethod
+    def supersedes(
+        cls, new: typing.Optional[str], current: typing.Optional[str]
+    ) -> bool:
+        """Whether a newly reported outcome should replace the stored one.
+
+        A report never replaces a more definite one: "no answer yet" at 90
+        days must not erase a win reported at 30, and an empty answer erases
+        nothing. Between equally definite reports the later one wins, so a
+        loss reported after a win (say, the insurer reversed itself, or the
+        first answer was a mistake) replaces it.
+        """
+        if not new:
+            return False
+        return _OUTCOME_RANK.get(new, 0) >= _OUTCOME_RANK.get(current or "", 0)
+
+
+# Answers the follow-up form offers (FollowUpForm.Appeal_Result_Choices). The
+# 0289 migration holds a frozen copy for its backfill.
+_FOLLOWUP_ANSWER_OUTCOMES: dict[str, AppealOutcome] = {
+    "Yes": AppealOutcome.WON,
+    "Partial": AppealOutcome.PARTIAL,
+    "No": AppealOutcome.LOST,
+    "Do not know yet": AppealOutcome.PENDING,
+    "No Appeal Sent": AppealOutcome.NOT_SENT,
+    "Do not wish to disclose": AppealOutcome.UNDISCLOSED,
+    "Other": AppealOutcome.OTHER,
+}
+
+# How definite each outcome is, for AppealOutcome.supersedes: the insurer's
+# answer, then "not sent" (a fact, though the person may still send it), then
+# replies that say nothing about the result. No outcome is 0.
+_OUTCOME_RANK: dict[str, int] = {
+    AppealOutcome.WON: 3,
+    AppealOutcome.PARTIAL: 3,
+    AppealOutcome.LOST: 3,
+    AppealOutcome.NOT_SENT: 2,
+    AppealOutcome.PENDING: 1,
+    AppealOutcome.UNDISCLOSED: 1,
+    AppealOutcome.OTHER: 1,
+}
+
+
+class LetterSent(models.TextChoices):
+    """Which letter a reported outcome is the insurer's answer to. Without it
+    a win is credited to the letter we recorded as picked, which the person
+    may never have sent."""
+
+    AS_WRITTEN = "as_written", "The letter from this site, as written"
+    EDITED = "edited", "The letter from this site, with my changes"
+    DIFFERENT = "different", "A different letter"
+    NONE = "none", "I haven't sent one"
+
+    @classmethod
+    def not_ours(cls) -> "tuple[LetterSent, ...]":
+        """Answers that say the outcome is not about our letter."""
+        return (cls.DIFFERENT, cls.NONE)
+
+
+class OutcomeFieldsMixin:
+    """Keeps a stale copy of a row from writing old outcome fields back.
+
+    Outcomes are written while other code may hold a copy of the same row
+    loaded earlier: assembling an appeal builds its PDF before saving, and a
+    follow-up reply can land meanwhile. A ``save()`` without
+    ``update_fields`` on an existing row would write that copy's old outcome
+    over the new one. So such a save leaves out each of ``outcome_fields``
+    this instance has not changed since it was loaded or last saved; one it
+    did change (a staff correction in the admin, say) is still written.
+    """
+
+    outcome_fields: typing.ClassVar[tuple[str, ...]] = ()
+
+    @classmethod
+    def from_db(cls, db: typing.Any, field_names: typing.Any, values: typing.Any):
+        instance = super().from_db(db, field_names, values)  # type: ignore[misc]
+        instance.note_outcome_fields_stored()
+        return instance
+
+    def save(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        update_fields = self.full_save_update_fields(kwargs)
+        if update_fields is not None:
+            kwargs["update_fields"] = update_fields
+        super().save(*args, **kwargs)  # type: ignore[misc]
+        self.note_outcome_fields_stored(kwargs.get("update_fields"))
+
+    def refresh_from_db(
+        self,
+        using: typing.Any = None,
+        fields: typing.Any = None,
+        from_queryset: typing.Any = None,
+    ) -> None:
+        super().refresh_from_db(  # type: ignore[misc]
+            using=using, fields=fields, from_queryset=from_queryset
+        )
+        self.note_outcome_fields_stored(fields)
+
+    def note_outcome_fields_stored(
+        self, names: typing.Optional[typing.Iterable[str]] = None
+    ) -> None:
+        """Record the current values of the outcome fields in ``names`` (all
+        of them when None) as what the row holds. Deferred fields are not
+        loaded and are left out, as Django leaves them out of a save."""
+        stored = self.__dict__.setdefault("_outcome_fields_stored", {})
+        written = None if names is None else set(names)
+        for name in self.outcome_fields:
+            if (written is None or name in written) and name in self.__dict__:
+                stored[name] = self.__dict__[name]
+
+    def full_save_update_fields(
+        self, kwargs: dict[str, typing.Any]
+    ) -> typing.Optional[list[str]]:
+        """The update_fields a save without them should use, or None to save
+        as Django would: every loaded field but the unchanged outcome
+        fields."""
+        if (
+            kwargs.get("update_fields") is not None
+            or kwargs.get("force_insert")
+            or self._state.adding  # type: ignore[attr-defined]
+            or self.pk is None  # type: ignore[attr-defined]
+        ):
+            return None
+        stored = getattr(self, "_outcome_fields_stored", {})
+        unchanged = {
+            name for name, value in stored.items() if getattr(self, name) == value
+        }
+        deferred = self.get_deferred_fields()  # type: ignore[attr-defined]
+        return [
+            f.name
+            for f in self._meta.concrete_fields  # type: ignore[attr-defined]
+            if not f.primary_key
+            and f.attname not in deferred
+            and f.name not in unchanged
+        ]
 
 
 class FollowUpType(models.Model):
@@ -465,6 +656,15 @@ class FollowUp(models.Model):
     email = models.CharField(max_length=300, null=True)
     name_for_quote = models.TextField(null=True)
     appeal_result = models.CharField(max_length=200, null=True)
+    # appeal_result read as an AppealOutcome; null when the question was not
+    # answered. appeal_result keeps the answer as the form gave it.
+    appeal_outcome = models.CharField(
+        max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
+    # Which letter they sent; null when they did not say.
+    letter_sent = models.CharField(
+        max_length=16, choices=LetterSent.choices, null=True, blank=True
+    )
     response_date = models.DateField(auto_now=False, auto_now_add=True)
 
 
@@ -511,6 +711,9 @@ class ScheduledEmail(models.Model):
     a staff member clicks, the email is enqueued with the recipient's likely
     timezone and an earliest-send time, and the actor delivers it once the
     business-hours window for that timezone is open. See ``business_hours.py``.
+
+    Also keeps the emails that failed to send, for staff to send again from the
+    admin. The actor leaves those alone (``scheduled_emails.unsent_emails``).
     """
 
     id = models.AutoField(primary_key=True)
@@ -534,6 +737,13 @@ class ScheduledEmail(models.Model):
     timezone_is_specific = models.BooleanField(default=False)
     # Free-form category for observability (e.g. "proconnector_intro").
     purpose = models.CharField(max_length=64, default="", blank=True)
+    # What a failed email was about, for whatever may send it again: the Stripe
+    # checkout session's id for the emails the Stripe webhook sends.
+    reference = models.CharField(
+        max_length=255, default="", db_default="", blank=True, db_index=True
+    )
+    # False for an email whose first send had no staff copy either.
+    staff_copy = models.BooleanField(default=True, db_default=True)
     sent = models.BooleanField(default=False)
     sent_at = models.DateTimeField(null=True, blank=True)
     attempts = models.IntegerField(default=0)
@@ -696,6 +906,30 @@ class InsuranceCompany(models.Model):
         related_name="subsidiaries",
         help_text="Parent / umbrella company (e.g., Elevance Health for Anthem brands)",
     )
+    # Roughly how many people the company covers, from a public source. Used to
+    # normalize the staff insurer scoreboard (insurer_scoreboard.py), which
+    # rolls subsidiaries up: a parent's number covers its subsidiaries.
+    # Set these in the insurance_companies fixture: loaddata rewrites the row
+    # on every deploy, so a number typed in the admin only lasts until then.
+    approx_members = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Approximate number of people covered (medical members), including "
+            "subsidiaries', from a public source"
+        ),
+    )
+    approx_members_year = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="The year approx_members is from"
+    )
+    approx_members_source = models.URLField(
+        max_length=500,
+        blank=True,
+        default="",
+        # Workers of the version before this field add companies too.
+        db_default="",
+        help_text="Where approx_members was published",
+    )
     # Company type flags to help with suggestions
     is_tpa = models.BooleanField(
         default=False,
@@ -806,6 +1040,83 @@ class InsuranceCompany(models.Model):
         if self.appeal_phone_number:
             destinations["phone"] = self.appeal_phone_number
         return destinations
+
+
+class InsuranceCompanyNameReview(models.Model):
+    """An insurer name people gave that the catalog (InsuranceCompany) does
+    not resolve to one company, and what staff decided about it.
+
+    ``normalize_insurance_companies`` files the names and staff decide them at
+    /timbit/help/insurance_companies: match the name to a company, add a new
+    company, or mark it as not an insurer. A match is kept here, and not as an
+    alt name on the company, because each deploy loads the
+    insurance_companies fixture over its rows, alt names included.
+
+    A name with no company that is not ignored is waiting for staff, so one
+    whose company is deleted waits again.
+    """
+
+    KEY_LENGTH = 300
+
+    # What names are matched on (key_for), so one entry covers each spelling.
+    name_key = models.CharField(max_length=KEY_LENGTH, unique=True)
+    # The spelling most rows use.
+    name = models.CharField(max_length=300)
+    # Unlinked rows giving this name when the job last saw it waiting.
+    row_count = models.PositiveIntegerField(default=0)
+    company = models.ForeignKey(
+        InsuranceCompany,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="matched_names",
+    )
+    ignored = models.BooleanField(default=False)
+    # Staff took a decision back: the job must not link this name by itself,
+    # even to a company of that very name, until they decide again.
+    undone = models.BooleanField(default=False)
+    decided_by = models.CharField(max_length=150, blank=True, default="")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-row_count", "name_key"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @staticmethod
+    def plain(text: typing.Optional[str]) -> str:
+        """``text`` without case, punctuation or extra spaces, and with "BCBS"
+        and "BlueCross" written out. Nothing else is dropped:
+        "Blue Cross of CO" must not become "Blue Cross of"."""
+        words = re.sub(r"[\W_]+", " ", (text or "").casefold().replace("&", " and "))
+        words = re.sub(r"\bblue(?=(?:cross|shield)\b)", "blue ", words)
+        return re.sub(r"\bbcbs\b", "blue cross blue shield", words)
+
+    @classmethod
+    def key_for(cls, name: typing.Optional[str]) -> str:
+        """What a name is matched on: its ``plain`` form, with "Blue Cross and
+        Blue Shield" the same as "Blue Cross Blue Shield"."""
+        key = cls.plain(name).replace(
+            "blue cross and blue shield", "blue cross blue shield"
+        )
+        return key.strip()[: cls.KEY_LENGTH]
+
+    @classmethod
+    def matched_company(
+        cls, name: typing.Optional[str]
+    ) -> typing.Optional[InsuranceCompany]:
+        """The company staff matched ``name`` to, or None."""
+        key = cls.key_for(name)
+        if not key:
+            return None
+        entry = (
+            cls.objects.filter(name_key=key, company__isnull=False)
+            .select_related("company")
+            .first()
+        )
+        return entry.company if entry is not None else None
 
 
 class PayerPolicyEntry(models.Model):
@@ -2340,7 +2651,14 @@ EXPIRING_PREFIX = "expiring/"
 
 
 def expiring_fax_document_path(instance: typing.Any, filename: str) -> str:
-    """A fax's PDF: FaxesToSend.get_fax_document rebuilds one that is gone."""
+    """A fax's PDF: FaxesToSend.get_fax_document rebuilds one that is gone.
+
+    Except a direct fax's (FaxesToSend.direct): that PDF is the person's
+    upload, the only copy, with no letter to rebuild it from, so it is kept
+    out of EXPIRING_PREFIX like any other upload. Its follow-up link can
+    re-send it for FAX_RESEND_WINDOW, well past the prefix's week."""
+    if getattr(instance, "direct", False):
+        return f"faxes/direct/{filename}"
     return f"{EXPIRING_PREFIX}faxes/{filename}"
 
 
@@ -2418,6 +2736,11 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
     resends_by_number = models.JSONField(null=True, blank=True)
     # Professional we may use different backends.
     professional = models.BooleanField(default=False)
+    # Sent from the direct fax page (fax_views.DirectFaxView): a PDF the
+    # person uploaded, with no denial or appeal behind it. The uploaded PDF
+    # in combined_document_enc is the whole document, so there is nothing to
+    # rebuild it from, and precheck sends it with no denial.
+    direct = models.BooleanField(default=False, db_default=False)
     for_appeal = models.ForeignKey(
         "Appeal", on_delete=models.SET_NULL, null=True, blank=True
     )
@@ -2501,7 +2824,7 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
         if professional:
             professional_name = professional.get_display_name()
             professional_fax_number = professional.fax_number
-            logger.debug(f"Using professional: {professional_name}")
+            logger.debug(f"Using professional {professional.pk}")
 
         # Parse PubMed IDs
         pubmed_ids_parsed = None
@@ -2832,7 +3155,7 @@ class PlanSourceRelation(models.Model):
     src = models.ForeignKey(DataSource, on_delete=models.SET_NULL, null=True)
 
 
-class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignore
+class Denial(OutcomeFieldsMixin, ExportModelOperationsMixin("Denial"), models.Model):  # type: ignore
     """
     Core model representing an insurance denial submitted by a user.
     Stores denial text, extracted entities (procedure, diagnosis), user information,
@@ -2963,6 +3286,18 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
     plan_id = models.CharField(max_length=200, null=True, blank=True)
     state = models.CharField(max_length=4, null=True, blank=True)
     appeal_result = models.CharField(max_length=200, null=True, blank=True)
+    # The most definite outcome reported for this denial so far, from the
+    # follow-up form or a professional's record of its appeal (see
+    # AppealOutcome.supersedes), and when it was reported. The insurer's
+    # answer to the letter in the denial's chosen ProposedAppeal: what the
+    # outcome-by-letter numbers read. Not indexed: adding an index would scan
+    # this large table while the migration holds its lock.
+    appeal_outcome = models.CharField(
+        max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
+    appeal_outcome_at = models.DateTimeField(null=True, blank=True)
+    # Written by record_outcome; a stale copy's full save leaves them alone.
+    outcome_fields = ("appeal_result", "appeal_outcome", "appeal_outcome_at")
     last_interaction = models.DateTimeField(auto_now=True)
     follow_up_semi_sekret = models.CharField(max_length=256, default=sekret_gen)
     references = models.TextField(null=True, blank=True)
@@ -3070,6 +3405,17 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
     good_appeal_example = models.BooleanField(default=False)
     candidate_procedure = models.CharField(max_length=300, null=True, blank=True)
     candidate_diagnosis = models.CharField(max_length=300, null=True, blank=True)
+    # procedure and diagnosis as comparison keys, for grouping denials that
+    # spell the same thing differently. Written only by the normalization
+    # backfill (denied_item_normalization.py), so they are as of its last run:
+    # null on a newer row, and behind on one edited since. Never shown to the
+    # person or used in a letter; those read what they typed.
+    normalized_procedure = models.CharField(
+        max_length=300, null=True, blank=True, editable=False
+    )
+    normalized_diagnosis = models.CharField(
+        max_length=300, null=True, blank=True, editable=False
+    )
     # The review-page fields the person emptied for the letter on the row,
     # each between spaces (find_next_steps), so extraction leaves them empty.
     review_cleared = models.CharField(
@@ -3104,7 +3450,7 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
     asn = models.CharField(max_length=50, blank=True, default="")
     asn_name = models.CharField(max_length=200, blank=True, default="")
     # IP address only stored for professional users (privacy-sensitive).
-    # Free-form text rather than GenericIPAddressField: the value comes from the
+    # Free-form text rather than GenericIPAddressField: the value can be the
     # client-controlled X-Forwarded-For header (see audit.get_client_ip) and is
     # never validated, so a malformed/spoofed value must persist instead of
     # raising on write. Bounded to max_length when applied (TrackingInfo).
@@ -3148,14 +3494,19 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
             # direct UPDATE: a full save of an instance loaded before that
             # flip must not write the stale False back (review). Existing
             # rows saved without update_fields get one that excludes it, and
-            # excludes deferred fields the way Django itself would.
-            deferred = self.get_deferred_fields()
+            # excludes deferred fields the way Django itself would, and the
+            # outcome fields this copy did not change (OutcomeFieldsMixin).
             kwargs["update_fields"] = [
-                f.name
-                for f in self._meta.concrete_fields
-                if not f.primary_key
-                and f.name != "person_counted"
-                and f.attname not in deferred  # deferred names are attnames
+                name
+                for name in self.full_save_update_fields(kwargs) or []
+                if name
+                not in (
+                    "person_counted",
+                    # Owned by the normalization backfill, which writes them
+                    # with a direct UPDATE too.
+                    "normalized_procedure",
+                    "normalized_diagnosis",
+                )
             ]
             update_fields = kwargs["update_fields"]
         check_lookup = update_fields is None or "latest_ucr_lookup" in update_fields
@@ -3257,6 +3608,75 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
     def chose_appeal(self):
         return self.appeal_text is not None and len(self.appeal_text) > 10
 
+    def follow_up_path(self) -> str:
+        """The path of this case's follow-up page, where the patient reports
+        how the appeal went."""
+        from django.urls import reverse
+
+        return reverse(
+            "followup",
+            kwargs={
+                "uuid": self.uuid,
+                "hashed_email": self.hashed_email,
+                "follow_up_semi_sekret": self.follow_up_semi_sekret,
+            },
+        )
+
+    def appeal_finalized(self) -> bool:
+        """Whether the appeal's result is in, so the case's pricing context
+        (UCR) is kept as it was: any follow-up answer, as before outcomes
+        were structured, or an outcome the insurer decided, which a
+        professional records with no follow-up answer."""
+        return (
+            bool(self.appeal_result) or self.appeal_outcome in AppealOutcome.decided()
+        )
+
+    @staticmethod
+    def appeal_unfinalized_q() -> Q:
+        """The denials ``appeal_finalized`` is False for, as a filter."""
+        unanswered = Q(appeal_result__isnull=True) | Q(appeal_result="")
+        return unanswered & ~Q(appeal_outcome__in=AppealOutcome.decided())
+
+    def record_outcome(
+        self,
+        outcome: typing.Optional[str],
+        appeal_result: typing.Optional[str] = None,
+    ) -> bool:
+        """Store a reported appeal outcome unless the denial already has a
+        more definite one (AppealOutcome.supersedes), and return whether it
+        was stored. ``appeal_result`` is the follow-up form's answer as given,
+        kept alongside when the outcome is stored.
+
+        Either way the report counts as an interaction (``last_interaction``).
+        The current outcome is read under a row lock, so two reports landing
+        together cannot both read the old value and the less definite one win.
+        Only these fields are written, so a copy of the denial read earlier
+        cannot write stale values (a withdrawn email, say) back.
+        """
+        now = timezone.now()
+        with transaction.atomic():
+            current = (
+                Denial.objects.select_for_update()
+                .filter(pk=self.pk)
+                .values_list("appeal_outcome", flat=True)
+                .first()
+            )
+            fields: dict[str, typing.Any] = {"last_interaction": now}
+            stored = AppealOutcome.supersedes(outcome, current)
+            if stored:
+                fields["appeal_outcome"] = outcome
+                # The same result reported again keeps its first time, so a
+                # letter picked in between is not taken for the one it is about.
+                if outcome != current:
+                    fields["appeal_outcome_at"] = now
+                if appeal_result is not None:
+                    fields["appeal_result"] = appeal_result
+            Denial.objects.filter(pk=self.pk).update(**fields)
+        for name, value in fields.items():
+            setattr(self, name, value)
+        self.note_outcome_fields_stored(fields)
+        return stored
+
     def __str__(self):
         return f"{self.denial_id} -- {self.date} -- Follow Up: {self.follow_up()} -- Chose Appeal {self.chose_appeal()}"
 
@@ -3282,6 +3702,43 @@ class Denial(ExportModelOperationsMixin("Denial"), models.Model):  # type: ignor
     def not_cleared_on_review(field: str) -> Q:
         """Rows where the person has not emptied ``field`` on review."""
         return ~Q(review_cleared__contains=f" {field} ")
+
+
+class DenialBullshitRating(models.Model):
+    """How indefensible one of our internal models found a denial letter, for
+    picking the ones worth asking the person's permission to share
+    (ml/denial_bullshit.py, ``manage.py rate_bullshit_denials``).
+
+    A lead for a staff member to read, not a finding. Goes with its denial."""
+
+    class SharePermission(models.TextChoices):
+        NOT_ASKED = "not_asked", "Not asked"
+        ASKED = "asked", "Asked, no answer yet"
+        GRANTED = "granted", "Said yes, without their name"
+        DECLINED = "declined", "Said no"
+
+    denial = models.OneToOneField(
+        Denial, on_delete=models.CASCADE, related_name="bullshit_rating"
+    )
+    # 0 (a reasonable denial) to 100 (the most bullshit).
+    score = models.PositiveSmallIntegerField(db_index=True)
+    kind = models.CharField(max_length=32)
+    reason = models.TextField(blank=True)
+    # What the rating was made with and from: a rating by an older rubric, or
+    # of a letter that has since been replaced, is stale.
+    rubric_version = models.PositiveSmallIntegerField()
+    text_hash = models.CharField(max_length=16)
+    rated_at = models.DateTimeField(auto_now=True)
+    # Kept by staff as they follow up; only a rating of a new letter resets it
+    # (denial_bullshit.store).
+    share_permission = models.CharField(
+        max_length=16,
+        choices=SharePermission.choices,
+        default=SharePermission.NOT_ASKED,
+    )
+
+    def __str__(self) -> str:
+        return f"Denial {self.denial_id}: {self.score}/100 ({self.kind})"
 
 
 class DenialQA(models.Model):
@@ -3551,6 +4008,60 @@ class ProposedAppeal(ExportModelOperationsMixin("ProposedAppeal"), models.Model)
         return (model_name, synthesized, context_level)
 
 
+class AppealWordCounts(models.Model):
+    """Word counts of one letter at one pick, for the staff word model
+    (ml/appeal_words.py, which writes these and says what the bags are).
+
+    Each pick has one ``sent`` row, the text the person took. A pick whose
+    page reported its drafts also has a row for each draft shown. Rows go with
+    the pick, and so with the case.
+    """
+
+    class Role(models.TextChoices):
+        SENT = "sent", "Sent: the text the person took, edits included"
+        PICKED = "picked", "Picked: the draft it came from, as generated"
+        PASSED_OVER = "passed_over", "Passed over: on screen and not picked"
+
+    id = models.BigAutoField(primary_key=True)
+    pick = models.ForeignKey(
+        ProposedAppeal, on_delete=models.CASCADE, related_name="word_counts"
+    )
+    role = models.CharField(max_length=12, choices=Role.choices)
+    # The draft's ProposedAppeal id and its place on the page, from 0. Null on
+    # the ``sent`` row.
+    proposal_id = models.IntegerField(null=True, blank=True)
+    position = models.PositiveSmallIntegerField(null=True, blank=True)
+    new_words = models.JSONField(default=dict)
+    matching_words = models.JSONField(default=dict)
+    tokenizer_version = models.PositiveSmallIntegerField()
+    # Counted later by backfill_appeal_word_counts, against the case as it
+    # stood then rather than at the pick.
+    backfilled = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            # Every pick's rows include one of these, so two writers cannot
+            # both record a pick.
+            models.UniqueConstraint(
+                fields=["pick"],
+                condition=models.Q(role="sent"),
+                name="uniq_appealwordcounts_sent_per_pick",
+            ),
+        ]
+
+
+class AppealWordModelRun(models.Model):
+    """One fit of the staff word model (ml/appeal_word_model.evaluate), added
+    by fit_appeal_word_model and never edited. Its words are only ones that
+    several different people's letters used, so a run outlives any one case.
+    """
+
+    id = models.AutoField(primary_key=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    results = models.JSONField()
+
+
 class AppealGenerationLease(models.Model):
     """Single-writer lease for appeal generation on one denial.
 
@@ -3734,7 +4245,7 @@ class RegulatorEscalation(ExportModelOperationsMixin("RegulatorEscalation"), mod
         return f"RegulatorEscalation({self.recipient_type}) for denial {self.for_denial_id}"
 
 
-class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignore
+class Appeal(OutcomeFieldsMixin, ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignore
     """
     Represents a finalized appeal letter that has been or will be submitted.
     Links to the original denial, associated chat, and fax sending records.
@@ -3798,8 +4309,16 @@ class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignor
     response_date = models.DateField(auto_now=False, null=True)
     # Notes for the professional
     notes = models.TextField(max_length=3000000000, null=True, blank=True)
-    # Track whether an appeal was successful (not just if it got a response)
+    # Track whether an appeal was successful (not just if it got a response).
+    # Set from outcome by record_outcome (AppealOutcome.success_for).
     success = models.BooleanField(default=False, null=True)
+    # The insurer's answer as the professional recorded it; null until then.
+    outcome = models.CharField(
+        max_length=16, choices=AppealOutcome.choices, null=True, blank=True
+    )
+    # Written by AppealViewSet.record_outcome; assembling an appeal saves a
+    # copy loaded before its PDF was built, which must not write them back.
+    outcome_fields = ("outcome", "success", "response_date")
     mod_date = models.DateField(auto_now=True, null=True)
     creation_date = models.DateField(auto_now_add=True, null=True)
     billed = models.BooleanField(default=False)
@@ -3862,6 +4381,14 @@ class Appeal(ExportModelOperationsMixin("Appeal"), models.Model):  # type: ignor
                 )
         except PatientUser.DoesNotExist:
             pass
+
+        return query_set | cls.filter_to_professionals_appeals(current_user)
+
+    @classmethod
+    def filter_to_professionals_appeals(cls, current_user: User):
+        """The appeals ``current_user`` works on as an active professional:
+        none they can see only as the patient, or as staff."""
+        query_set = Appeal.objects.none()
 
         # Providers can view appeals they created or were added to as a provider
         # or are a domain admin in.
@@ -3993,7 +4520,7 @@ class LostStripeSession(models.Model):
     # from Stripe, not the user). Full IP is retained here to investigate
     # abandoned-checkout abuse patterns.
     #
-    # Free-form text rather than GenericIPAddressField: the value originates
+    # Free-form text rather than GenericIPAddressField: the value can come
     # from the client-controlled X-Forwarded-For header and is never validated
     # (see audit.get_client_ip), so a malformed/spoofed value must persist
     # verbatim instead of raising on write -- a raise here fails the webhook and
@@ -4020,7 +4547,12 @@ class StripeWebhookEvents(models.Model):
     event_stripe_id = models.CharField(max_length=255, null=False, unique=True)
     created_at = models.DateTimeField(auto_now_add=True, blank=True)
     success = models.BooleanField(default=False)
+    # Set when handling failed. None on an event not yet a success means it is
+    # being handled now.
     error = models.CharField(max_length=255, null=True, blank=True)
+    # All that failed was the email, which is kept in ScheduledEmail: when
+    # Stripe sends the event again, only the email is left to do.
+    email_queued = models.BooleanField(default=False, db_default=False)
 
 
 class PriorAuthRequest(ExportModelOperationsMixin("PriorAuthRequest"), models.Model):  # type: ignore
@@ -4211,6 +4743,10 @@ class OngoingChat(models.Model):
         blank=True,
         help_text="The item that was denied, extracted from chat context",
     )
+    # denied_item as a comparison key, as Denial.normalized_procedure is.
+    normalized_denied_item = models.CharField(
+        max_length=2000, null=True, blank=True, editable=False
+    )
     denied_reason = models.CharField(
         max_length=2000,
         null=True,
@@ -4238,7 +4774,7 @@ class OngoingChat(models.Model):
     asn = models.CharField(max_length=50, blank=True, default="")
     asn_name = models.CharField(max_length=200, blank=True, default="")
     # IP address only stored for professional users (privacy-sensitive).
-    # Free-form text rather than GenericIPAddressField: the value comes from the
+    # Free-form text rather than GenericIPAddressField: the value can be the
     # client-controlled X-Forwarded-For header (see audit.get_client_ip) and is
     # never validated, so a malformed/spoofed value must persist instead of
     # raising on write. Bounded to max_length when applied (TrackingInfo).
@@ -5426,8 +5962,9 @@ class PlanSponsor(models.Model):
     """A company behind a shared plan document: the employer a plan through
     work names as its sponsor. The running list the share page's goal counts,
     each company once. Found from a document's own text (plan_sponsors), by
-    its Employer Identification Number first, then its name; staff can add
-    or fix one in the admin."""
+    its Employer Identification Number first, then its name, then another
+    name it goes by (PlanSponsorOtherName); staff can add or fix one in the
+    admin."""
 
     name = models.CharField(max_length=300)
     # The name to match on (plan_sponsors.normalize_name). Two employers
@@ -5462,6 +5999,61 @@ class PlanSponsor(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class PlanSponsorOtherName(models.Model):
+    """Another name a company goes by: the short name its plan documents
+    use, or the name it had before staff renamed it. A reading that gives
+    one finds its company (plan_sponsors.match_sponsor) instead of adding a
+    second. No two companies share one, and none is a company's own name
+    (plan_sponsors.other_name_problem)."""
+
+    sponsor = models.ForeignKey(
+        PlanSponsor, on_delete=models.CASCADE, related_name="other_names"
+    )
+    name = models.CharField(max_length=300)
+    # The name to match on (plan_sponsors.normalize_name), set at each save.
+    normalized_name = models.CharField(max_length=300, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "other name"
+
+    def __str__(self) -> str:
+        return self.name
+
+    def clean(self) -> None:
+        from django.core.exceptions import ObjectDoesNotExist, ValidationError
+
+        from fighthealthinsurance.plan_sponsors import (
+            normalize_name,
+            other_name_problem,
+        )
+
+        # No name is the field's own error. One stored and not changed was
+        # checked when it was added.
+        if not self.name or (
+            self.pk
+            and type(self)
+            .objects.filter(pk=self.pk, normalized_name=normalize_name(self.name))
+            .exists()
+        ):
+            return
+        # The company as this request leaves it, saved or not.
+        try:
+            company: typing.Optional[PlanSponsor] = self.sponsor
+        except ObjectDoesNotExist:
+            company = None
+        problem = other_name_problem(self.name, company, self.pk)
+        if problem:
+            raise ValidationError({"name": problem})
+
+    def save(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        from fighthealthinsurance.plan_sponsors import normalize_name
+
+        self.normalized_name = normalize_name(self.name)
+        super().save(*args, **kwargs)
 
 
 class PolicyDocument(ExportModelOperationsMixin("PolicyDocument"), models.Model):  # type: ignore

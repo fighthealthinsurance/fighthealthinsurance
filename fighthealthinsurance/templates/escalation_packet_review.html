@@ -13,6 +13,16 @@ Fight Your Health Insurance Denial: Send your regulator letter
 {% block content %}
 <div class="container-narrow">
 
+{% if not recipient_is_current %}
+<div class="alert-box alert-box-warning" id="escalation-recipient-changed">
+  <h3>Check who this letter goes to</h3>
+  <p>
+    We saved your letter to <strong>{{ recipient_name }}</strong>, but that is
+    no longer who we'd suggest for your plan. Go back to all regulator letters
+    to see who we suggest now.
+  </p>
+</div>
+{% else %}
 <div class="alert-box alert-box-success">
   <h3>📨 Your regulator letter is ready to send</h3>
   <p>
@@ -20,6 +30,7 @@ Fight Your Health Insurance Denial: Send your regulator letter
     Review it, fill in any remaining personal details, then send it.
   </p>
 </div>
+{% endif %}
 
 <div class="alert-box" style="background:#f8f9fa; border:1px solid #dee2e6; padding:1rem;">
   <h4 style="margin-top:0;">Recipient</h4>
@@ -28,7 +39,7 @@ Fight Your Health Insurance Denial: Send your regulator letter
   <pre style="background:#fff; padding:0.5rem; border:1px solid #eee; border-radius:4px; white-space:pre-wrap; font-size:0.9rem;">{{ recipient_address }}</pre>
   {% endif %}
   {% if recipient_phone %}<p style="margin:0.25rem 0;">📞 {{ recipient_phone }}</p>{% endif %}
-  {% if recipient_url %}<p style="margin:0.25rem 0;">🔗 <a href="{{ recipient_url }}" target="_blank" rel="noopener noreferrer">{{ recipient_url }}</a></p>{% endif %}
+  {% if recipient_url %}<p style="margin:0.25rem 0;">🔗 <a href="{{ recipient_url }}" target="_blank" rel="noopener noreferrer">{% if recipient_type == 'doi' %}File your complaint online{% else %}{{ recipient_url }}{% endif %}</a></p>{% endif %}
 </div>
 
 <h3 class="section-header" style="margin-top:1.5rem;">Your letter</h3>
@@ -37,8 +48,12 @@ Fight Your Health Insurance Denial: Send your regulator letter
 <div style="margin:1.5rem 0;">
   <h4>📤 How to send it</h4>
   <ul style="margin-left:1.5rem; line-height:1.8;">
+    {% if recipient_type == 'doi' %}
+    <li><strong>Online:</strong> open the complaint page above and paste or attach this letter.</li>
+    <li><strong>By mail:</strong> ask the regulator for its mailing address first. Certified mail with return receipt is recommended.</li>
+    {% else %}
     <li><strong>Print and mail:</strong> certified mail with return receipt is recommended.</li>
-    <li><strong>Email or web form:</strong> many state insurance commissioners accept complaints via their website (link above).</li>
+    {% endif %}
     {% if recipient_type == 'dol_ebsa' %}
     <li><strong>DOL EBSA:</strong> you can also call 1-866-444-3272 or file online at
       <a href="https://www.askebsa.dol.gov/" target="_blank" rel="noopener noreferrer">askebsa.dol.gov</a>.</li>

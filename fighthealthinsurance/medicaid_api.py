@@ -540,6 +540,14 @@ def current_eligibility_year() -> int:
     return min(max(BASE_ELIGIBILITY_YEAR, date.today().year), MAX_TARGET_YEAR)
 
 
+def default_target_year() -> int:
+    """The target year when the caller names none: ``DEFAULT_TARGET_YEAR``
+    until the calendar passes it, then the current year, so an estimate never
+    covers a year that has already ended unless someone asks about it.
+    """
+    return max(DEFAULT_TARGET_YEAR, current_eligibility_year())
+
+
 # Below this a number isn't a year at all, it's whatever _parse_numeric found
 # in the sentence ("in 3 years", "for the next 5 years").
 _MIN_PLAUSIBLE_YEAR = 1900
@@ -697,7 +705,7 @@ def resolve_target_year(value: Any) -> int:
     Shared by is_eligible and the chat tool so the verdict and the label the
     user sees can't disagree about which year was checked.
     """
-    return _parse_target_year(value) or DEFAULT_TARGET_YEAR
+    return _parse_target_year(value) or default_target_year()
 
 
 def timeline_years(value: Any = None) -> List[int]:
@@ -989,7 +997,7 @@ def _score_eligibility(
     The base year is ``BASE_ELIGIBILITY_YEAR`` (the published FPL table we
     score today's rules against). The target year is whatever the caller
     passes as ``target_year`` -- a user asking "will I still qualify in
-    2028?" gets 2028 -- and defaults to ``DEFAULT_TARGET_YEAR``. Callers must
+    2028?" gets 2028 -- and defaults to ``default_target_year()``. Callers must
     resolve the same year with ``resolve_target_year`` when labelling the
     result, so the verdict and the label can't disagree.
 
@@ -1033,7 +1041,7 @@ def _score_eligibility(
       - years_worked: int # years you (or spouse/ex-spouse) worked paying medicare taxes
       - on_medicaid_past: bool  # accepted for backwards compatibility; unused
 
-      - target_year: int           # year to score the second verdict for (default DEFAULT_TARGET_YEAR)
+      - target_year: int           # year to score the second verdict for (default default_target_year())
 
       # federal work requirement (ALWAYS ASSUMED TRUE):
       - work_req_exempt_2026: Optional[bool]  # if caller knows the person is exempt from work rules

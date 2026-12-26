@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>{{ title }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background-color: #f5f5f5; }
+    h1 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+    .panel { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eee; vertical-align: top; font-size: 0.9em; }
+    th { background-color: #f8f9fa; }
+    .muted { color: #666; font-size: 0.85em; }
+    .notice { padding: 12px; border-radius: 4px; background-color: #d4edda; color: #155724; margin-bottom: 15px; }
+    .notice.error { background-color: #f8d7da; color: #721c24; }
+    .notice.warning { background-color: #fff3cd; color: #856404; }
+    .wrap { max-width: 320px; overflow-wrap: anywhere; }
+    .actions { margin: 15px 0; }
+    .pager a { margin-right: 10px; }
+    button { padding: 10px 16px; border: none; border-radius: 4px; color: white; cursor: pointer; margin-right: 8px; font-size: 0.95em; background-color: #0056b3; }
+    button.quiet { background-color: #6c757d; }
+  </style>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+  <p class="muted"><a href="{% url 'staff_dashboard' %}">&larr; Staff dashboard</a></p>
+
+  {% for message in messages %}<div class="notice {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
+
+  <div class="panel">
+    <h2>Waiting ({{ page.paginator.count }})</h2>
+    <p class="muted">
+      Nothing sends these by itself, except that Stripe asks again for a few days about
+      checkout emails. Sending one again sends the same email, so check that it still
+      makes sense: an account activation link stops working after 24 hours.
+    </p>
+    {% if page.object_list %}
+    <form method="post">
+      {% csrf_token %}
+      <table>
+        <tr><th></th><th>To</th><th>Subject</th><th>Last error</th><th>Written</th></tr>
+        {% for email in page %}
+        <tr>
+          <td>
+            <input type="checkbox" name="email" value="{{ email.pk }}" aria-label="Select &quot;{{ email.subject }}&quot; to {{ email.to_email }}">
+            <input type="hidden" name="shown" value="{{ email.pk }}">
+          </td>
+          <td class="wrap">{{ email.to_email }}</td>
+          <td class="wrap">{{ email.subject }}</td>
+          <td class="wrap">{{ email.last_error|default:"-"|truncatechars:200 }}</td>
+          <td>{{ email.created|date:"Y-m-d H:i e" }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      <div class="actions">
+        <button type="submit" name="send" value="ticked">Send ticked again</button>
+        <button type="submit" name="send" value="page" class="quiet">Send all {{ page.object_list|length }} on this page again</button>
+      </div>
+    </form>
+    {% if page.has_other_pages %}
+    <p class="pager">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">&larr; Newer</a>{% endif %}
+      Page {{ page.number }} of {{ page.paginator.num_pages }}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Older &rarr;</a>{% endif %}
+    </p>
+    {% endif %}
+    {% else %}
+    <p>Every email has gone out.</p>
+    {% endif %}
+  </div>
+
+  {% if perms.fighthealthinsurance.view_scheduledemail %}
+  <p class="muted">
+    To delete one, or see those sent or scheduled, open
+    <a href="{% url 'admin:fighthealthinsurance_scheduledemail_changelist' %}">Scheduled emails in the Django admin</a>.
+  </p>
+  {% endif %}
+</body>
+</html>

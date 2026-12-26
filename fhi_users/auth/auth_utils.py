@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model
 # See https://github.com/typeddjango/django-stubs/issues/599
 from typing import TYPE_CHECKING, Optional
 
-from fhi_users.models import ProfessionalDomainRelation, UserDomain, PatientUser
+from fhi_users.models import ProfessionalDomainRelation, PatientUser
 
 from rest_framework.serializers import ValidationError
 
@@ -80,10 +80,6 @@ def validate_password(password: str) -> bool:
     if password.isdigit():
         return False
     return True
-
-
-def is_valid_domain(domain_name: str) -> bool:
-    return UserDomain.find_by_name(domain_name).exists()
 
 
 def user_is_admin_in_domain(

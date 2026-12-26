@@ -2,7 +2,6 @@ from loguru import logger
 from typing import Optional, TYPE_CHECKING
 import os
 import time
-import json
 import uuid
 
 from rest_framework import status
@@ -260,7 +259,10 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
         """
         Create a new professional account in the admin's domain and send them an email.
         """
-        from fighthealthinsurance.utils import mask_email_for_logging
+        from fighthealthinsurance.utils import (
+            describe_error_for_logging,
+            mask_email_for_logging,
+        )
 
         serializer = self.deserialize(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -395,7 +397,8 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
                     )
                 except Exception as e:
                     logger.error(
-                        f"Failed to send welcome email to professional {mask_email_for_logging(email)}: {e}"
+                        f"Failed to send welcome email to professional {mask_email_for_logging(email)}: "
+                        f"{describe_error_for_logging(e, email)}"
                     )
                     # Don't raise here, still return success even if email fails
 
@@ -485,7 +488,12 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
             )
 
         except Exception as e:
-            logger.opt(exception=e).error("Error inviting professional")
+            from fighthealthinsurance.utils import describe_error_for_logging
+
+            logger.opt(exception=e).error(
+                "Error inviting professional: "
+                f"{describe_error_for_logging(e, serializer.validated_data['user_email'])}"
+            )
             return Response(
                 common_serializers.ErrorSerializer({"error": f"Error {e}"}).data,
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -510,7 +518,7 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
         professional_user = ProfessionalUser.objects.get(user=current_user)
         get_object_or_404(
             ProfessionalDomainRelation.objects.filter(
-                professional=ProfessionalUser.objects.get(user=current_user),
+                professional=professional_user,
                 domain=domain,
                 active_domain_relation=True,
             )
@@ -978,8 +986,6 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
                 user_domain_opt = UserDomain.find_by_name(name=domain_name).get()
         else:
             if UserDomain.find_by_name(name=domain_name).count() != 0:
-                # Check if this is the domain we created previously
-                existing_domain = UserDomain.find_by_name(name=domain_name).get()
                 return Response(
                     common_serializers.ErrorSerializer(
                         {"error": "Domain already exists"}
@@ -1134,9 +1140,7 @@ class ProfessionalUserViewSet(viewsets.ViewSet, CreateMixin):
                 card_required=data["card_required"],
                 request=request,
             )
-            extra_user_properties = ExtraUserProperties.objects.create(
-                user=user, email_verified=False
-            )
+            ExtraUserProperties.objects.create(user=user, email_verified=False)
             # Store the checkout session information
             PendingProStripeCheckoutSession.objects.create(
                 stripe_session_id=checkout_session.id,
@@ -1492,7 +1496,6 @@ class PatientUserViewSet(ViewSet, CreateMixin):
 
     @extend_schema(responses=serializers.StatusResponseSerializer)
     def perform_create(self, request: Request, serializer) -> Response:
-        from fighthealthinsurance.utils import mask_email_for_logging
 
         serializer.is_valid(raise_exception=True)
         domain_name: Optional[str] = None
@@ -1558,9 +1561,7 @@ class PatientUserViewSet(ViewSet, CreateMixin):
 
         PatientUser.objects.create(user=user, active=False)
 
-        extra_user_properties = ExtraUserProperties.objects.create(
-            user=user, email_verified=False
-        )
+        ExtraUserProperties.objects.create(user=user, email_verified=False)
         send_verification_email(request, user)
         return Response(
             serializers.StatusResponseSerializer({"status": "pending"}).data

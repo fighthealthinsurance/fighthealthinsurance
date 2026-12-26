@@ -1,5 +1,9 @@
 # Insurance companies and plans fixture
 # Covers major U.S. health insurance carriers, regional BCBS plans, TPAs, and state-specific plans
+#
+# approx_members is the public count of people covered, rounded as published,
+# subsidiaries included, so a company with a parent_company here has none of
+# its own. It normalizes the staff insurer scoreboard (insurer_scoreboard.py).
 
 #######################################################################
 # MAJOR NATIONAL CARRIERS
@@ -9,6 +13,9 @@
   pk: 1
   fields:
     name: Anthem Blue Cross Blue Shield
+    approx_members: 44882000
+    approx_members_year: 2026
+    approx_members_source: https://www.sec.gov/Archives/edgar/data/0001156039/000115603926000071/elv-20260930.htm
     alt_names: |
       Anthem
       BCBS
@@ -33,6 +40,9 @@
   pk: 2
   fields:
     name: UnitedHealthcare
+    approx_members: 48300000
+    approx_members_year: 2026
+    approx_members_source: https://finviz.com/news/401499/unitedhealth-group-reports-third-quarter-2026-results
     alt_names: |
       UHC
       United Healthcare
@@ -57,6 +67,9 @@
   pk: 3
   fields:
     name: Aetna
+    approx_members: 26100000
+    approx_members_year: 2026
+    approx_members_source: https://finviz.com/news/415148/cvs-health-corporation-reports-third-quarter-2026-results-and-raises-full-year-2026-guidance
     alt_names: |
       Aetna Inc
       CVS Health Aetna
@@ -85,6 +98,9 @@
   pk: 4
   fields:
     name: Cigna
+    approx_members: 18500000
+    approx_members_year: 2026
+    approx_members_source: https://finviz.com/news/416544/the-cigna-group-reports-strong-third-quarter-2026-results-raises-2026-outlook
     alt_names: |
       Cigna Health
       Cigna Healthcare
@@ -114,6 +130,10 @@
   pk: 5
   fields:
     name: Humana
+    # Total less standalone Part D; includes 4.6M military (TRICARE).
+    approx_members: 13850800
+    approx_members_year: 2026
+    approx_members_source: https://www.boardroomalpha.com/sec/hum-8-k-2026-04-29-0000049071-26-000021/hum-2026q1xex99x2detailedx.htm
     alt_names: |
       Humana Inc
     regex: humana
@@ -138,6 +158,9 @@
   pk: 6
   fields:
     name: Kaiser Permanente
+    approx_members: 12900000
+    approx_members_year: 2026
+    approx_members_source: https://about.kaiserpermanente.org/who-we-are/fast-facts
     alt_names: |
       Kaiser
       KP
@@ -154,6 +177,9 @@
   pk: 7
   fields:
     name: Molina Healthcare
+    approx_members: 4900000
+    approx_members_year: 2026
+    approx_members_source: https://www.sec.gov/Archives/edgar/data/0001179929/000117992926000042/moh3q26_er.htm
     alt_names: |
       Molina
     regex: molina\s*health
@@ -165,6 +191,10 @@
   pk: 8
   fields:
     name: Centene Corporation
+    # At-risk total less standalone Part D.
+    approx_members: 16751000
+    approx_members_year: 2026
+    approx_members_source: https://www.sec.gov/Archives/edgar/data/0001071739/000107173926000194/a20261027ex991pressrelease.htm
     alt_names: |
       Centene
       Health Net
@@ -242,6 +272,9 @@
   pk: 12
   fields:
     name: Blue Cross Blue Shield of California
+    approx_members: 4500000
+    approx_members_year: 2026
+    approx_members_source: https://blueshieldca.com/about/corporate-info/facts
     alt_names: |
       BCBS California
       Blue Shield of California
@@ -255,6 +288,9 @@
   pk: 13
   fields:
     name: Highmark
+    approx_members: 8000000
+    approx_members_year: 2026
+    approx_members_source: https://www.highmark.com/newsroom/press-releases/highmark-health-appoints-gustavo-giraldo-as-president-of-highmark-health-plan
     alt_names: |
       Highmark BCBS
       Highmark Blue Cross Blue Shield
@@ -275,6 +311,7 @@
   pk: 14
   fields:
     name: Blue Cross Blue Shield of Texas
+    parent_company: 17
     alt_names: |
       BCBS Texas
       BCBSTX
@@ -295,6 +332,9 @@
   pk: 15
   fields:
     name: Florida Blue
+    approx_members: 6000000
+    approx_members_year: 2025
+    approx_members_source: https://www.floridablue.com/about-us
     alt_names: |
       Blue Cross Blue Shield of Florida
       BCBS Florida
@@ -319,6 +359,9 @@
   pk: 16
   fields:
     name: Premera Blue Cross
+    approx_members: 2750000
+    approx_members_year: 2024
+    approx_members_source: https://prnewswire.com/news-releases/premera-blue-cross-exiting-medicare-advantage-market-in-2025-302264165.html
     alt_names: |
       Premera
       Premera BCBS
@@ -330,6 +373,9 @@
   pk: 17
   fields:
     name: Health Care Service Corporation
+    approx_members: 27300000
+    approx_members_year: 2025
+    approx_members_source: https://www.hcsc.com/documents/hcsc-glance_2025.pdf
     alt_names: |
       HCSC
     regex: health\s*care\s*service\s*corporation|hcsc
@@ -352,6 +398,9 @@
   pk: 19
   fields:
     name: EmblemHealth
+    approx_members: 1500000
+    approx_members_year: 2026
+    approx_members_source: https://ag.ny.gov/press-release/2026/attorney-general-james-secures-sweeping-reforms-improving-access-mental-health
     alt_names: |
       Emblem Health
       HIP
@@ -370,6 +419,9 @@
   pk: 20
   fields:
     name: Geisinger Health Plan
+    approx_members: 500000
+    approx_members_year: 2026
+    approx_members_source: https://www.managedhealthcareexecutive.com/view/on-medicaid-cuts-the-medicare-advantage-market-commerical-insurance-and-the-future-of-u-s-health-insurance
     alt_names: |
       Geisinger
       Geisinger Health
@@ -381,6 +433,10 @@
   pk: 21
   fields:
     name: UPMC Health Plan
+    # May count non-medical products.
+    approx_members: 4000000
+    approx_members_year: 2026
+    approx_members_source: https://beckerspayer.com/financial/upmc-health-plan-posts-447m-operating-income-in-first-half-of-2026/
     alt_names: |
       UPMC
       University of Pittsburgh Medical Center Health Plan
@@ -392,6 +448,9 @@
   pk: 22
   fields:
     name: CareSource
+    approx_members: 2000000
+    approx_members_year: 2025
+    approx_members_source: https://www.caresource.com/documents/crs25-038564-001-national-media-fact-sheet.pdf
     alt_names: |
       Care Source
     regex: care\s*source
@@ -402,6 +461,9 @@
   pk: 23
   fields:
     name: Oscar Health
+    approx_members: 2691885
+    approx_members_year: 2026
+    approx_members_source: https://www.sec.gov/Archives/edgar/data/0001568651/000156865126000082/oscarhealththirdquarter202.htm
     alt_names: |
       Oscar
       Oscar Insurance
@@ -447,6 +509,9 @@
   pk: 26
   fields:
     name: SCAN Health Plan
+    approx_members: 440000
+    approx_members_year: 2026
+    approx_members_source: https://lifestyle.kotaradio.com/story/36356/scan-health-plan-posts-historic-40-6-membership-growth-adding-127000-members-amid-turbulent-annual-enrollment-period/
     alt_names: |
       SCAN
       Senior Care Action Network
@@ -458,6 +523,9 @@
   pk: 27
   fields:
     name: Alignment Health
+    approx_members: 301200
+    approx_members_year: 2026
+    approx_members_source: https://www.sec.gov/Archives/edgar/data/0001832466/000117184326006971/exh_991.htm
     alt_names: |
       Alignment Healthcare
       Alignment Health Plan
@@ -469,6 +537,9 @@
   pk: 28
   fields:
     name: Devoted Health
+    approx_members: 466000
+    approx_members_year: 2026
+    approx_members_source: https://devoted.com/resources/2026-growth/
     alt_names: |
       Devoted
       Devoted Health Plan
@@ -492,6 +563,9 @@
   pk: 30
   fields:
     name: Moda Health
+    approx_members: 500000
+    approx_members_year: 2026
+    approx_members_source: https://www.modahealth.com/shop/why-moda
     alt_names: |
       Moda
       Moda Health Plan
@@ -1127,6 +1201,9 @@
   pk: 39
   fields:
     name: Blue Cross Blue Shield of Michigan
+    approx_members: 5100000
+    approx_members_year: 2025
+    approx_members_source: https://www.beckerspayer.com/financial/bcbs-michigan-posts-246-million-loss-in-2025
     alt_names: |
       BCBS Michigan
       BCBSM
@@ -1146,6 +1223,9 @@
   pk: 40
   fields:
     name: Blue Cross Blue Shield of Massachusetts
+    approx_members: 3000000
+    approx_members_year: 2026
+    approx_members_source: https://newsroom.bluecrossma.com/2026-08-14-Blue-Cross-Blue-Shield-of-Massachusetts-Announces-Second-Quarter-2026-Financial-Results
     alt_names: |
       BCBS Massachusetts
       BCBSMA
@@ -1168,6 +1248,10 @@
   pk: 41
   fields:
     name: Independence Blue Cross
+    # Independence Blue Cross alone, not its parent.
+    approx_members: 3000000
+    approx_members_year: 2026
+    approx_members_source: https://waysandmeans.house.gov/wp-content/uploads/2026/04/Deery-Hearing-Statement-WM_4-21-26.pdf
     alt_names: |
       IBX
       Independence BC
@@ -1189,6 +1273,9 @@
   pk: 42
   fields:
     name: Horizon Blue Cross Blue Shield of New Jersey
+    approx_members: 3700000
+    approx_members_year: 2025
+    approx_members_source: https://njbiz.com/horizon-bcbs-top-njbiz-health-insurance-providers-nj/
     alt_names: |
       Horizon BCBS
       Horizon NJ
@@ -1209,6 +1296,9 @@
   pk: 43
   fields:
     name: BlueCross BlueShield of Tennessee
+    approx_members: 3300000
+    approx_members_year: 2025
+    approx_members_source: https://www.bcbst.com/docs/2025-health-equity-report.pdf
     alt_names: |
       BCBS Tennessee
       BCBST
@@ -1229,6 +1319,9 @@
   pk: 44
   fields:
     name: CareFirst BlueCross BlueShield
+    approx_members: 3500000
+    approx_members_year: 2026
+    approx_members_source: https://insurancenewsnet.com/oarticle/carefirst-taps-kurt-c-small-as-president-and-ceo
     alt_names: |
       CareFirst
       CareFirst BCBS
@@ -1249,6 +1342,9 @@
   pk: 45
   fields:
     name: Excellus BlueCross BlueShield
+    approx_members: 1500000
+    approx_members_year: 2026
+    approx_members_source: https://news.excellusbcbs.com/documents/d/excellus-news/your-local-nonprofit-health-plan-partner-in-upstate-new-york-health-plan-overview
     alt_names: |
       Excellus BCBS
       Excellus
@@ -1261,6 +1357,9 @@
   pk: 46
   fields:
     name: Blue Cross Blue Shield of Arizona
+    approx_members: 2000000
+    approx_members_year: 2025
+    approx_members_source: https://phoenixchamber.com/2025/10/28/az-blue-introduces-coverage-with-care-built-in/
     alt_names: |
       BCBS Arizona
       BCBSAZ
@@ -1273,6 +1372,9 @@
   pk: 47
   fields:
     name: Arkansas Blue Cross Blue Shield
+    approx_members: 1900000
+    approx_members_year: 2025
+    approx_members_source: https://talkbusiness.net/2025/11/arkansas-blue-cross-and-blue-shield-cambia-health-solutions-affiliate/
     alt_names: |
       ABCBS
       Blue Cross Arkansas
@@ -1285,6 +1387,9 @@
   pk: 48
   fields:
     name: Regence BlueCross BlueShield
+    approx_members: 2400000
+    approx_members_year: 2025
+    approx_members_source: https://news.regence.com/?p=3368
     alt_names: |
       Regence
       Regence BCBS
@@ -1297,6 +1402,10 @@
   pk: 49
   fields:
     name: Blue Cross Blue Shield of North Carolina
+    # From before it lost the State Health Plan in 2025, so likely high.
+    approx_members: 4600000
+    approx_members_year: 2023
+    approx_members_source: https://businessnc.com/bcbs-of-nc-posts-just-above-break-even-profit-in-2024/
     alt_names: |
       BCBS NC
       Blue Cross NC
@@ -1317,6 +1426,9 @@
   pk: 50
   fields:
     name: Blue Cross and Blue Shield of Kansas
+    approx_members: 1024919
+    approx_members_year: 2025
+    approx_members_source: https://www.bcbsks.com/company-facts
     alt_names: |
       BCBS Kansas
       BCBSKS
@@ -1330,6 +1442,9 @@
   pk: 51
   fields:
     name: Blue Cross and Blue Shield of Minnesota
+    approx_members: 3000000
+    approx_members_year: 2025
+    approx_members_source: https://www.bluecrossmn.com/news/blue-cross-and-blue-shield-minnesota-reports-financial-results-2025
     alt_names: |
       BCBS Minnesota
       Blue Cross MN
@@ -1342,6 +1457,9 @@
   pk: 52
   fields:
     name: Blue Cross Blue Shield of Louisiana
+    approx_members: 1900000
+    approx_members_year: 2025
+    approx_members_source: https://www.lablue.com/-/media/Files/ContractBooks/2026/Welcome_Group_Brochure_01MK5306_R1025_final_accessible%20pdf.pdf
     alt_names: |
       BCBS Louisiana
       BCBSLA
@@ -1358,6 +1476,9 @@
   pk: 53
   fields:
     name: Clover Health
+    approx_members: 158907
+    approx_members_year: 2026
+    approx_members_source: https://www.sec.gov/Archives/edgar/data/0001801170/000180117026000291/a3q26exx991xearningsrelease.htm
     alt_names: |
       Clover
       Clover Health Investments
@@ -1369,6 +1490,7 @@
   pk: 54
   fields:
     name: HealthPartners
+    # No approx_members: the count it publishes includes dental-only members.
     alt_names: |
       Health Partners
     regex: health\s*partners
@@ -1379,6 +1501,9 @@
   pk: 55
   fields:
     name: SelectHealth
+    approx_members: 1100000
+    approx_members_year: 2026
+    approx_members_source: https://prod.intermountainhealth.org/-/media/files/intermountain-health/community-benefit/chis-2026/sevier-valley-implementation-strategy_2026.ashx
     alt_names: |
       Select Health
       Intermountain SelectHealth
@@ -1390,6 +1515,9 @@
   pk: 56
   fields:
     name: Priority Health
+    approx_members: 1400000
+    approx_members_year: 2026
+    approx_members_source: https://www.businesswire.com/news/home/20260309825424/en/
     alt_names: |
       Priority Health Plan
     regex: priority\s*health
@@ -1400,6 +1528,10 @@
   pk: 57
   fields:
     name: Medica
+    # 1.4M plus about 300,000 from UCare in January 2026.
+    approx_members: 1700000
+    approx_members_year: 2026
+    approx_members_source: https://tcbmag.com/how-medica-is-navigating-massive-health-care-challenges/
     alt_names: |
       Medica Health Plans
     regex: medica(?!\s*id|\s*re|\s*l)
@@ -1698,6 +1830,9 @@
   pk: 72
   fields:
     name: Point32Health
+    approx_members: 1900000
+    approx_members_year: 2026
+    approx_members_source: https://www.beckerspayer.com/financial/point32health-rebounds-with-68m-adjusted-q2-profit/
     alt_names: |
       Tufts Health Plan
       Harvard Pilgrim Health Care
@@ -1722,6 +1857,7 @@
   pk: 74
   fields:
     name: ConnectiCare
+    parent_company: 7
     alt_names: |
       Connecticare
       ConnectiCare Benefits
@@ -1733,6 +1869,9 @@
   pk: 75
   fields:
     name: Health Alliance Plan
+    approx_members: 512387
+    approx_members_year: 2026
+    approx_members_source: https://www.beckerspayer.com/?p=27960
     alt_names: |
       HAP
       Health Alliance Plan of Michigan
@@ -1755,6 +1894,9 @@
   pk: 77
   fields:
     name: Community Health Plan of Washington
+    approx_members: 340000
+    approx_members_year: 2025
+    approx_members_source: https://aboutus.chpw.org/our-work/annual-report-2025/
     alt_names: |
       CHPW
       Community Health Plan WA
@@ -1766,6 +1908,9 @@
   pk: 78
   fields:
     name: L.A. Care Health Plan
+    approx_members: 2570226
+    approx_members_year: 2024
+    approx_members_source: https://www.chcf.org/wp-content/uploads/2026/09/California-Health-Insurers-2026-Almanac-Report.pdf
     alt_names: |
       LA Care
       L.A. Care
@@ -1778,6 +1923,9 @@
   pk: 79
   fields:
     name: CalOptima
+    approx_members: 841313
+    approx_members_year: 2026
+    approx_members_source: https://dmhc.ca.gov/Portals/0/Docs/OFR/FSSB/Aug26/AgendaItem5_FinancialSummaryofMedi-CalManagedCareHealthPlansReport.pdf
     alt_names: |
       Cal Optima
       CalOptima Health
@@ -1789,6 +1937,9 @@
   pk: 80
   fields:
     name: Inland Empire Health Plan
+    approx_members: 1400000
+    approx_members_year: 2026
+    approx_members_source: https://www.iehp.org/en/our-organization/who-we-are/fact-sheet
     alt_names: |
       IEHP
     regex: inland\s*empire\s*health|iehp
@@ -1799,6 +1950,9 @@
   pk: 81
   fields:
     name: Health Plan of San Mateo
+    approx_members: 136331
+    approx_members_year: 2026
+    approx_members_source: https://dmhc.ca.gov/Portals/0/Docs/OFR/FSSB/Aug26/AgendaItem5_FinancialSummaryofMedi-CalManagedCareHealthPlansReport.pdf
     alt_names: |
       HPSM
     regex: health\s*plan.*san\s*mateo|hpsm
@@ -1809,6 +1963,9 @@
   pk: 82
   fields:
     name: Partnership HealthPlan of California
+    approx_members: 893889
+    approx_members_year: 2025
+    approx_members_source: https://edge.sitecorecloud.io/partnershipae75-partnership4b61-production30f9-46fc/media/Project/partnership-sites/partnershiphp/files/PDF/AnnualReport.pdf
     alt_names: |
       Partnership HealthPlan
       PHC

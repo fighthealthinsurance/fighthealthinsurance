@@ -48,7 +48,7 @@ LEAST_GUTTER = 32
 # band under the hero. Share your Denial and a glossary term are on the
 # reading column but are left out: the first has no running text for the
 # measure check to hold, and the second's text is a 20px lead whose 65ch is
-# wider than the column. tests/sync/test_page_columns.py names both.
+# wider than the column. tests/parallel/test_page_columns.py names both.
 PAGES = {
     "/about-us": "wide",
     "/other-resources": "wide",

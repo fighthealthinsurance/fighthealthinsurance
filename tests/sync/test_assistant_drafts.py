@@ -1244,7 +1244,7 @@ class _FakePost:
 @override_settings(FHI_SPEND_BACKGROUND=False)
 class WorkerGenerationTest(TransactionTestCase):
     """The worker's own path (appeal_journey_core) for an assistant denial,
-    with only the model layer stubbed, as tests/async-unit does."""
+    with only the model layer stubbed, as tests/parallel-unit does."""
 
     def setUp(self):
         super().setUp()

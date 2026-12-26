@@ -10,9 +10,7 @@ in one place -- the mock signature is what guards against real TypeErrors.
 Also home to ``ScriptedModel`` (the real chat prompt path over a scripted
 backend), the failed-turn plumbing (``llm_call_fails``,
 ``make_professional_chat``, ``FrameRecorder``) and
-``discard_background_task``: ``tests/async`` is not an importable package
-name (``async`` is a keyword), so helpers shared between its modules have
-to live outside it.
+``discard_background_task``, which the modules in ``tests/integration`` share.
 """
 
 import contextlib

@@ -1,0 +1,26 @@
+{% comment %}
+One tally of insurer_scoreboard.py as two panes: the count, and the count
+normalized by the insurer's size. Takes tally and slug (for the ids).
+{% endcomment %}<div class="panes">
+  <div class="pane">
+    <h3>As counted</h3>
+    <table id="{{ slug }}-count">
+      <thead><tr><th scope="col">Insurer</th><th scope="col" class="num">People</th><th scope="col" class="num">Denials</th></tr></thead>
+      <tbody>
+        {% for row in tally.by_count %}<tr><th scope="row">{{ row.name }}</th><td class="num">{{ row.people|floatformat:"0g" }}</td><td class="num">{{ row.denials|floatformat:"0g" }}</td></tr>
+        {% empty %}<tr><td colspan="3">None.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pane">
+    <h3>Normalized by members</h3>
+    <table id="{{ slug }}-rate">
+      <thead><tr><th scope="col">Insurer</th><th scope="col" class="num">Per million members</th><th scope="col" class="num">People</th><th scope="col" class="num">Members, roughly</th></tr></thead>
+      <tbody>
+        {% for row in tally.by_rate %}<tr><th scope="row">{{ row.name }}</th><td class="num">{{ row.per_million|floatformat:2 }}</td><td class="num">{{ row.people|floatformat:"0g" }}</td><td class="num">{% if row.members_source %}<a href="{{ row.members_source }}" rel="noopener noreferrer">{{ row.members|floatformat:"0g" }}</a>{% else %}{{ row.members|floatformat:"0g" }}{% endif %}{% if row.members_year %} ({{ row.members_year }}){% endif %}</td></tr>
+        {% empty %}<tr><td colspan="4">No insurer has enough people to rank.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <p class="note">Ranks insurers with at least {{ tally.min_people }} people{% if tally.too_few %}; {{ tally.too_few }} had fewer{% endif %}.{% if tally.size_unknown %} No public size on file for {{ tally.size_unknown|join:", " }}.{% endif %}</p>
+  </div>
+</div>

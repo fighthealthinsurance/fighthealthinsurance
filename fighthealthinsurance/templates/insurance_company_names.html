@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>{{ title }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background-color: #f5f5f5; }
+    h1 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+    .panel { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eee; vertical-align: top; font-size: 0.9em; }
+    th { background-color: #f8f9fa; }
+    .muted { color: #666; font-size: 0.85em; }
+    .notice { padding: 12px; border-radius: 4px; background-color: #d4edda; color: #155724; margin-bottom: 15px; }
+    .notice.error { background-color: #f8d7da; color: #721c24; }
+    .name { max-width: 280px; overflow-wrap: anywhere; font-weight: bold; }
+    form { margin: 0; }
+    select { max-width: 280px; padding: 6px; }
+    input[type=text], input[type=url] { width: 260px; padding: 6px; box-sizing: border-box; }
+    .field { display: block; margin: 8px 0; }
+    summary { cursor: pointer; color: #0056b3; padding: 6px 0; }
+    button { padding: 7px 12px; border: none; border-radius: 4px; color: white; cursor: pointer; background-color: #0056b3; }
+    button.add { background-color: #1e7e34; }
+    button.quiet { background-color: #6c757d; }
+    .pager a { margin-right: 10px; }
+  </style>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+  <p class="muted"><a href="{% url 'staff_dashboard' %}">&larr; Staff dashboard</a></p>
+
+  {% for message in messages %}<div class="notice {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
+
+  <div class="panel">
+    <h2>Waiting for a decision ({{ page.paginator.count }})</h2>
+    <p class="muted">
+      Insurer names from denials and shared plan documents that we could not match to one company
+      on our list. A decision links every row with that name now, and later rows as they come in.
+      A daily job adds new names. The text people typed is never changed.
+    </p>
+    {% if page.object_list %}
+    <table>
+      <tr><th>Name</th><th>Rows</th><th>Match to a company</th><th>Not on the list</th><th>Not an insurer</th></tr>
+      {% for row in rows %}
+      <tr>
+        <td class="name">{{ row.entry.name }}</td>
+        <td>{{ row.entry.row_count }}</td>
+        <td>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="entry" value="{{ row.entry.pk }}">
+            <select name="company" required aria-label="Company for {{ row.entry.name }}">
+              <option value="">Choose a company</option>
+              {% if row.suggestions %}
+              <optgroup label="Closest">
+                {% for company in row.suggestions %}<option value="{{ company.pk }}">{{ company.name }}</option>{% endfor %}
+              </optgroup>
+              {% endif %}
+              <optgroup label="All companies">
+                {% for company in companies %}<option value="{{ company.pk }}">{{ company.name }}</option>{% endfor %}
+              </optgroup>
+            </select>
+            <button type="submit" name="action" value="match">Match</button>
+          </form>
+        </td>
+        <td>
+          <details>
+            <summary>Add a new company</summary>
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="entry" value="{{ row.entry.pk }}">
+              <label class="field">Official name<br><input type="text" name="name" value="{{ row.entry.name }}" maxlength="300" required></label>
+              <label class="field">Website (optional)<br><input type="url" name="website" maxlength="200" placeholder="https://"></label>
+              <label class="field"><input type="checkbox" name="is_tpa"> Mainly administers self-funded plans (a TPA)</label>
+              <button type="submit" name="action" value="add" class="add">Add and match</button>
+            </form>
+          </details>
+        </td>
+        <td>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="entry" value="{{ row.entry.pk }}">
+            <button type="submit" name="action" value="ignore" class="quiet" aria-label="{{ row.entry.name }} is not an insurer">Ignore</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% if page.has_other_pages %}
+    <p class="pager">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}&amp;decided={{ decided.number }}">&larr; Previous</a>{% endif %}
+      Page {{ page.number }} of {{ page.paginator.num_pages }}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}&amp;decided={{ decided.number }}">Next &rarr;</a>{% endif %}
+    </p>
+    {% endif %}
+    {% else %}
+    <p>No names are waiting.</p>
+    {% endif %}
+  </div>
+
+  {% if decided.object_list %}
+  <div class="panel">
+    <h2>Decisions ({{ decided.paginator.count }})</h2>
+    <p class="muted">Undo puts the name back in the list above and unlinks its rows from that company. A company you added stays on the list until you delete it in Django admin.</p>
+    <table>
+      <tr><th>Name</th><th>Decision</th><th>By</th><th></th></tr>
+      {% for entry in decided.object_list %}
+      <tr>
+        <td class="name">{{ entry.name }}</td>
+        <td>{% if entry.company %}<a href="{% url 'admin:fighthealthinsurance_insurancecompany_change' entry.company.pk %}">{{ entry.company.name }}</a>{% else %}Not an insurer{% endif %}</td>
+        <td>{{ entry.decided_by }}<div class="muted">{{ entry.decided_at|date:"Y-m-d H:i" }}</div></td>
+        <td>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="entry" value="{{ entry.pk }}">
+            <input type="hidden" name="decided_at" value="{{ entry.decided_at.isoformat }}">
+            <button type="submit" name="action" value="undo" class="quiet" aria-label="Undo the decision on {{ entry.name }}">Undo</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% if decided.has_other_pages %}
+    <p class="pager">
+      {% if decided.has_previous %}<a href="?page={{ page.number }}&amp;decided={{ decided.previous_page_number }}">&larr; Newer</a>{% endif %}
+      Page {{ decided.number }} of {{ decided.paginator.num_pages }}
+      {% if decided.has_next %}<a href="?page={{ page.number }}&amp;decided={{ decided.next_page_number }}">Older &rarr;</a>{% endif %}
+    </p>
+    {% endif %}
+  </div>
+  {% endif %}
+</body>
+</html>

@@ -4,9 +4,7 @@ import html
 import os
 import re
 import shlex
-import subprocess
 import tempfile
-import time
 from typing import Awaitable, Callable, Mapping, Optional, ParamSpec, Tuple, TypeVar
 
 import asyncssh
@@ -717,7 +715,7 @@ class HylaFaxClient(FaxSenderBase):
             f.write(destination)
             f.flush()
             os.sync()
-            time.sleep(1)
+            await asyncio.sleep(FILE_SETTLE_SECONDS)
             uploaded: list[str] = []
             try:
                 uploaded_destination_file = await self._upload_file(f.name)
@@ -894,6 +892,10 @@ class FaxyMcFaxFace(SshHylaFaxClient):
 #: to 600s by FlexibleFaxMagic._try_send) before the next backend is tried.
 BACKEND_SEND_TIMEOUT_SECONDS = 1300.0
 
+#: How long a send waits before it uploads the file it wrote the phone number
+#: to, and before it removes the files it sent.
+FILE_SETTLE_SECONDS = 1.0
+
 
 class FlexibleFaxMagic(object):
     """Fax interface that routes to different backends and chops pages etc."""
@@ -1046,7 +1048,7 @@ class FlexibleFaxMagic(object):
                 )
                 if r is False:
                     return r
-            time.sleep(1)
+            await asyncio.sleep(FILE_SETTLE_SECONDS)
         return True
 
     async def _try_send(

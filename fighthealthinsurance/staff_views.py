@@ -21,6 +21,7 @@ from typing import (
 )
 
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db import connection
 from django.db.models import (
@@ -61,8 +62,10 @@ from dateutil.relativedelta import relativedelta
 from loguru import logger
 from urllib3.exceptions import ReadTimeoutError
 
-from fighthealthinsurance import common_view_logic, forms as core_forms
+from fighthealthinsurance import appeal_outcomes
+from fighthealthinsurance import forms as core_forms
 from fighthealthinsurance import experiments
+from fighthealthinsurance import insurance_company_names
 from fighthealthinsurance import letter_review, letter_review_highlight
 from fighthealthinsurance import storage_health
 from fighthealthinsurance import subscriber_hygiene
@@ -70,13 +73,13 @@ from fighthealthinsurance.common_view_logic import schedule_follow_ups
 from fighthealthinsurance.helpers.data_helpers import RemoveDataHelper
 from fighthealthinsurance.followup_emails import (
     FollowUpEmailSender,
-    ThankyouEmailSender,
 )
-from fighthealthinsurance.forms import FollowUpTestForm
+from fighthealthinsurance.forms import FollowUpTestForm, NewInsuranceCompanyForm
 from fighthealthinsurance.helpers.fax_helpers import (
     REQUESTED_SEND_GRACE,
     STAFF_RESEND_AFTER,
     SendFaxHelper,
+    _no_send_running,
 )
 from fighthealthinsurance.base_actor_ref import ray_cluster_available
 from fighthealthinsurance.mailing_list_actor_ref import mailing_list_actor_ref
@@ -103,7 +106,7 @@ from fighthealthinsurance.models import (
     ChooserSkip,
     ChooserVote,
     Denial,
-    FollowUpSched,
+    InsuranceCompany,
     InterestedProfessional,
     LetterReviewItem,
     LetterReviewLabel,
@@ -141,8 +144,11 @@ from fighthealthinsurance.context_utils import (
 )
 from fighthealthinsurance.ml.model_identity import (
     LEGACY_UNATTRIBUTED_LABEL,
+    SHARED_APPEAL_LABEL,
     SYNTHESIZED_MODEL_NAME,
     TEMPLATE_MODEL_NAME,
+    TEMPLATE_PICK_LABEL,
+    UNKNOWN_MODEL_LABEL,
     normalize_model_label,
 )
 from fighthealthinsurance.proconnector import (
@@ -181,8 +187,16 @@ from fighthealthinsurance.proconnector import (
     send_proconnector_test_email,
 )
 from fighthealthinsurance import pro_signup_actions
+from fighthealthinsurance.scheduled_emails import (
+    SEND_AGAIN_LIMIT,
+    send_chosen_again,
+    unsent_emails,
+)
 from fighthealthinsurance.type_utils import User
-from fighthealthinsurance.utils import mask_email_for_logging
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    mask_email_for_logging,
+)
 
 # Sort key standing in for a workflow row whose start time is missing, so such
 # a row lands last instead of raising. Timezone-aware because everything it is
@@ -542,6 +556,37 @@ class StaffDashboardView(generic.TemplateView):
 
     template_name = "staff_dashboard.html"
 
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["unsent_email_count"] = unsent_emails().count()
+        return ctx
+
+
+class UnsentEmailsView(View):
+    """The emails that failed to send, for staff to send again
+    (scheduled_emails.py). A page holds as many as can be sent at once."""
+
+    def get(self, request) -> HttpResponse:
+        page = Paginator(
+            unsent_emails().order_by("-created"), SEND_AGAIN_LIMIT
+        ).get_page(request.GET.get("page"))
+        return render(
+            request,
+            "unsent_emails.html",
+            {"title": "Emails That Didn't Send", "page": page},
+        )
+
+    def post(self, request) -> HttpResponse:
+        # "shown" is every email that was on the page, for the button that
+        # sends them all.
+        field = "shown" if request.POST.get("send") == "page" else "email"
+        chosen = [pk for pk in request.POST.getlist(field) if pk.isdecimal()]
+        if chosen:
+            send_chosen_again(request, ScheduledEmail.objects.filter(pk__in=chosen))
+        else:
+            messages.error(request, "Tick the emails to send first.")
+        return redirect(request.get_full_path())
+
 
 class ExperimentsView(generic.TemplateView):
     """Staff page listing every experimental feature flag (experiments.py)
@@ -583,6 +628,49 @@ class PlanDocumentsDashboardView(generic.TemplateView):
         ctx["today"] = today
         ctx["generated_at"] = timezone.now()
         ctx["counts"] = dashboard_counts(today)
+        return ctx
+
+
+class InsurerScoreboardView(generic.TemplateView):
+    """Staff scoreboard of the insurers behind the denials people bring us:
+    colonoscopies denied in one month (``?month=YYYY-MM``), as counted and per
+    million members, and the worst insurer overall (insurer_scoreboard.py)."""
+
+    template_name = "insurer_scoreboard.html"
+
+    def get_context_data(self, **kwargs):
+        from fighthealthinsurance import insurer_scoreboard
+
+        ctx = super().get_context_data(**kwargs)
+        month = insurer_scoreboard.parse_month(
+            self.request.GET.get("month")
+        ) or timezone.localdate().replace(day=1)
+        ctx["title"] = "Insurer Scoreboard"
+        ctx["month"] = month
+        ctx["previous_month"] = month - relativedelta(months=1)
+        ctx["next_month"] = month + relativedelta(months=1)
+        ctx["board"] = insurer_scoreboard.scoreboard(month)
+        return ctx
+
+
+@method_decorator(never_cache, name="dispatch")
+class BullshitDenialsView(generic.TemplateView):
+    """The most bullshit denials, as rated by ``rate_bullshit_denials``, from
+    people who let us keep their email, so staff can ask to share them.
+    ``?month=YYYY-MM`` narrows to one month."""
+
+    template_name = "bullshit_denials.html"
+
+    def get_context_data(self, **kwargs):
+        from fighthealthinsurance import insurer_scoreboard
+        from fighthealthinsurance.ml import denial_bullshit
+
+        ctx = super().get_context_data(**kwargs)
+        month = insurer_scoreboard.parse_month(self.request.GET.get("month"))
+        ctx["title"] = "Most Bullshit Denials"
+        ctx["month"] = month
+        ctx["ratings"] = denial_bullshit.top_ratings(month)
+        ctx["contactable"] = denial_bullshit.contactable_denials().count()
         return ctx
 
 
@@ -632,9 +720,8 @@ def _sequence_value(model, column: str) -> Optional[int]:
     return None
 
 
-# How many requests with no attempt after REQUESTED_SEND_GRACE the fax
-# queue lists.
-REQUESTED_UNSENT_LISTED = 10
+# How many of the requests waiting for staff (``waiting``) the fax queue lists.
+WAITING_FAXES_LISTED = 50
 
 
 def _masked_fax_number(destination: Optional[str]) -> str:
@@ -1028,7 +1115,7 @@ class AdminStatusView(generic.TemplateView):
           it again within minutes while it is younger than
           REDISPATCH_WINDOW; one that stays here failed that too, is older,
           or Temporal is off. A younger row is still starting and shows on
-          no card. ``requested_never_sent_rows`` lists the newest of them.
+          no card.
         * ``in_flight``: an attempt started in the last two hours that has not
           finished. Unbounded, this counter showed rows from January whose
           ``attempting_to_send_as_of`` was never cleared (2026-09-11).
@@ -1044,6 +1131,11 @@ class AdminStatusView(generic.TemplateView):
           requested, paid send that never reached precheck would otherwise
           sit in the "never confirmed" bucket and be called not actionable
           (review). Non-zero here is a stranded send.
+
+        ``waiting`` is not a card: it is every request staff can send from
+        here, whichever card counts it. Someone asked for it, it is past
+        REQUESTED_SEND_GRACE and unsent, and no send can still be running for
+        it. ``waiting_rows`` lists the newest of them with a send button.
 
         ``due_now`` counts only rows the sender never touched (no attempt
         timestamp): an attempted leftover is a stale attempt, not "not
@@ -1071,8 +1163,15 @@ class AdminStatusView(generic.TemplateView):
                 & Q(should_send=False, professional=False, paid=True)
                 & Q(date__lt=now - REQUESTED_SEND_GRACE)
             )
+            waiting = (
+                unsent
+                & (Q(paid=True) | Q(should_send=True))
+                & _no_send_running(now)
+                & Q(date__lt=now - REQUESTED_SEND_GRACE)
+            )
             counts = FaxesToSend.objects.aggregate(
                 unsent_total=Count("fax_id", filter=unsent),
+                waiting=Count("fax_id", filter=waiting),
                 ready_queued=Count("fax_id", filter=unsent & Q(should_send=True)),
                 due_now=Count(
                     "fax_id",
@@ -1113,16 +1212,19 @@ class AdminStatusView(generic.TemplateView):
             out["requested_grace_minutes"] = int(
                 REQUESTED_SEND_GRACE.total_seconds() // 60
             )
-            # Only these three columns: never the letter, the email or the name.
+            # Only these columns: never the letter, the email or the name.
             listed = (
-                FaxesToSend.objects.filter(requested_never_sent)
+                FaxesToSend.objects.filter(waiting)
                 .order_by("-date")
-                .values("uuid", "date", "destination")[:REQUESTED_UNSENT_LISTED]
+                .values("uuid", "date", "destination", "attempting_to_send_as_of")[
+                    :WAITING_FAXES_LISTED
+                ]
             )
-            out["requested_never_sent_rows"] = [
+            out["waiting_rows"] = [
                 {
                     "uuid": str(row["uuid"]),
                     "date": row["date"],
+                    "last_attempt": row["attempting_to_send_as_of"],
                     "fax_number": _masked_fax_number(row["destination"]),
                 }
                 for row in listed
@@ -1262,7 +1364,7 @@ class AdminStatusView(generic.TemplateView):
         """Intake funnel (last 7 days), derived from the database: stage
         tallies only, no case content. Where do people stop between starting
         a denial submission and holding drafts?"""
-        from fighthealthinsurance.models import Denial, ProposedAppeal
+        from fighthealthinsurance.models import Denial
 
         try:
             since = timezone.now().date() - datetime.timedelta(days=7)
@@ -1930,8 +2032,8 @@ class AdminStatusView(generic.TemplateView):
     def _storage_status() -> Dict[str, Any]:
         """Whether the external (encrypted) storage backend is reachable.
 
-        Every backend, its disk and recent documents' copies are on the
-        Storage Health page (StorageHealthView)."""
+        Every backend and recent documents' copies are on the Storage Health
+        page (StorageHealthView)."""
         from django.conf import settings
 
         es = getattr(settings, "EXTERNAL_STORAGE", None)
@@ -1946,9 +2048,9 @@ class AdminStatusView(generic.TemplateView):
 class StorageHealthView(View):
     """Staff storage health: every backend uploads are written to.
 
-    Whether each backend answers, how full its disk is, whether its copies
-    leave the app's disk, whether recent documents have their copies, and
-    (on POST, since it writes) whether a test file round-trips through each.
+    Whether each backend answers, whether its copies leave the app's disk,
+    whether recent documents have their copies, and (on POST, since it
+    writes) whether a test file round-trips through each.
     The checks themselves live in storage_health.py. Every read-only check
     runs on a worker thread the page stops waiting for at its time limit,
     so a dead backend slows the page rather than hanging it, even when the
@@ -1987,8 +2089,6 @@ class StorageHealthView(View):
             generated_at=timezone.now(),
             sample_size=sample,
             more_sample=min(max(sample * 3, 10), storage_health.MAX_SAMPLE),
-            disk_warn=storage_health.DISK_WARN_PERCENT,
-            disk_fail=storage_health.DISK_FAIL_PERCENT,
         )
         return render(request, self.template_name, ctx)
 
@@ -2372,30 +2472,40 @@ class FollowUpEmailSenderView(generic.FormView):
 
     def form_valid(self, form):
         s = FollowUpEmailSender()
-        field = form.cleaned_data.get("email")
-        try:
-            count = int(field)
-            sent = s.send_all(count=field)
-        except ValueError:
-            sent = s.dosend(email=field)
+        typed = form.cleaned_data["email"]
+        sent: int
+        if isinstance(typed, int):
+            sent = s.send_all(count=typed)
+        else:
+            sent = s.dosend(email=typed)
         return HttpResponse(str(sent))
 
 
 class ThankyouSenderView(generic.FormView):
-    """A view to test the thankyou sender."""
+    """Find a professional signup by address, to thank them.
+
+    Sends nothing itself: it opens the signup's own thank-you page
+    (:class:`ProSignupActionView`), which says when the thank-you can't go
+    out and otherwise asks staff to confirm it.
+    """
 
     template_name = "followup_test.html"
-    form_class = core_forms.FollowUpTestForm
+    form_class = core_forms.ThankyouLeadForm
 
     def form_valid(self, form):
-        s = ThankyouEmailSender()
-        field = form.cleaned_data.get("email")
-        try:
-            count = int(field)
-            sent = s.send_all(count=field)
-        except ValueError:
-            sent = s.dosend(email=field)
-        return HttpResponse(str(sent))
+        # An address can have more than one row. One that can't be thanked
+        # comes first, so its page says why; otherwise the newest.
+        pro = (
+            InterestedProfessional.objects.filter(
+                email__iexact=form.cleaned_data["email"]
+            )
+            .order_by("-blocked", "-unsubscribed", "-thankyou_email_sent", "-id")
+            .first()
+        )
+        if pro is None:
+            form.add_error("email", "No professional signed up with this address.")
+            return self.form_invalid(form)
+        return redirect("pro_signup_action", pro.id, pro_signup_actions.THANKYOU)
 
 
 class ActivateProUserView(generic.FormView):
@@ -2474,20 +2584,32 @@ class EnableBetaForDomainView(generic.FormView):
 
 
 class FollowUpFaxSenderView(generic.FormView):
-    """A view to test the follow up sender."""
+    """Send faxes people asked for that never went out: one person's, or a
+    number of them (SendFaxHelper.staff_sendable_faxes)."""
 
     template_name = "followup_test.html"
-    form_class = core_forms.FollowUpTestForm
+    form_class = core_forms.FaxSenderForm
 
     def form_valid(self, form):
-        field = form.cleaned_data.get("email")
-
-        if field.isdigit():
-            sent = SendFaxHelper.blocking_dosend_all(count=field)
+        typed = form.cleaned_data["email"]
+        if isinstance(typed, int):
+            result = SendFaxHelper.blocking_dosend_all(count=typed)
         else:
-            sent = SendFaxHelper.blocking_dosend_target(email=field)
+            result = SendFaxHelper.blocking_dosend_target(email=typed)
 
-        return HttpResponse(str(sent))
+        if not result.tried:
+            return HttpResponse(
+                "No faxes to send. This page sends only faxes people asked for "
+                "in the last 30 days that never went out. Older ones are in the "
+                "fax queue on the status page."
+            )
+        message = f"Sent {result.sent} of {result.tried}."
+        if result.sent < result.tried:
+            message += (
+                " The rest failed or may still be sending: check the fax queue "
+                "on the status page before sending again."
+            )
+        return HttpResponse(message)
 
 
 class _SendBulkMailView(generic.FormView):
@@ -2630,24 +2752,6 @@ class SendInterestedProfessionalMailView(_SendBulkMailView):
     def recipient_count(self) -> int:
         return self._distinct_email_count(mailable_interested_professionals())
 
-
-# Bucket label for chosen ProposedAppeal rows whose model_name is NULL and
-# whose created_at is set, i.e. a pick recorded after model tracking began
-# that still couldn't be attributed back to a generated draft (heavy edit
-# with multiple models in play). Surfacing them keeps the dashboard's
-# total-picks number honest. Rows predating tracking (created_at NULL) or
-# explicitly stamped by the backfill are reported under
-# LEGACY_UNATTRIBUTED_LABEL instead so legacy gaps stay distinguishable.
-UNKNOWN_MODEL_LABEL = "(unattributed)"
-
-# Two kinds of NULL-model pick are not attribution misses at all, so they get
-# buckets of their own instead of UNKNOWN_MODEL_LABEL: the non-AI template
-# letter, which is saved with model_name=None by design, and text a user
-# pasted into the share-appeal form (editted=True), which may never have
-# been a draft. A template pick sent through the share form stays a template
-# pick, because the template level says more about where the text came from.
-TEMPLATE_PICK_LABEL = "(template, non-AI)"
-SHARED_APPEAL_LABEL = "(shared-appeal text)"
 
 # The context-level table's bucket for rows with no level. Its key stays
 # UNKNOWN_MODEL_LABEL; only the label shown differs, because a missing level
@@ -3912,6 +4016,13 @@ class ModelUsageDashboardView(generic.TemplateView):
         for rows in model_tables:
             for r in rows:
                 r["state"] = states[r["model_name"]]
+        outcome_cases = appeal_outcomes.cases()
+        for w, (_slug, _label, since, until) in zip(windows_ctx, windows):
+            wins = appeal_outcomes.wins_by_model(outcome_cases, since, until)
+            for r in w["proposed_appeal"]:
+                r["reported_wins"], r["reported_decided"] = wins.get(
+                    r["model_name"], (0, 0)
+                )
         ctx["title"] = "ML Model Usage Dashboard"
         ctx["windows"] = windows_ctx
         ctx["view"] = view
@@ -5707,7 +5818,8 @@ class ProConnectorProcessView(View):
             except Exception as e:
                 logger.opt(exception=True).error(
                     f"Failed to {action} pro-connector intro to "
-                    f"{mask_email_for_logging(pro.email)}: {e}"
+                    f"{mask_email_for_logging(pro.email)}: "
+                    f"{describe_error_for_logging(e, pro.email)}"
                 )
                 # Release the claim so staff can retry the record. Keep the
                 # exception detail in the logs (above) and show a generic message
@@ -5877,7 +5989,8 @@ class ProConnectorProcessView(View):
             logger.opt(exception=True).error(
                 f"Failed to send pro-connector TEST intro for "
                 f"InterestedProfessional {pro.id} to "
-                f"{mask_email_for_logging(test_email)}: {e}"
+                f"{mask_email_for_logging(test_email)}: "
+                f"{describe_error_for_logging(e, test_email)}"
             )
             return self._render_record(
                 request,
@@ -6103,7 +6216,8 @@ class ProConnectorQuickIntroView(View):
         except Exception as e:
             logger.opt(exception=True).error(
                 f"Failed to {action} quick pro-connector intro to "
-                f"{mask_email_for_logging(pro.email)}: {e}"
+                f"{mask_email_for_logging(pro.email)}: "
+                f"{describe_error_for_logging(e, pro.email)}"
             )
             release_email_claim(pro.email)
             return self._render(
@@ -6252,6 +6366,98 @@ class ProSignupActionView(View):
         if pro is None:
             return redirect("proconnector_process")
         return self._render(request, pro, action, notice=notice)
+
+
+class InsuranceCompanyNamesView(View):
+    """Insurer names we could not match to one company, for staff to match to
+    a company, add as a new one, or mark as not an insurer
+    (insurance_company_names; ``normalize_insurance_companies`` fills it)."""
+
+    template_name = "insurance_company_names.html"
+    page_size = 25
+
+    def get(self, request) -> HttpResponse:
+        page = Paginator(
+            insurance_company_names.waiting_names(), self.page_size
+        ).get_page(request.GET.get("page"))
+        decided = Paginator(
+            insurance_company_names.decided_names().order_by("-decided_at", "pk"),
+            self.page_size,
+        ).get_page(request.GET.get("decided"))
+        matcher = insurance_company_names.CompanyMatcher()
+        return render(
+            request,
+            self.template_name,
+            {
+                "title": "Insurance Company Names",
+                "page": page,
+                "rows": [
+                    {"entry": entry, "suggestions": matcher.suggestions(entry.name)}
+                    for entry in page.object_list
+                ],
+                "companies": matcher.companies.values(),
+                "decided": decided,
+            },
+        )
+
+    def post(self, request) -> HttpResponse:
+        try:
+            done = self._act(request)
+        except insurance_company_names.NameDecisionError as e:
+            messages.error(request, str(e))
+        else:
+            messages.success(request, done)
+        return redirect(request.get_full_path())
+
+    @staticmethod
+    def _act(request) -> str:
+        """Do what the form asks and say what was done. Logs who did it and to
+        which row, never the name, which a person typed."""
+        refused = insurance_company_names.NameDecisionError
+        action = request.POST.get("action")
+        actor = request.user.get_username()
+        try:
+            entry_id = int(request.POST.get("entry", ""))
+        except ValueError:
+            raise refused("Pick a name first.")
+
+        if action == "match":
+            company_id = request.POST.get("company", "")
+            company = (
+                InsuranceCompany.objects.filter(pk=company_id).first()
+                if company_id.isdecimal()
+                else None
+            )
+            if company is None:
+                raise refused("Choose a company to match the name to.")
+            linked = insurance_company_names.match_to_company(entry_id, company, actor)
+            done = f"Matched to {company.name}; {linked} row(s) linked."
+        elif action == "add":
+            form = NewInsuranceCompanyForm(request.POST)
+            if not form.is_valid():
+                raise refused(
+                    "The company was not added. "
+                    + " ".join(
+                        f"{form.fields[field].label}: {' '.join(map(str, errors))}"
+                        for field, errors in form.errors.items()
+                    )
+                )
+            company, linked = insurance_company_names.add_company(
+                entry_id, actor, **form.cleaned_data
+            )
+            done = f"Added {company.name}; {linked} row(s) linked."
+        elif action == "ignore":
+            insurance_company_names.ignore_name(entry_id, actor)
+            done = "Marked as not an insurer."
+        elif action == "undo":
+            unlinked = insurance_company_names.undo_decision(
+                entry_id, request.POST.get("decided_at", "")
+            )
+            done = f"Decision undone; {unlinked} row(s) unlinked."
+        else:
+            raise refused("Unknown action.")
+        logger.info(f"Staff user {actor}: insurer name {entry_id}, {action}")
+        return done
 
 
 class SubscriberCleanupView(View):

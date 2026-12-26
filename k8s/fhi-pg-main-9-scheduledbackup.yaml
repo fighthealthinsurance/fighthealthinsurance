@@ -14,11 +14,11 @@
 #
 # WHY THIS FILE EXISTS
 # --------------------
-# k8s/fhi-pg-main-9-alerts.yaml pages on backup age > 26h ("daily schedule ->
-# anything older than 26h is a missed/failed backup") -- but until July 2026 no
-# ScheduledBackup was ever created for -9: only the initial manual Backup from
-# the migration's Phase 3 existed, so the newest base backup silently aged from
-# day one. This manifest is the daily schedule those alerts describe.
+# k8s/fhi-pg-main-9-alerts.yaml pages on backup age (170h now, 26h while this
+# schedule was daily) -- but until July 2026 no ScheduledBackup was ever created
+# for -9: only the initial manual Backup from the migration's Phase 3 existed,
+# so the newest base backup silently aged from day one. This manifest is the
+# schedule those alerts describe.
 #
 # FIELD SHAPES (postgresql.cnpg.io/v1 ScheduledBackup):
 #   spec.schedule  -- SIX-field cron WITH SECONDS (robfig/cron), NOT the

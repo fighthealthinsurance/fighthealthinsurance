@@ -49,19 +49,19 @@ Your claim for Truvada has been denied as not medically necessary.
 Sincerely,
 Cheap-O-Insurance-Corp""",
         )
-        self.click("input#pii")
-        self.click("input#privacy")
-        self.click("input#tos")
-        self.click("input#personalonly")
+        self.tick("input#pii")
+        self.tick("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#personalonly")
 
     def navigate_to_choose_appeal(self, email="fax_test@example.com"):
         """Navigate through the flow to the choose appeal page."""
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.fill_denial_form(email=email)
-        self.click("button#submit")
+        self.click_when_still("button#submit")
 
         self.assert_title_eventually("Optional: Health History")
         self.click("button#next")
@@ -90,11 +90,11 @@ Cheap-O-Insurance-Corp""",
         test_email = f"denial_record_test_{int(time.time())}@example.com"
 
         self.open(f"{self.live_server_url}/")
-        self.click('a[id="scanlink"]')
+        self.click_when_still('a[id="scanlink"]')
         self.assert_title_eventually("Upload your Health Insurance Denial")
 
         self.fill_denial_form(email=test_email)
-        self.click("button#submit")
+        self.click_when_still("button#submit")
 
         self.assert_title_eventually("Optional: Health History")
 

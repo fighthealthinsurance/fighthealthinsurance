@@ -9,14 +9,17 @@ from typing import Any, Optional
 from channels.db import database_sync_to_async
 from django.conf import settings
 from django.db.models import Q, QuerySet
-from django.urls import reverse
 from django.utils import timezone
 
 from loguru import logger
 
 from fighthealthinsurance.escalation_addresses import appeal_level
 from fighthealthinsurance.models import Denial, FollowUpSched, InterestedProfessional
-from fighthealthinsurance.utils import mask_email_for_logging, send_fallback_email
+from fighthealthinsurance.utils import (
+    describe_error_for_logging,
+    mask_email_for_logging,
+    send_fallback_email,
+)
 
 
 class AsyncEmailSenderMixin:
@@ -72,24 +75,7 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
         # Grab the top 100 candidates.
         return list(candidates[0:100])
 
-    def send_all(self, count: Optional[int] = None) -> int:
-        candidates = self._find_candidates()
-        selected_candidates = candidates
-        if count is not None:
-            selected_candidates = candidates[:count]
-        return len(
-            list(map(lambda f: self.dosend(interested_pro=f), selected_candidates))
-        )
-
-    def dosend(
-        self,
-        email: Optional[str] = None,
-        interested_pro: Optional[InterestedProfessional] = None,
-    ) -> bool:
-        if email is not None:
-            interested_pro = InterestedProfessional.objects.filter(email=email)[0]
-        if interested_pro is None:
-            return False
+    def dosend(self, interested_pro: InterestedProfessional) -> bool:
         email = interested_pro.email
         context = {
             "name": interested_pro.name,
@@ -101,6 +87,8 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
                 subject="Thanks for your interest in our professional version",
                 context=context,
                 to_email=email,
+                # Staff see that it failed and send it again from the sign-up.
+                queue_if_unsent=False,
             )
             interested_pro.thankyou_email_sent = True
             # Update only: a sign-up removed during the send must stay removed.
@@ -109,10 +97,9 @@ class ThankyouEmailSender(AsyncEmailSenderMixin):
             )
             return True
         except Exception as e:
-            # Only the type: SMTP refusals carry the full address in their text.
             logger.warning(
                 f"Failed to send thank you email to {mask_email_for_logging(email)}: "
-                f"{type(e).__name__}"
+                f"{describe_error_for_logging(e, email)}"
             )
             return False
 
@@ -393,14 +380,7 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
             "appeal_level": appeal_level(denial),
             "patients_union_url": settings.PATIENTS_UNION_URL,
             "followup_link": "https://www.fighthealthinsurance.com"
-            + reverse(
-                "followup",
-                kwargs={
-                    "uuid": denial.uuid,
-                    "hashed_email": denial.hashed_email,
-                    "follow_up_semi_sekret": denial.follow_up_semi_sekret,
-                },
-            ),
+            + denial.follow_up_path(),
         }
 
         # Use type-specific template and subject when available,
@@ -428,6 +408,8 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
                 subject=subject,
                 context=context,
                 to_email=email,
+                # The claim goes back below, so the next pass sends it again.
+                queue_if_unsent=False,
             )
         except Exception as e:
             # Not sent, so the claim goes back unless the row changed since.
@@ -435,7 +417,8 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
                 pk=follow_up_sched.pk, follow_up_sent_date=claimed_at
             ).update(follow_up_sent=False, follow_up_sent_date=None)
             logger.warning(
-                f"Failed to send follow-up email to {mask_email_for_logging(email)}: {e}"
+                f"Failed to send follow-up email to {mask_email_for_logging(email)}: "
+                f"{describe_error_for_logging(e, email)}"
             )
             return False
         follow_up_sched.follow_up_sent = True

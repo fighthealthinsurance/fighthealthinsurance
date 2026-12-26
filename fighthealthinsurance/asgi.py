@@ -105,6 +105,7 @@ if should_enable_sentry(settings.SENTRY_ENDPOINT, settings.DEBUG):
         before_breadcrumb_filter,
         before_send_filter,
         before_send_transaction_filter,
+        loguru_integration,
         make_traces_sampler,
         parse_traces_sample_rate,
     )
@@ -152,9 +153,10 @@ if should_enable_sentry(settings.SENTRY_ENDPOINT, settings.DEBUG):
         # request, plus each model save's receivers -- adds several spans to
         # every transaction for time that is rarely where a request goes.
         # DB queries and outbound HTTP calls keep their spans.
-        integrations=[DjangoIntegration(signals_spans=False)],
+        integrations=[DjangoIntegration(signals_spans=False), loguru_integration()],
         disabled_integrations=disabled_integrations,
-        # A frame's local variables can hold prompts and letters.
+        # A frame's local variables can hold prompts and letters. This covers
+        # only the traceback field; loguru_integration() covers log messages.
         include_local_variables=False,
         environment=get_env_variable("DJANGO_CONFIGURATION", "production-ish"),
         release=get_env_variable("RELEASE", "unset"),

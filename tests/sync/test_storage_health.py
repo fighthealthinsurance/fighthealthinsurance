@@ -12,7 +12,6 @@ import shutil
 import tempfile
 import threading
 import time
-from collections import namedtuple
 from unittest import mock
 
 import minio
@@ -31,7 +30,6 @@ from minio_storage.storage import MinioStorage
 User = get_user_model()
 
 UPLOAD_NAME = "Rebecca Crumpler SBC.pdf"
-_Usage = namedtuple("_Usage", "total used free")
 
 
 class _StorageTestCase(TestCase):
@@ -314,24 +312,6 @@ class BackendRowsTest(_StorageTestCase):
         shutil.rmtree(self.dirs[1])
         self.assertEqual(self.rows()[1]["level"], storage_health.FAIL)
 
-    def test_disk_past_the_warning_line_warns(self):
-        with mock.patch.object(
-            storage_health.shutil, "disk_usage", return_value=_Usage(100, 90, 10)
-        ):
-            self.assertEqual(self.rows()[0]["level"], storage_health.WARN)
-
-    def test_unreadable_disk_warns(self):
-        with mock.patch.object(
-            storage_health.shutil, "disk_usage", side_effect=OSError(5, "EIO")
-        ):
-            self.assertEqual(self.rows()[0]["level"], storage_health.WARN)
-
-    def test_disk_past_the_failure_line_fails(self):
-        with mock.patch.object(
-            storage_health.shutil, "disk_usage", return_value=_Usage(100, 97, 3)
-        ):
-            self.assertEqual(self.rows()[0]["level"], storage_health.FAIL)
-
     def test_placement_marks_off_disk_backends(self):
         self.assertEqual([r["off_disk"] for r in self.rows()], [False, False, True])
 
@@ -513,13 +493,6 @@ class ProblemsTest(_StorageTestCase):
         results = self.write_results(False, True, True)
         found = storage_health.problems(self.rows(), [], None, results)
         self.assertEqual([p["level"] for p in found], [storage_health.WARN])
-
-    def test_unreadable_disk_is_a_problem(self):
-        with mock.patch.object(
-            storage_health.shutil, "disk_usage", side_effect=OSError(5, "EIO")
-        ):
-            found = storage_health.problems(self.rows(), [], None)
-        self.assertIn("could not be read", found[0]["text"])
 
     def test_unchecked_documents_warn(self):
         self.plan_document()

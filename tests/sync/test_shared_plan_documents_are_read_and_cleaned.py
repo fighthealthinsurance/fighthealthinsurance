@@ -36,7 +36,7 @@ from fighthealthinsurance.shared_plan_documents import (
 from tests.conftest import skip_if_no_tesseract
 from tests.pdf_fixtures import make_pdf_bytes, make_scanned_pdf_bytes
 from tests.plan_text_samples import PLAN_TEXT, TABLE_TEXT, dots_and_symbols, shifted
-from tests.sync.test_word_text import paragraph, word_file
+from tests.parallel.test_word_text import paragraph, word_file
 
 EMAIL = "rebecca.crumpler@example.com"
 SUMMARY = (

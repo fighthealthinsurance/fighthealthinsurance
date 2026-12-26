@@ -164,6 +164,12 @@ def normalize_term(raw: Optional[str]) -> Optional[str]:
     return text or None
 
 
+def is_non_answer(term: str) -> bool:
+    """Whether a normalized term says nothing was given ("unknown", "see
+    attached") rather than naming something."""
+    return term in _NON_ANSWERS or term.startswith(("see ", "not ", "no "))
+
+
 def looks_like_medical_term(term: str) -> bool:
     """Whether a normalized term is shaped like a condition or treatment
     name, rather than free text, an identifier or a non-answer.
@@ -174,7 +180,7 @@ def looks_like_medical_term(term: str) -> bool:
     """
     if not 3 <= len(term) <= 80:
         return False
-    if term in _NON_ANSWERS or term.startswith(("see ", "not ", "no ")):
+    if is_non_answer(term):
         return False
     if "@" in term or "http" in term or "www." in term:
         return False

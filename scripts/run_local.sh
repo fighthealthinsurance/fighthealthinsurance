@@ -28,7 +28,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # settings.py's parsers accept (_env_flag and the == "true" comparisons).
 # When you add an experimental flag, add it here too (see AGENTS.md), and to
 # fighthealthinsurance/experiments.py, which lists it on the staff Experiments
-# page; tests/async-unit/test_run_local_experimental_flags.py checks that each
+# page; tests/parallel-unit/test_run_local_experimental_flags.py checks that each
 # name is still a flag settings.py reads and that the two lists agree.
 #
 # Left out on purpose:
@@ -42,6 +42,7 @@ EXPERIMENTAL_FLAGS=(
   FIGHT_PAPERWORK_ENABLED
   PRO_VERSION_AVAILABLE
   MEDICAID_ELIGIBILITY_PAGE_ENABLED
+  AVOIDING_THE_BILLS_PAGE_ENABLED
   DENIAL_WATCH_PAGE_ENABLED
   ARENA_RANKINGS_PAGE_ENABLED
   ADVANCED_OCR_OFFERED

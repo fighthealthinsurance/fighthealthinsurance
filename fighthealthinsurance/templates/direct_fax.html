@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Send a Fax{% endblock title %}
+{% load static %}
+{% block scriptmagic %}
+{% endblock scriptmagic %}
+{% block content %}
+{% comment %}
+The direct fax page (fax_views.DirectFaxView): fax a PDF the person already
+has, with no appeal flow before it. The price picker works without
+JavaScript: the view reads the radio button, and the custom box beside it.
+{% endcomment %}
+<div class="fhi-page">
+{% include "partials/page_title.html" with title="Send a Fax" %}
+<div class="fhi-stack">
+<p>Already have your appeal, or a form your insurance company asked for? Upload it as a PDF and we'll fax it for you, with a cover page. We'll email you when it goes through, or if it doesn't, with a link to send it again.</p>
+<p>Don't have an appeal yet? <a href="{% url 'scan' %}">We can help you write one</a>, and fax that too.</p>
+<p class="option-note">You can send up to {{ per_day }} faxes a day from this page. Please double check that the number is a fax number, not a phone number: your denial letter or your insurance company's website usually lists both.</p>
+<section class="scan-section">
+  <form class="fhi-stack form-wrapper" action="{% url 'direct-fax' %}" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div class="scroll-x">
+      <table class="fhi-form-table">
+        {{ form.as_table }}
+      </table>
+    </div>
+    <div class="fax-pwyw-group" aria-label="Fax price (optional, pay what you want)">
+      <label><input type="radio" name="fax_pwyw" value="0" checked>$0 <small>Need it free</small></label>
+      <label><input type="radio" name="fax_pwyw" value="5">$5 <small>Original price</small></label>
+      <label><input type="radio" name="fax_pwyw" value="10">$10 <small>Keep lights on</small></label>
+      <label><input type="radio" name="fax_pwyw" value="custom">Custom
+        <input type="number" min="1" max="1000" step="1" class="fax-custom-input" name="fax_amount_custom" placeholder="Amount" aria-label="Custom fax amount">
+      </label>
+    </div>
+    <button type="submit" id="send_direct_fax" class="fhi-button fhi-button-primary">📠 Send My Fax (Pay What You Want)</button>
+  </form>
+</section>
+<p><small>We keep your document only to send it, and to send it again if you ask. You can <a href="{% url 'remove_data' %}">delete it</a> any time with the email you entered.</small></p>
+</div>
+</div>
+{% endblock content %}

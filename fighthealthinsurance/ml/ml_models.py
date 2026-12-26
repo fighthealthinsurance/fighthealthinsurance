@@ -3,13 +3,11 @@ import contextlib
 import contextvars
 import itertools
 import json
-import random
 import re
 import socket
 import sys
 import threading
 import time
-import traceback
 from abc import abstractmethod
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -81,6 +79,10 @@ def _served_sample(probe_model: str, served: set[str], limit: int = 8) -> list[s
     return (related + [m for m in ordered if m not in related])[:limit]
 
 
+from fighthealthinsurance.avoiding_bills import (
+    chat_mentions_network,
+    chat_prompt_block as avoiding_bills_prompt_block,
+)
 from fighthealthinsurance.env_utils import get_env_variable
 from fighthealthinsurance.keep_your_care import (
     KEEP_YOUR_CARE_URL,
@@ -1966,6 +1968,9 @@ class RemoteModelLike(DenialBase):
             is_medicaid_related=self._is_medicaid_related(
                 current_message, previous_context_summary, history
             ),
+            is_network_related=chat_mentions_network(
+                current_message, previous_context_summary, history
+            ),
         )
         return history_token_budget(
             self.get_max_context(),
@@ -2198,6 +2203,7 @@ class RemoteModelLike(DenialBase):
         is_professional: bool = True,
         is_logged_in: bool = True,
         is_medicaid_related: bool = False,
+        is_network_related: bool = False,
     ) -> str:
         """The system prompt for a chat turn.
 
@@ -2205,6 +2211,8 @@ class RemoteModelLike(DenialBase):
         sized against the prompt that will actually be sent
         (``chat_history_token_budget``): the Medicaid tool blocks roughly
         double it, and a flat guess let real chats overrun the window.
+        ``is_network_related`` adds the Avoiding the Bills block (networks,
+        directories, surprise bills; see avoiding_bills.chat_prompt_block).
         """
         # Determine the target audience based on whether user is professional or patient
         audience = "healthcare professionals" if is_professional else "patients"
@@ -2350,6 +2358,8 @@ Use this to distinguish between (1) FDA-approved standard-of-care, (2) off-label
         doc_fetcher_tool = """**Document Fetcher Tool**: If a user shares a URL to a document (insurance plan, medical guidelines, denial letter, etc.), you can fetch and read it using: **fetch_doc {"url": "https://example.com/document.pdf"}**
 This tool can read PDF, DOCX, HTML, and plain text documents. Use it when a user shares a link and you need to reference the document's contents. Only use it for URLs the user has explicitly shared or referenced."""
 
+        link_check_tool = """**Link Check Tool**: Before giving someone a link that didn't come from them or a tool result (an insurer's directory, a state insurance department, a government guide), check it: **check_links {"urls": ["https://www.example.gov/page"]}** (up to 5), on its own, before the reply that gives the links. Each comes back WORKS (with its page title), BROKEN (never give it) or UNCONFIRMED (the site blocked the check: give it only saying you couldn't verify it). Don't know the exact page? Give the site's home page or say where to look instead."""
+
         document_search_tool = """**Document Search Tool**: When the user pastes or uploads a long document -- a plan policy or coverage criteria, a denial letter, an Explanation of Benefits, medical records -- or you fetch one with fetch_doc, its full text is stored and your context lists it under "Documents stored in this chat". You never see all of it: a long paste shows you only its beginning and end, an upload shows you nothing until you read it, and a fetched document only its start. So before you say what a stored document says, search it the way you would grep a file: **search_documents {"query": "step therapy"}**
 - "query": a word or an exact phrase, matched ignoring case. A word also finds the longer words it starts ("cover" finds "covered" and "coverage"). The results say how often each part of the query occurs in each document, then give the best-matching passages, each labelled with its document, section number and line.
 - "section": a section number from those labels, to read that whole section instead of searching. Do this when a passage is cut off or you need every item in a list of criteria: **search_documents {"document": "policy", "section": 4}**
@@ -2391,7 +2401,7 @@ Use this tool when the user asks about cost, affordability, copay assistance, "h
         # Paired with real chat history on every Medicaid turn, so every line
         # here is paid for out of the context window: state each rule once.
         # Parameter names must match medicaid_api._KNOWN_ELIGIBILITY_FIELDS
-        # (tests enforce it), and the stated default year DEFAULT_TARGET_YEAR.
+        # (tests enforce it), and the stated default year default_target_year().
         medicaid_eligibility_tool = """**Medicaid Eligibility Check (EXPERIMENTAL)**: Checks Medicaid AND Medicare eligibility. Use ONLY this format: **medicaid_eligibility {"state": "StateName", "married": false, ...}** (an example: send only what you actually know).
 
 WHEN: whenever someone wants to know whether THEY can get Medicaid/Medicare — they asked outright, said yes to your offer of the check, or asked something only a check can answer ("would I qualify?", "what are the limits for someone like me?", "do the work requirements apply to me?"). Use this, NOT medicaid_info, even if they named their state; medicaid_info (state contact info and resources) is the follow-up AFTER the check. Don't run it on someone who only wanted to know what Medicaid is. NEVER state or guess an eligibility verdict yourself — the only eligibility answer you may give is the one this tool returns.
@@ -2410,7 +2420,7 @@ PARAMETERS (all optional; leave out anything you don't know, never guess):
 - receiving_ssdi (or disabled), on_medicare, als, esrd, veteran_or_spouse_of_veteran: bool; ssdi_length: MONTHS on SSDI; years_worked: years they or their spouse paid Medicare taxes
 - living_situation: "home" | "friends" | "assisted_living" | "rehab_temp" | "nursing_home_perm"
 - applying_reason: "standard" | "ltc_nursing_home" | "ltc_home_care"
-- target_year: the year to check besides today's rules (default 2026)
+- target_year: the year to check besides today's rules (default: this year)
 - Work requirement: 80 qualifying hours a month of work, job training, school or volunteering. Caregiving is never qualifying hours; caring for a child 13 or younger or a disabled person is an exemption, other caregiving is neither. Most states start January 1, 2027; let the tool decide whether it applies. work_req_exempt_2026: true if you know they're exempt (pregnant, disabled/medically frail, on Medicare, caring for a child 13 or younger or a disabled person...). Hours, as ONE of: avg_monthly_qualifying_hours_last_3mo (per MONTH), avg_weekly_qualifying_hours_last_3mo (per WEEK, never a monthly number), total_qualifying_hours_last_3mo, or qualifying_hours_weekly_last_12 (a list of 12 weekly numbers).
 
 VALUES (you convert the user's words): booleans as JSON true/false ("I'm single" -> "married": false); plain numbers with no $, commas or units ("about twelve hundred a month" -> 1200). If they can't answer, send "unknown" (e.g. "assets_total": "unknown") so it stops asking; never invent a value or silently drop the question. Send target_year only when they ask about a year ("2028", "next year", "when the work requirements start" -> a 4-digit year), then re-send it on every later call. Only the first medicaid_eligibility call in a reply runs, so for several years make one call per reply, call again for the next year once its result is back, and say which is which.
@@ -2433,6 +2443,7 @@ We have a selection of tools to help you. You should try and use these tools whe
 {uspstf_tool}
 {clinical_trials_tool}
 {doc_fetcher_tool}
+{link_check_tool}
 {document_search_tool}
 {pa_requirement_tool}
 {financial_assistance_tool}
@@ -2460,6 +2471,7 @@ We have a selection of tools to help you. You should try and use these tools whe
 {uspstf_tool}
 {clinical_trials_tool}
 {doc_fetcher_tool}
+{link_check_tool}
 {document_search_tool}
 {pa_requirement_tool}
 {financial_assistance_tool}
@@ -2468,9 +2480,14 @@ If the user asks about Medicaid or Medicare eligibility, let them know you can h
 """
             medicaid_names_reminder = ""
 
+        # Only on chats about networks or surprise bills: it costs context.
+        network_block = (
+            "\n" + avoiding_bills_prompt_block() + "\n" if is_network_related else ""
+        )
+
         base_system_prompt += f"""
 If a chat is linked to an appeal or prior authorization record, pay attention to that context and reference the specific details from that record. You should help the user iterate on that appeal or prior auth. When this happens, the system will tell you with a message like "Linked this chat to Appeal #123" or "Linked this chat to Prior Auth Request #456".
-{medicaid_names_reminder}
+{medicaid_names_reminder}{network_block}
 **Available Tools:**
 
 {tools}
@@ -2564,6 +2581,9 @@ Remember in the last three sentences GLP-1 is just an _example_ check what the u
             is_professional=is_professional,
             is_logged_in=is_logged_in,
             is_medicaid_related=is_medicaid_related,
+            is_network_related=chat_mentions_network(
+                current_message, previous_context_summary, history
+            ),
         )
         # Room left for history once this turn's prompt, message and reply
         # are paid for. Medicaid detection above already saw the whole
@@ -4402,7 +4422,8 @@ class RemoteOpenLike(RemoteModel):
                 return (procedure, diagnosis)
             else:
                 logger.debug(
-                    f"Non-understood response {model_response} for procedure/diagnosis."
+                    "Non-understood response for procedure/diagnosis "
+                    f"({len(model_response)} chars)"
                 )
         else:
             logger.debug(f"No model response for {self.model}")
@@ -5305,7 +5326,6 @@ class RemoteOpenLike(RemoteModel):
             logger.debug("No prompt supplied; skipping inference")
             return None
         url = f"{api_base}/chat/completions"
-        combined_content = None
         json_result = {}
         # sock_connect bounds the TCP/TLS handshake so an unreachable host
         # fails in seconds instead of consuming the whole task budget; total

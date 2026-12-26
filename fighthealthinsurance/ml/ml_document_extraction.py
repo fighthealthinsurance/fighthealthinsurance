@@ -8,7 +8,6 @@ Also provides encrypted file decryption for EncryptedFileField.
 import base64
 import binascii
 import os
-import re
 from concurrent.futures import ThreadPoolExecutor
 import asyncio
 import threading
@@ -64,6 +63,15 @@ def encrypted_shape_is_whole(length: int, tail: bytes) -> bool:
         return False
     body = length * 3 // 4 - padding - _FERNET_HEADER_BYTES - _FERNET_MAC_BYTES
     return body > 0 and body % 16 == 0
+
+
+def encrypted_length_is_whole(length: int) -> bool:
+    """Whether a stored encrypted copy of ``length`` bytes could be a whole
+    token, from its length alone: what an object store's listing gives.
+    A token's length fixes how much "=" padding it ends in, so this is
+    encrypted_shape_is_whole with that padding taken as present. A copy cut
+    short at a random point passes about three times in 64."""
+    return any(encrypted_shape_is_whole(length, b"=" * pad) for pad in range(3))
 
 
 def encrypted_copy_looks_whole(raw_bytes: bytes) -> bool:

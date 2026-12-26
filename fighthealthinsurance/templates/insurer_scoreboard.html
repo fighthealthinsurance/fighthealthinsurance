@@ -1,0 +1,70 @@
+{% comment %}
+The staff insurer scoreboard (staff_views.InsurerScoreboardView). What is
+counted and how is in insurer_scoreboard.py.
+{% endcomment %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background: #f5f5f5; color: #222; }
+    h1 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+    h2 { color: #555; margin-top: 0; border-left: 4px solid #007bff; padding-left: 10px; }
+    h3 { color: #444; margin: 0 0 6px 0; }
+    a { color: #0056b3; }
+    .section { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .nav-back { display: inline-block; margin-bottom: 14px; }
+    .note { color: #555; font-size: 0.9em; margin: 6px 0 12px 0; }
+    .headline { font-size: 1.2em; }
+    .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 24px; }
+    .pane { min-width: 0; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #eee; vertical-align: top; }
+    thead th { background: #f0f4f8; }
+    tbody th { font-weight: normal; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <a class="nav-back" href="{% url 'staff_dashboard' %}">&laquo; Back to Staff Dashboard</a>
+  <h1>{{ title }}</h1>
+  <p class="note">
+    These count people who brought a denial to us. We never see the claims an insurer pays, so "per million members" is our reports against the insurer's size, not the share of claims it denies. It leans toward insurers whose members find us; check before quoting it in public. Subsidiaries count under their parent (Ambetter under Centene), and cases filed by professionals are left out.
+  </p>
+
+  <div class="section" id="colonoscopies">
+    <h2>Colonoscopies denied in {{ month|date:"F Y" }}</h2>
+    <form method="get">
+      <label for="month">Month</label>
+      <input type="month" id="month" name="month" value="{{ month|date:"Y-m" }}" placeholder="YYYY-MM">
+      <button type="submit">Show</button>
+      <a href="?month={{ previous_month|date:"Y-m" }}">&laquo; {{ previous_month|date:"M Y" }}</a> &middot;
+      <a href="?month={{ next_month|date:"Y-m" }}">{{ next_month|date:"M Y" }} &raquo;</a>
+    </form>
+    {% with tally=board.colonoscopies %}
+    <p class="note">{{ tally.people }} {{ tally.people|pluralize:"person,people" }}, {{ tally.denials }} denial{{ tally.denials|pluralize }}{% if tally.unmatched %}; {{ tally.unmatched }} named no insurer we could place{% endif %}. By the date on the letter, or the day it reached us when there is none.</p>
+    {% include "partials/insurer_scoreboard_panes.html" with slug="colonoscopies" %}
+    {% endwith %}
+  </div>
+
+  <div class="section" id="all-time">
+    <h2>Worst insurer overall</h2>
+    {% with tally=board.all_time %}
+    {% with worst=tally.by_rate.0 most=tally.by_count.0 %}
+    {% if worst %}<p class="headline" id="worst-overall">For its size: <strong>{{ worst.name }}</strong>, {{ worst.per_million|floatformat:1 }} people per million members.{% if most %} By count: <strong>{{ most.name }}</strong>, {{ most.people|floatformat:"0g" }} people.{% endif %}</p>{% endif %}
+    {% endwith %}
+    <p class="note">Every kind of denial, all time: {{ tally.people|floatformat:"0g" }} {{ tally.people|pluralize:"person,people" }}, {{ tally.denials|floatformat:"0g" }} denial{{ tally.denials|pluralize }}{% if tally.unmatched %}; {{ tally.unmatched|floatformat:"0g" }} named no insurer we could place{% endif %}.</p>
+    {% include "partials/insurer_scoreboard_panes.html" with slug="all-time" %}
+    {% endwith %}
+  </div>
+
+  <div class="section" id="year">
+    <h2>Worst insurer, last 12 months</h2>
+    {% with tally=board.year %}
+    <p class="note">{{ tally.people|floatformat:"0g" }} {{ tally.people|pluralize:"person,people" }}, {{ tally.denials|floatformat:"0g" }} denial{{ tally.denials|pluralize }}{% if tally.unmatched %}; {{ tally.unmatched|floatformat:"0g" }} named no insurer we could place{% endif %}.</p>
+    {% include "partials/insurer_scoreboard_panes.html" with slug="year" %}
+    {% endwith %}
+  </div>
+</body>
+</html>

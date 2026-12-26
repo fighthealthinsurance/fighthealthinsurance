@@ -5,7 +5,7 @@ the employer.
 A clean file once stated its insurer and its 2026 coverage period on page
 one, and both stayed blank on its row. Now the model's one reading gives
 them too, each checked against the text (the checks themselves are in
-tests/async-unit/test_plan_sponsor_reader_facts.py). They fill only the
+tests/parallel-unit/test_plan_sponsor_reader_facts.py). They fill only the
 facts the row has empty, marked as the model's: never a value the person
 gave, or one staff set or cleared. When the model finds no sponsor in a
 document longer than its excerpt, it reads the passages the excerpt left

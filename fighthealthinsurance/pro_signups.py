@@ -36,6 +36,7 @@ from fighthealthinsurance.models import (
 )
 from fighthealthinsurance.utils import (
     RETURNING_LEAD_NOTIFY_COOLDOWN_SECONDS,
+    describe_error_for_logging,
     mask_email_for_logging,
     notify_interested_professional,
     send_fallback_email,
@@ -325,10 +326,10 @@ def send_already_have_details_email(pro: InterestedProfessional) -> None:
             to_email=pro.email,
         )
     except Exception as e:
-        # Only the type: SMTP refusals carry the full address in their text.
         logger.warning(
             "Error sending pro signup repeat reply to "
-            f"{mask_email_for_logging(pro.email)}: {type(e).__name__}"
+            f"{mask_email_for_logging(pro.email)}: "
+            f"{describe_error_for_logging(e, pro.email)}"
         )
 
 

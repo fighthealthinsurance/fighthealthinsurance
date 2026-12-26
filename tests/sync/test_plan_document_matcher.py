@@ -2,7 +2,7 @@
 refresh, the extraction step and the prompt section.
 
 The pure rules (``score_candidate``, ``select``) are covered in
-tests/async-unit/test_plan_document_matcher_rules.py. Here the shared
+tests/parallel-unit/test_plan_document_matcher_rules.py. Here the shared
 brief's corpus is built as ``PublicPlanDocument`` rows and real denials
 are matched against it. Nothing reaches a model: the tie-break
 (``plan_document_matcher.infer_with_fallback``) and MLPlanDocHelper's

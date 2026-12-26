@@ -16,6 +16,11 @@
   </head>
   <body>
     <h1>{{ title|default:"Chart" }}</h1>
+    {% if other_version_url %}
+      <p>
+        <a href="{{ other_version_url }}">See this chart {{ other_version_label }}</a>
+      </p>
+    {% endif %}
     <div class="graph">
       {{ div | safe }}
     </div>

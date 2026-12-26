@@ -1,7 +1,7 @@
 'use strict';
 // Drive the real compiled letter_details over a fake intake page and report
 // what the person would see in About you. Driven by
-// tests/sync/test_letter_details_behaviour.py, one scenario per process: the
+// tests/parallel/test_letter_details_behaviour.py, one scenario per process: the
 // module keeps which fields it watches at module scope.
 //
 //   node letter_details_behaviour.cjs <compiled letter_details.js> '<spec json>'

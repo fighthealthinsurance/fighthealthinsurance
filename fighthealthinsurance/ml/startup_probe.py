@@ -21,6 +21,7 @@ from asgiref.sync import async_to_sync
 from loguru import logger
 
 from fighthealthinsurance.ml.ml_router import ml_router
+from fighthealthinsurance.utils import describe_error_for_logging
 
 # Where the dead-models report is sent. Matches the on-call alias used by the
 # model liveness alert in ``health_status``.
@@ -72,8 +73,11 @@ def _send_dead_models_report(
         logger.info(
             f"Emailed dead-models report ({len(dead)} backend(s)) to {recipients}"
         )
-    except Exception:
-        logger.opt(exception=True).error("Failed to send dead-models report email")
+    except Exception as e:
+        logger.opt(exception=True).error(
+            "Failed to send dead-models report email: "
+            f"{describe_error_for_logging(e)}"
+        )
 
 
 def run_startup_model_probe(

@@ -24,12 +24,14 @@ pip install -r requirements.txt -r requirements-dev.txt
 tox
 
 # Run specific test suites
-tox -e py313-django52-sync       # Synchronous tests
-tox -e py313-django52-async      # Async tests (parallelized)
+tox -e py313-django52-sync       # Synchronous tests that share something (one at a time)
+tox -e py313-django52-parallel   # Synchronous tests that share nothing (parallelized)
+tox -e py313-django52-integration # Views, websockets and chat flows (parallelized)
 tox -e py313-django52-sync-actor # Ray actor tests
 
-# Run one test by name (each env collects its whole directory, so narrow with -k)
-tox -e py313-django52-sync -- -k test_no_multiline_hash_comments_in_any_template
+# Run one test by name (each env collects its whole directory, so narrow with -k;
+# -n 0 skips starting a worker, with its own database, per core)
+tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any_template
 
 # Code formatting
 tox -e py313-black                                     # Check (what CI runs)
@@ -53,12 +55,13 @@ python manage.py loaddata initial followup plan_source insurance_companies known
 1. User submits denial information via web form or chat interface
 2. `common_view_logic.py` orchestrates the appeal workflow
 3. `generate_appeal.py` calls the ML backends to create the appeal letter: internal models first, hosted models as a backup only when the user allows external models (`Denial.use_external`)
-   - **Web search is not an external model.** With `OPENROUTER_API_KEY` set,
-     `ml/web_search_context.py` runs a web search for extra citations. It is
-     sent search terms only — the procedure and diagnosis, never the letter,
-     the history or anything about the person — the same terms the PubMed
-     search sends, so like that search it runs whatever `Denial.use_external`
-     says. Don't gate it on that consent, and don't add anything else to what
+   - **Web search is not an external model.** With `OPENROUTER_API_KEY` or
+     `APISERPANT_KEY` set, `ml/web_search_context.py` runs a web search for
+     extra citations. It is sent search terms only — the procedure and
+     diagnosis and, for Serpent (`APISERPANT_KEY`), the matched
+     `InsuranceCompany` name (never the free-text `Denial.insurance_company`);
+     never the letter, the history or anything about the person — so like the
+     PubMed search it runs whatever `Denial.use_external` says. Don't gate it on that consent, and don't add anything else to what
      it is sent. Its results are untrusted web text: each is judged for
      relevance before use, by our own best internal model (e.g. `fhi-local`),
      or by the outside judge (Jev) only when `use_external` allows it, and
@@ -140,6 +143,9 @@ ML backends (at least one; either kind works on its own):
 - `ANTHROPIC_API_KEY`, `DEEPINFRA_API`, `OPENROUTER_API_KEY`, or the Azure settings - hosted models, used as the backup tier (see docs/ml-backends.md); `OPENROUTER_API_KEY` also turns on OpenRouter web search for extra, relevance-judged appeal citations
 - `HEALTH_BACKEND_HOST` / `HEALTH_BACKEND_PORT` - a self-hosted backend
 
+Web search (not an ML backend):
+- `APISERPANT_KEY` (spelled that way) or `SERPENT_API_KEY` - Serpent API; searches the treatment, and the insurance company with the procedure and with the diagnosis for extra, relevance-judged appeal citations (see docs/ml-backends.md)
+
 Appeal Arena:
 - `HUMANJUDGE_API_KEY` - lets staff upload synthetic Arena appeal drafts (never real ones) to HumanJudge's human reviewers from the admin; their verdicts live in `HumanJudgeVerdict`, apart from `ChooserVote` (see docs/chooser.md)
 - `HUMAN_JUDGE_OAI_CALLBACK`, `HUMANJUDGE_ARENA_ID` - a HumanJudge arena judges our appeal models for hallucination: it calls our OpenAI-compatible endpoint (`/ziggy/humanjudge/v1/`, `humanjudge_arena.py`; 404 without the key) for each model's letter on synthetic Arena cases, answered from stored drafts or written on a miss; its verdicts live in `HumanJudgeArenaVerdict` (see docs/chooser.md)
@@ -154,10 +160,13 @@ Development:
 ## Test Organization
 
 Tests are in `tests/` with subdirectories:
-- `async/` - Async tests (use pytest-asyncio)
-- `sync/` - Synchronous tests
+- `integration/` - Views, websockets and chat flows, over a database
+- `parallel/` - Synchronous tests, on a worker per core. The default for a new one
+- `sync/` - Synchronous tests that run one at a time: those that flush the
+  database (`TransactionTestCase`, `transaction=True`), start Ray, reach the
+  network, or assert elapsed time
 - `sync-actor/` - Ray actor tests
-- `async-unit/` - Unit tests
+- `parallel-unit/` - Unit tests, on a worker per core
 - `selenium/` - Sync selenium tests
 
 Fixtures live in `fighthealthinsurance/fixtures/` (initial, followup, plan_source, insurance_companies, known_non_fax_numbers, pa_requirements).
@@ -165,14 +174,14 @@ Fixtures live in `fighthealthinsurance/fixtures/` (initial, followup, plan_sourc
 ## Claude Code Web Sessions
 
 Remote (web) sessions run `.claude/hooks/session-start.sh` before the session
-starts. It pre-builds the tox envs for the sync, async, async-unit, black, and
+starts. It pre-builds the tox envs for the sync, parallel, integration, parallel-unit, black, and
 mypy suites in parallel, installs the JS deps, apt-installs the system
 packages CI uses (texlive + lmodern, pandoc, tesseract-ocr, shellcheck), and
 warms the webpack + collectstatic build. What to know:
 
 - `tox` is on PATH (installed to `~/.local/bin`); `tox -e ...` for the
   pre-built envs starts immediately.
-- The fax tests in `tests/async/test_faxes.py` render real PDFs through pandoc
+- The fax tests in `tests/integration/test_faxes.py` render real PDFs through pandoc
   and LaTeX, so they need the TeX install above. If it failed (the hook warns
   and logs to `.tox/fhi-apt-install.log`; usually the network policy blocking
   archive.ubuntu.com), those tests skip with pandoc's error as the reason
@@ -194,7 +203,7 @@ warms the webpack + collectstatic build. What to know:
   through `tox -e ...`:
 
   ```bash
-  source .tox/py313-django52-async/bin/activate
+  source .tox/py313-django52-integration/bin/activate
   python manage.py setup_local_db      # migrate + fixtures + test users (once)
   python manage.py runserver 0.0.0.0:8000
   ```
@@ -207,7 +216,7 @@ warms the webpack + collectstatic build. What to know:
 
 ### Running Tests
 - **Always use `tox -e <env>` to run tests.** Never invoke pytest directly or run commands through `.tox/` virtualenv paths (e.g., `.tox/py313-django52-sync/bin/pytest`). The `tox -e` command ensures the correct environment, dependencies, and configuration.
-- Pick the most specific tox environment for what you're testing (e.g., `tox -e py313-django52-async` for async tests, not the full `tox` run).
+- Pick the most specific tox environment for what you're testing (e.g., `tox -e py313-django52-integration` for integration tests, not the full `tox` run).
 - After making changes, always run the relevant test suite before considering the work done.
 
 ### Code Style
@@ -226,7 +235,7 @@ warms the webpack + collectstatic build. What to know:
   never hardcode one into a test. A test needing a credential uses
   `patch.dict(os.environ, ...)` scoped to that test — never a module-level
   `os.environ[...]` write or `setdefault`, which leaks into every later test
-  in the process (xdist workers included). The async-unit conftest scrubs the
+  in the process (xdist workers included). The parallel-unit conftest scrubs the
   ML provider env vars at collection start and
   `test_ml_router.py::TestRouterHermeticity` fails if a backend registers from
   the environment anyway; when adding a new env-configured backend to

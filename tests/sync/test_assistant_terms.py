@@ -46,8 +46,8 @@ from fighthealthinsurance.models import (
 from fighthealthinsurance.temporal_client import (
     start_assistant_appeal_workflow as real_start,
 )
-from tests.sync.test_assistant_handoff import carried as site_form_fields
-from tests.sync.test_assistant_handoff import open_forms
+from tests.parallel.test_assistant_handoff import carried as site_form_fields
+from tests.parallel.test_assistant_handoff import open_forms
 
 ALL_ON = dict(
     MCP_DRAFT_IN_CHAT_ENABLED=True,

@@ -1,0 +1,60 @@
+{% comment %}
+The staff list of the most bullshit denials (staff_views.BullshitDenialsView),
+rated by ml/denial_bullshit.py. The email stays in the admin, a click away.
+{% endcomment %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background: #f5f5f5; color: #222; }
+    h1 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+    h2 { color: #555; margin-top: 0; border-left: 4px solid #007bff; padding-left: 10px; }
+    h3 { color: #444; margin: 0 0 6px 0; }
+    a { color: #0056b3; }
+    .section { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .nav-back { display: inline-block; margin-bottom: 14px; }
+    .note { color: #555; font-size: 0.9em; margin: 6px 0 12px 0; }
+    .headline { font-size: 1.2em; }
+    .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 24px; }
+    .pane { min-width: 0; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #eee; vertical-align: top; }
+    thead th { background: #f0f4f8; }
+    tbody th { font-weight: normal; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <a class="nav-back" href="{% url 'staff_dashboard' %}">&laquo; Back to Staff Dashboard</a>
+  <h1>{{ title }}</h1>
+  <p class="note">
+    Rated 0 to 100 by our own models, never outside ones. A rating is a lead: read the letter before contacting anyone. Only people who let us keep their email, or have already said yes, are listed, and nothing here may be shared until they say yes, and then without their name. Record their answer under "Permission"; anyone who said no leaves this list.
+  </p>
+  <div class="section">
+    <form method="get">
+      <label for="month">Month (blank for all time)</label>
+      <input type="month" id="month" name="month" value="{{ month|date:"Y-m" }}" placeholder="YYYY-MM">
+      <button type="submit">Show</button>
+    </form>
+    <p class="note">{{ contactable }} denial{{ contactable|pluralize }} from people we can contact. Rate new ones with <code>python manage.py rate_bullshit_denials</code>.</p>
+    <div class="pane">
+    <table id="ratings">
+      <thead><tr><th scope="col" class="num">Score</th><th scope="col">Denial</th><th scope="col">Insurer</th><th scope="col">Procedure</th><th scope="col">Why</th><th scope="col">Permission</th></tr></thead>
+      <tbody>
+        {% for rating in ratings %}<tr>
+          <td class="num"><strong>{{ rating.score }}</strong></td>
+          <td><a href="{% url 'admin:fighthealthinsurance_denial_change' rating.denial_id %}">{{ rating.denial_id }}</a></td>
+          <td>{{ rating.insurer|default:"Not known" }}</td>
+          <td>{{ rating.procedure|default:"Not known" }}</td>
+          <td>{{ rating.reason }}</td>
+          <td><a href="{% url 'admin:fighthealthinsurance_denialbullshitrating_change' rating.pk %}">{{ rating.get_share_permission_display }}</a></td>
+        </tr>
+        {% empty %}<tr><td colspan="6">Nothing rated yet{% if month %} for {{ month|date:"F Y" }}{% endif %}.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</body>
+</html>

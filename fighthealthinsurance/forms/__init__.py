@@ -8,6 +8,7 @@ from django.conf import settings
 from django.forms import CheckboxInput, ModelForm, Textarea
 
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from loguru import logger
 from django_recaptcha import client as recaptcha_client
 from django_recaptcha.fields import ReCaptchaField, ReCaptchaV2Checkbox
@@ -34,6 +35,7 @@ from fighthealthinsurance.models import (
     DenialTypes,
     InsuranceCompany,
     InsurancePlan,
+    LetterSent,
     OTHER_INSURANCE_NO,
     OTHER_INSURANCE_UNSURE,
     OTHER_INSURANCE_YES,
@@ -754,6 +756,119 @@ class FaxResendForm(forms.Form, FaxNumberCheckMixin):
         return cleaned_data
 
 
+class DirectFaxForm(ReCaptchaOptionalMixin, forms.Form, FaxNumberCheckMixin):
+    """The direct fax page's form (fax_views.DirectFaxView): fax a PDF the
+    person already has, such as an appeal they wrote themselves, with no
+    appeal flow before it.
+
+    Only a PDF of up to helpers.fax_helpers.DIRECT_FAX_MAX_PAGES pages that
+    opens without a password. ``document_bytes`` holds the file once the
+    form is valid. The captcha is on when its keys are set, as on the
+    site's other public forms.
+    """
+
+    name = forms.CharField(
+        required=True,
+        max_length=300,
+        label="Your full name",
+        help_text="This will appear on the fax cover page.",
+        widget=forms.TextInput(attrs={"placeholder": "e.g., Jane Smith"}),
+    )
+    email = forms.EmailField(
+        required=True,
+        max_length=300,
+        label="Your email",
+        help_text="We'll email you when the fax goes through, or if it doesn't.",
+    )
+    # No longer than FaxesToSend.destination, which it is saved into.
+    fax_phone = forms.CharField(
+        required=True,
+        max_length=20,
+        label="Fax number to send to",
+        widget=forms.TextInput(
+            attrs={"placeholder": "e.g., 1-800-555-1234", "type": "tel"}
+        ),
+    )
+    fax_number_is_right = FaxNumberCheckMixin.fax_number_box()
+    document = forms.FileField(
+        required=True,
+        label="Document to fax (PDF)",
+        widget=forms.ClearableFileInput(attrs={"accept": ".pdf,application/pdf"}),
+    )
+    i_may_send_this = forms.BooleanField(
+        required=True,
+        label=(
+            "This is my own document (or I have the right to send it), and "
+            "it isn't advertising"
+        ),
+        label_suffix="",
+        template_name="partials/check_row_field.html",
+    )
+    captcha = forms.CharField(required=False, widget=forms.HiddenInput())
+
+    document_bytes: bytes = b""
+
+    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._hold_fax_number_box()
+        from fighthealthinsurance.helpers.fax_helpers import DIRECT_FAX_MAX_PAGES
+
+        self.fields["document"].help_text = (
+            f"A PDF of up to {DIRECT_FAX_MAX_PAGES} pages and "
+            f"{upload_limits.megabytes(upload_limits.MAX_UPLOAD_FILE_BYTES)}MB. "
+            "We add a cover page."
+        )
+
+    def clean_document(self) -> typing.Any:
+        import io
+
+        from pypdf import PdfReader
+
+        from fighthealthinsurance.helpers.fax_helpers import DIRECT_FAX_MAX_PAGES
+
+        upload = self.cleaned_data["document"]
+        if upload.size > upload_limits.MAX_UPLOAD_FILE_BYTES:
+            raise ValidationError(
+                "This file is too big to fax. Please upload a PDF of up to "
+                f"{upload_limits.megabytes(upload_limits.MAX_UPLOAD_FILE_BYTES)}MB."
+            )
+        upload.seek(0)
+        data = upload.read()
+        not_a_pdf = ValidationError(
+            "We can only fax PDF files. Please save or print your document "
+            "as a PDF and upload that."
+        )
+        if not data.startswith(b"%PDF"):
+            raise not_a_pdf
+        try:
+            reader = PdfReader(io.BytesIO(data))
+            if reader.is_encrypted:
+                raise ValidationError(
+                    "This PDF is password protected, so we can't fax it. "
+                    "Please upload a copy without a password."
+                )
+            pages = len(reader.pages)
+        except ValidationError:
+            raise
+        except Exception:
+            raise not_a_pdf
+        if pages == 0:
+            raise ValidationError("This PDF has no pages to fax.")
+        if pages > DIRECT_FAX_MAX_PAGES:
+            raise ValidationError(
+                f"This PDF has {pages} pages; we can fax up to "
+                f"{DIRECT_FAX_MAX_PAGES}. Please send the most important "
+                "pages, or split it into more than one fax."
+            )
+        self.document_bytes = data
+        return upload
+
+    def clean(self) -> typing.Optional[dict[str, typing.Any]]:
+        cleaned_data = super().clean()
+        self._check_fax_number()
+        return cleaned_data
+
+
 class BasePostInferedForm(DenialRefForm):
     """The form to double check what we inferred. This leads to our next steps /
     FindNextSteps."""
@@ -971,26 +1086,104 @@ class ProPostInferedForm(BasePostInferedForm):
     include_provided_health_history_in_appeal = forms.BooleanField(required=False)
 
 
+class NewInsuranceCompanyForm(forms.Form):
+    """Staff add a company from an insurer name we could not match
+    (insurance_company_names.add_company)."""
+
+    name = forms.CharField(max_length=300, label="Official name")
+    website = forms.URLField(
+        max_length=200, required=False, assume_scheme="https", label="Website"
+    )
+    is_tpa = forms.BooleanField(required=False)
+
+
 class FollowUpTestForm(forms.Form):
-    email = forms.CharField(required=True)
+    """Who a staff page sends to: one address, or that many of those waiting.
+
+    ``cleaned_data["email"]`` is the address as text, or the number as an int.
+    """
+
+    # Also catches a phone or fax number typed here by mistake.
+    MAX_COUNT = 100
+
+    email = forms.CharField(
+        required=True,
+        label="Email address, or how many to send",
+        help_text=f"A number can be at most {MAX_COUNT}.",
+    )
+
+    def clean_email(self) -> typing.Union[int, str]:
+        typed: str = self.cleaned_data["email"].strip()
+        if typed.isdecimal():
+            count = int(typed)
+            if count > self.MAX_COUNT:
+                raise forms.ValidationError(f"Enter at most {self.MAX_COUNT}.")
+            return count
+        validate_email(typed)
+        return typed
 
 
-class FollowUpForm(forms.Form):
+class FaxSenderForm(FollowUpTestForm):
+    """The same choice for faxes, saying which ones either answer sends."""
+
+    email = forms.CharField(
+        required=True,
+        label="Email address, or how many faxes to send",
+        help_text=(
+            "Sends only faxes the person asked us to send that never went out, "
+            "from the last 30 days, oldest first. Each takes a few minutes, and "
+            "the result shows once they finish. Anything older is in the fax "
+            "queue on the status page. A number can be at most "
+            f"{FollowUpTestForm.MAX_COUNT}."
+        ),
+    )
+
+
+class ThankyouLeadForm(forms.Form):
+    """The professional signup to thank. One address and never a number: staff
+    review each signup before it gets a thank-you."""
+
+    email = forms.EmailField(
+        label="Email address of the signup",
+        help_text="You'll see the signup and confirm before anything is sent.",
+    )
+
+
+class FollowUpForm(StyledWidgetsMixin, forms.Form):
+    # Each answer is read as an AppealOutcome through
+    # models._FOLLOWUP_ANSWER_OUTCOMES: add a new answer there too, or it is
+    # stored as "other".
     Appeal_Result_Choices = [
-        ("Do not wish to disclose", "Do not wish to disclose"),
-        ("No Appeal Sent", "No Appeal Sent"),
-        ("Yes", "Yes"),
-        ("Partial", "Partial"),
-        ("No", "No"),
-        ("Do not know yet", "Do not know yet"),
-        ("Other", "Other -- see comments"),
+        ("Yes", "Yes, we won"),
+        ("Partial", "We won in part"),
+        ("No", "No, it was denied again"),
+        ("Do not know yet", "Still waiting for an answer"),
+        ("No Appeal Sent", "I haven't sent an appeal"),
+        ("Other", "Something else (please explain below)"),
+        ("Do not wish to disclose", "I'd rather not say"),
     ]
 
     uuid = forms.UUIDField(required=True, widget=forms.HiddenInput)
     follow_up_semi_sekret = forms.CharField(required=True, widget=forms.HiddenInput)
     hashed_email = forms.CharField(required=True, widget=forms.HiddenInput)
+    # Radio buttons with none picked, so a form sent without touching one says
+    # nothing rather than whichever answer happened to be listed first.
+    appeal_result = forms.ChoiceField(
+        choices=Appeal_Result_Choices,
+        required=False,
+        label="Did your appeal win?",
+        widget=RadioList,
+    )
+    letter_sent = forms.ChoiceField(
+        choices=LetterSent.choices,
+        required=False,
+        label="Which letter did you send?",
+        widget=RadioList,
+    )
     user_comments = forms.CharField(
-        required=False, widget=forms.Textarea(attrs={"cols": 80, "rows": 5})
+        required=False,
+        widget=forms.Textarea(attrs={"cols": 80, "rows": 5}),
+        label="Anything else you'd like to tell us?",
     )
     quote = forms.CharField(
         required=False,
@@ -1002,7 +1195,6 @@ class FollowUpForm(forms.Form):
     email = forms.CharField(
         required=False, label="Your email if we can follow-up with you more"
     )
-    appeal_result = forms.ChoiceField(choices=Appeal_Result_Choices, required=False)
     medicare_someone_to_help = forms.BooleanField(
         required=False,
         label="If you have a medicare plan, would you be interested in someone handling the appeal process for you?",

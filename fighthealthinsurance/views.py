@@ -38,7 +38,6 @@ from django.template.response import SimpleTemplateResponse
 from django.template import loader
 from django.urls import reverse
 from django.utils.decorators import classonlymethod, method_decorator
-from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.views import View, generic
 from django.utils.cache import get_max_age, patch_cache_control
@@ -114,15 +113,16 @@ from fighthealthinsurance.models import (
     UsedDeleteToken,
     StripeRecoveryInfo,
 )
-from fighthealthinsurance.type_utils import User
 from fighthealthinsurance.email_utils import is_blocked_email
 from fighthealthinsurance.static_data import read_static_text
 from fighthealthinsurance.utils import (
+    avoiding_the_bills_page_enabled,
     denial_watch_page_enabled,
     is_valid_denial_id,
     ai_assistants_page_enabled,
     medicaid_eligibility_page_enabled,
     build_fallback_email,
+    describe_error_for_logging,
     mask_email_for_logging,
 )
 
@@ -250,6 +250,15 @@ class FollowUpView(generic.FormView):
 
     template_name = "followup.html"
     form_class = core_forms.FollowUpForm
+    # The address opens the case, so the page and its thank-you, shown at the
+    # same address, load no outside tags and pass it on to no other page.
+    extra_context = {"no_third_party_scripts": True}
+
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        # Not no-referrer: the form's POST would fail Django's CSRF check.
+        response["Referrer-Policy"] = "strict-origin"
+        return response
 
     def post(self, request, *args, **kwargs):
         # Counted before any file is checked.
@@ -276,11 +285,18 @@ class FollowUpView(generic.FormView):
             from django.http import Http404
 
             raise Http404("Could not find denial for follow-up link")
-        return self.kwargs
+        initial = dict(self.kwargs)
+        if self.request.method == "GET":
+            # The follow-up emails' answer links fill the answer in; only
+            # sending the form stores it, since mail scanners open links.
+            initial["appeal_result"] = models.AppealOutcome.followup_answer_for(
+                self.request.GET.get("result")
+            )
+        return initial
 
     def form_valid(self, form):
         common_view_logic.FollowUpHelper.store_follow_up_result(**form.cleaned_data)
-        return render(self.request, "followup_thankyou.html")
+        return render(self.request, "followup_thankyou.html", self.extra_context)
 
 
 def _pro_signup_redirect() -> HttpResponseRedirect:
@@ -946,6 +962,71 @@ class WhoOwnsCareView(StaticIshView):
         context = super().get_context_data(**kwargs)
         context["oc"] = owner_types_numbers()
         context["pe_lookup"] = private_equity_lookup_summary()
+        return context
+
+
+class StagedPageView(StaticIshView):
+    """A page that serves 404 until ``page_enabled`` says it is live.
+
+    The check wraps the cached view, not ``get``, for the reasons
+    MedicaidEligibilityView gives: switching the page off takes effect at
+    once even with a cached 200, and OPTIONS can't find the route either.
+    """
+
+    @staticmethod
+    def page_enabled() -> bool:
+        raise NotImplementedError
+
+    @classonlymethod
+    def as_view(  # type: ignore[override]
+        cls, **initkwargs: typing.Any
+    ) -> typing.Callable[..., HttpResponseBase]:
+        cached_view = super().as_view(**initkwargs)
+
+        @functools.wraps(cached_view)
+        def view(
+            request: HttpRequest, *args: typing.Any, **kwargs: typing.Any
+        ) -> HttpResponseBase:
+            if not cls.page_enabled():
+                raise Http404("This page is not available yet.")
+            return cached_view(request, *args, **kwargs)
+
+        return view
+
+
+class AvoidingTheBillsView(StagedPageView):
+    """Avoiding the Bills, the insurance navigation page: staying in network
+    before care, the rules and letters for when a network fails you, care
+    that charges by income, and which hospitals report a private equity
+    owner. Very early, so staged behind AVOIDING_THE_BILLS_PAGE_ENABLED; its
+    rules and letters live in avoiding_bills."""
+
+    template_name = "avoiding_the_bills.html"
+
+    @staticmethod
+    def page_enabled() -> bool:
+        return avoiding_the_bills_page_enabled()
+
+    def get_context_data(self, **kwargs):
+        from fighthealthinsurance import avoiding_bills
+        from fighthealthinsurance.hospital_ownership import load_ownership
+
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = avoiding_bills.PAGE_TITLE
+        context["protections"] = avoiding_bills.PROTECTIONS
+        context["call_script"] = avoiding_bills.CALL_SCRIPT
+        context["evidence_checklist"] = avoiding_bills.EVIDENCE_CHECKLIST
+        context["reminders"] = avoiding_bills.REMINDERS
+        # Keyed for the template: a hyphen can't appear in a template lookup.
+        context["letters"] = {
+            slug.replace("-", "_"): letter
+            for slug, letter in avoiding_bills.letters_by_slug().items()
+        }
+        context["chat_slug"] = avoiding_bills.CHAT_SLUG
+        context["emergency_rules"] = avoiding_bills.EMERGENCY_RULES
+        context["lower_cost_care"] = avoiding_bills.LOWER_COST_CARE
+        context["health_center_finder_url"] = avoiding_bills.HEALTH_CENTER_FINDER_URL
+        context["ownership"] = load_ownership()
         return context
 
 
@@ -2391,6 +2472,7 @@ class ChooseAppeal(View):
                 "user_email": form.cleaned_data["email"],
                 "denial_id": form.cleaned_data["denial_id"],
                 "semi_sekret": form.cleaned_data["semi_sekret"],
+                "follow_up_path": denial and denial.follow_up_path(),
                 "appeal_info_extract": appeal_info_extracted,
                 "fax_form": fax_form,
                 "current_step": 8,
@@ -2714,6 +2796,9 @@ class GenerateEscalationPacket(View):
         from fighthealthinsurance.escalation_addresses import (
             RECIPIENT_DOI,
             get_recipients_for_denial,
+            medicaid_plan_needs_state,
+            public_plan_overseer,
+            state_regulator_applies,
         )
         from fighthealthinsurance.state_help import (
             get_state_help_by_abbreviation,
@@ -2728,30 +2813,34 @@ class GenerateEscalationPacket(View):
 
         recipients = get_recipients_for_denial(denial)
         has_doi = any(r.recipient_type == RECIPIENT_DOI for r in recipients)
+        # Medicaid needs a state to name its agency. For Medicare and the like
+        # a state changes nothing, so the page doesn't ask for one.
+        for_medicaid = medicaid_plan_needs_state(denial)
+        wants_state = for_medicaid or (not has_doi and state_regulator_applies(denial))
         # The page's state picker posts back here. It only fills a state we
         # could not use: a stale picker from another tab never overwrites
-        # one the packet already drafts for (the stream reuses a drafted
-        # letter by recipient type, so it would name one state and send the
-        # other's letter). A known state is saved on the denial, both the
-        # column of record and its mirror as the review page does, because
-        # the streaming backend recomputes the recipients from the row.
+        # one the packet already drafts for. A known state is saved on the
+        # denial, both the column of record and its mirror as the review page
+        # does, because the streaming backend recomputes the recipients from
+        # the row.
         picked = (picked_state or "").strip().upper()
         if (
             picked
-            and not has_doi
+            and wants_state
             and get_state_help_by_abbreviation(picked) is not None
         ):
             denial.your_state = picked
             denial.state = picked
             denial.save(update_fields=["your_state", "state"])
             recipients = get_recipients_for_denial(denial)
-            has_doi = any(r.recipient_type == RECIPIENT_DOI for r in recipients)
+            # A known state is all the page was missing.
+            wants_state = False
         # No state on file means no Department of Insurance letter; offer
         # the states so the person can add one instead of losing it.
         state_choices = (
-            []
-            if has_doi
-            else [(s.abbreviation, s.name) for s in get_states_sorted_by_name()]
+            [(s.abbreviation, s.name) for s in get_states_sorted_by_name()]
+            if wants_state
+            else []
         )
         recipients_for_template = [
             {
@@ -2780,6 +2869,8 @@ class GenerateEscalationPacket(View):
                 "recipients": recipients_for_template,
                 "recipients_count": len(recipients_for_template),
                 "state_choices": state_choices,
+                "state_for_medicaid": for_medicaid,
+                "overseer": public_plan_overseer(denial),
                 "back_url": build_back_url(
                     request, "generate_appeal", denial_id, email, semi_sekret
                 ),
@@ -2825,7 +2916,31 @@ class ChooseEscalationLetter(View):
         if escalation is None:
             return HttpResponseRedirect(reverse("scan"))
 
-        from fighthealthinsurance.escalation_addresses import sanitize_http_url
+        from fighthealthinsurance.escalation_addresses import (
+            get_recipients_for_denial,
+            sanitize_http_url,
+        )
+
+        # Who we'd send this kind of letter to today. The draft can be older
+        # than that: saved from a page left open, or its details not refreshed.
+        current = next(
+            (
+                r
+                for r in get_recipients_for_denial(escalation.for_denial)
+                if r.recipient_type == escalation.recipient_type
+                and r.name == escalation.recipient_name
+            ),
+            None,
+        )
+        address, phone, url = (
+            (current.address, current.phone, current.url)
+            if current
+            else (
+                escalation.recipient_address,
+                escalation.recipient_phone,
+                escalation.recipient_url,
+            )
+        )
 
         return render(
             request,
@@ -2833,11 +2948,12 @@ class ChooseEscalationLetter(View):
             context={
                 "letter_text": escalation.letter_text,
                 "recipient_name": escalation.recipient_name,
-                "recipient_address": escalation.recipient_address,
-                "recipient_phone": escalation.recipient_phone,
+                "recipient_is_current": current is not None,
+                "recipient_address": address,
+                "recipient_phone": phone,
                 # The stored URL is linkified in the template; never render
                 # a non-http(s) scheme as a clickable link.
-                "recipient_url": sanitize_http_url(escalation.recipient_url),
+                "recipient_url": sanitize_http_url(url),
                 "recipient_type": escalation.recipient_type,
                 "user_email": cleaned["email"],
                 "denial_id": cleaned["denial_id"],
@@ -4273,7 +4389,9 @@ class StripeWebhookView(View):
         try:
             return self.do_post(request)
         except Exception as e:
-            logger.opt(exception=True).error("Error processing Stripe webhook")
+            logger.opt(exception=True).error(
+                f"Error processing Stripe webhook: {describe_error_for_logging(e)}"
+            )
             return HttpResponse(status=500)
 
     def do_post(self, request):

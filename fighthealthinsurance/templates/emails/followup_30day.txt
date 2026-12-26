@@ -16,7 +16,7 @@ Insurance companies count on people giving up. Persistence matters: many appeals
 
 {% endif %}Please tell us how things are going. Your feedback helps us track outcomes and improve our service for everyone.
 
-Share an update:
+{% if selected_appeal or generated_proposals %}{% include "emails/partials/outcome_links.txt" %}{% endif %}Share an update:
 {{ followup_link }}
 
 {% include "emails/partials/patients_union.txt" %}{% include "emails/partials/how_to_help.txt" %}

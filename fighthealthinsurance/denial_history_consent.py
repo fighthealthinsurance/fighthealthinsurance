@@ -56,11 +56,6 @@ def history_may_be_used(denial) -> bool:
     return bool(answer)
 
 
-def has_been_asked(denial) -> bool:
-    """Whether this case has an answer on record at all."""
-    return getattr(denial, "health_history_consent", None) is not None
-
-
 def history_may_be_used_now(denial) -> bool:
     """The answer as the database holds it, for a synchronous caller.
 

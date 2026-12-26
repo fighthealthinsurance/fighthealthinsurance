@@ -223,7 +223,12 @@ class AppealTool(BaseTool):
                 if user and user.email:
                     hashed_email = Denial.get_hashed_email(user.email)
             denial = await Denial.objects.acreate(
-                creating_professional=pro_user, hashed_email=hashed_email
+                creating_professional=pro_user,
+                hashed_email=hashed_email,
+                # The network the person is chatting from, as the web form
+                # records it for the denials it creates.
+                asn=chat.asn,
+                asn_name=chat.asn_name,
             )
             appeal = await Appeal.objects.acreate(
                 chat=chat,

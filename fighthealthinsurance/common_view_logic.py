@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from fighthealthinsurance.pharmacy_coupon_detector import (
         PharmacyCouponSuggestion,
     )
-from urllib.parse import urlencode
 
 from django.conf import settings
 from django.utils import timezone
@@ -54,7 +53,6 @@ from django.urls import reverse
 from django.utils.html import format_html, escape as html_escape
 
 import asyncstdlib as a
-import ray
 import uszipcode
 from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
@@ -62,14 +60,12 @@ from channels.db import database_sync_to_async
 from fighthealthinsurance import generation_lease
 from fighthealthinsurance.denial_history_consent import (
     DERIVED_FROM_HEALTH_HISTORY,
-    history_may_be_used,
 )
 from fighthealthinsurance.appeal_fingerprints import fingerprint_text
 from fighthealthinsurance.exceptions import AppealAssemblyError
 from fighthealthinsurance.pdf_text import amerge_pdfs
 from loguru import logger
 
-from fhi_users import emails as fhi_emails
 from fhi_users.audit import TrackingInfo
 from fhi_users.models import ProfessionalUser, UserDomain
 from fighthealthinsurance import regulator_routing
@@ -79,7 +75,6 @@ from fighthealthinsurance.exec import bridge_executor
 from fighthealthinsurance.context_utils import (
     attach_supplemental_to_citations,
     CONTEXT_LEVEL_TEMPLATE,
-    CONTEXT_LEVEL_SPECULATIVE,
     CONTEXT_LEVEL_SYNTHESIZED,
     CONTEXT_LEVEL_TIER1_SHED,
     CONTEXT_LEVEL_TIER2_SHED,
@@ -97,7 +92,6 @@ from fighthealthinsurance.denials.algorithmic_review_detector import (
     detect_algorithmic_review_terms,
     render_template_blocks,
 )
-from fighthealthinsurance.fax_actor_ref import fax_actor_ref
 from fighthealthinsurance.letter_openings import (
     readdress_review_board_salutation,
 )
@@ -115,6 +109,7 @@ from fighthealthinsurance.medical_code_extractor import (
 from fighthealthinsurance.ml import denial_triage, letter_quality, research_judging
 from fighthealthinsurance.ml import followup_questions, llm_usage, spend
 from fighthealthinsurance.ml.bad_output_utils import strip_boilerplate_service
+from fighthealthinsurance.ml.appeal_words import record_pick_safely
 from fighthealthinsurance.ml.serving_registry import aserving_id_for
 from fighthealthinsurance.reliability_events import capture_reliability_event
 from fighthealthinsurance.form_utils import *
@@ -141,10 +136,10 @@ from fighthealthinsurance.ml.ml_citations_helper import MLCitationsHelper
 from fighthealthinsurance.ml.imr_decision_retriever import IMRDecisionRetriever
 from fighthealthinsurance.ml.ml_plan_doc_helper import MLPlanDocHelper
 from fighthealthinsurance.models import *
-from fighthealthinsurance.process_denial import ProcessDenialCodes
 from fighthealthinsurance.rag_client import get_rag_context_for_denial
 from fighthealthinsurance.utils import (
     aget_related,
+    describe_error_for_logging,
     interleave_iterator_for_keep_alive,
     is_real_appeal,
     keepalive_frames,
@@ -1116,6 +1111,11 @@ def mark_proposal_chosen(
         serving_id=serving_id,
     )
     pa.save()
+    if not professional_pick:
+        # After the commit, so a failure cannot undo the pick. ``original`` is
+        # an earlier pick's copy on a re-pick, which is not a draft.
+        draft_id = original.pk if original and not original.chosen else None
+        transaction.on_commit(lambda: record_pick_safely(pa.pk, draft_id), robust=True)
     return pa
 
 
@@ -1404,6 +1404,7 @@ class FollowUpHelper:
         name_for_quote: Optional[str] = None,
         use_quote: bool = False,
         followup_documents=None,
+        letter_sent: Optional[str] = None,
     ):
         if followup_documents is None:
             followup_documents = []
@@ -1418,6 +1419,7 @@ class FollowUpHelper:
             raise Denial.DoesNotExist(
                 f"No denial for follow-up {uuid}/{follow_up_semi_sekret}"
             )
+        outcome = AppealOutcome.from_followup_answer(appeal_result)
         follow_up = FollowUp.objects.create(
             hashed_email=hashed_email,
             denial_id=denial,
@@ -1429,6 +1431,8 @@ class FollowUpHelper:
             quote=quote,
             user_comments=user_comments,
             appeal_result=appeal_result,
+            appeal_outcome=outcome,
+            letter_sent=letter_sent or None,
         )
         # If they asked for additional follow up, schedule from today
         # so they get a fresh round of check-ins rather than re-using
@@ -1446,9 +1450,10 @@ class FollowUpHelper:
             FollowUpDocuments.objects.create(
                 follow_up_document_enc=document, denial=denial, follow_up_id=follow_up
             )
-        denial.appeal_result = appeal_result or None
-        # Scoped, so a copy read earlier cannot write a withdrawn email back.
-        denial.save(update_fields=["appeal_result", "last_interaction"])
+        # Every follow-up is kept above; the denial keeps the most definite
+        # answer, so "do not know yet" at 90 days cannot erase a win
+        # reported at 30, and an unanswered question erases nothing.
+        denial.record_outcome(outcome, appeal_result=appeal_result)
         cls._notify_support_of_feedback(follow_up, denial)
 
     @staticmethod
@@ -1461,7 +1466,9 @@ class FollowUpHelper:
         body = (
             f"New feedback received via the follow-up webform.\n\n"
             f"Denial ID: {denial.denial_id}\n"
-            f"Appeal result: {denial.appeal_result or 'N/A'}\n"
+            # This reply's answer: the denial keeps an earlier, more definite
+            # one when this reply says less (Denial.record_outcome).
+            f"Appeal result: {follow_up.appeal_result or 'N/A'}\n"
             f"Admin: {admin_url}\n"
         )
         try:
@@ -1471,11 +1478,12 @@ class FollowUpHelper:
                 settings.DEFAULT_FROM_EMAIL,
                 ["support42@fighthealthinsurance.com"],
             )
-        except Exception:
+        except Exception as e:
             logger.opt(exception=True).error(
                 f"Error sending feedback notification email "
                 f"(denial_id={denial.denial_id}, "
-                f"followup_result_id={follow_up.followup_result_id})"
+                f"followup_result_id={follow_up.followup_result_id}): "
+                f"{describe_error_for_logging(e)}"
             )
 
 
@@ -1797,7 +1805,6 @@ class FindNextStepsHelper:
         ``qa_key_for_question``, not by field name, so the lookup by field
         name that the merge does never finds them.
         """
-        from django import forms
 
         answers: dict[str, str] = existing_answers or {}
         question_forms = []
@@ -2228,13 +2235,9 @@ class FindNextStepsHelper:
         elif emptied("date_of_service", date_of_service):
             denial.date_of_service = None
             changed_fields.add("date_of_service")
-        # This is unique to professional so using this for now to help specialize questions
-        prof_pov = denial.professional_to_finish
         if in_network is not None:
             denial.provider_in_network = in_network
             changed_fields.add("provider_in_network")
-            # If they know about in_network they are definitely a professional
-            prof_pov = True
             if "in_network" not in existing_answers:
                 existing_answers["in_network"] = str(in_network)
         if single_case is not None:
@@ -2890,7 +2893,6 @@ class DenialCreatorHelper:
     # filesystem: the deploy-time prefetch Job never ran.
     zip_engine: Any = None
     # Lazy load to avoid bootstrap problem w/new project
-    _codes_denial_processor = None
     _regex_src = None
     _all_denial_types = None
 
@@ -2899,12 +2901,6 @@ class DenialCreatorHelper:
         if cls.zip_engine is None:
             cls.zip_engine = uszipcode.search.SearchEngine()
         return cls.zip_engine
-
-    @classmethod
-    def codes_denial_processor(cls):
-        if cls._codes_denial_processor is None:
-            cls._codes_denial_processor = ProcessDenialCodes()
-        return cls._codes_denial_processor
 
     @classmethod
     async def regex_src(cls):
@@ -3527,7 +3523,6 @@ class DenialCreatorHelper:
                 denial.save(update_fields=["employer_name", "last_interaction"])
 
         denial_id = denial.denial_id
-        semi_sekret = denial.semi_sekret
 
         # The instant a new denial's text arrives, kick off a non-blocking,
         # no-deadline, internal-model-only precompute of bare candidate appeals
@@ -4815,7 +4810,7 @@ class DenialCreatorHelper:
                 if await cls._fill_if_empty(denial_id, "claim_id", claim_id):
                     return EXTRACTION_OUTCOME_FOUND
                 return EXTRACTION_OUTCOME_KEPT_EXISTING
-            logger.debug(f"Rejected claim ID extraction: {claim_id}")
+            logger.debug(f"Rejected claim ID extraction ({len(claim_id or '')} chars)")
             return EXTRACTION_OUTCOME_NOTHING_FOUND
         except Exception as e:
             logger.opt(exception=True).warning(
@@ -4884,7 +4879,6 @@ class DenialCreatorHelper:
         newly-extracted values, never against a value already saved on the
         denial.
         """
-        from fighthealthinsurance.models import InsuranceCompany, InsurancePlan
 
         denial = await Denial.objects.filter(denial_id=denial_id).aget()
 
@@ -6737,8 +6731,6 @@ class AppealsBackendHelper:
                         f"Failed to render specialized template {t.name}: {e}"
                     )
 
-        insurance_company = denial.insurance_company or "insurance company;"
-        claim_id = denial.claim_id or "YOURCLAIMIDGOESHERE"
         prefaces = []
         main = []
         footer = []
@@ -8494,18 +8486,22 @@ class EscalationPacketHelper:
         # navigating back to the page (e.g. via the "Back to all regulator
         # letters" button on the review screen, or a browser refresh) doesn't
         # burn fresh ML calls and accumulate duplicate draft rows.
-        recipient_types = [r.recipient_type for r in recipients]
+        # A draft is reused only for the recipient it is addressed to: the
+        # state regulator changes with the state or the plan.
+        name_by_type = {r.recipient_type: r.name for r in recipients}
         existing_by_type: dict[str, RegulatorEscalation] = {}
         async for esc in RegulatorEscalation.objects.filter(
             for_denial=denial,
             hashed_email=hashed_email,
-            recipient_type__in=recipient_types,
+            recipient_type__in=name_by_type,
         ).order_by("-created"):
             # Keep only the most recent draft per recipient type. Stop
             # as soon as every relevant type has been covered so we don't
             # scan unbounded history.
+            if esc.recipient_name != name_by_type[esc.recipient_type]:
+                continue
             existing_by_type.setdefault(esc.recipient_type, esc)
-            if len(existing_by_type) == len(recipient_types):
+            if len(existing_by_type) == len(name_by_type):
                 break
 
         needing_generation = [
@@ -8534,6 +8530,24 @@ class EscalationPacketHelper:
             existing = existing_by_type.get(recipient.recipient_type)
             if existing is None:
                 continue
+            # The letter is reused; where to send it is what we know now.
+            contact = {
+                "recipient_address": recipient.address,
+                "recipient_phone": recipient.phone,
+                "recipient_url": recipient.url,
+            }
+            if any(getattr(existing, k) != v for k, v in contact.items()):
+                for field, value in contact.items():
+                    setattr(existing, field, value)
+                try:
+                    await existing.asave(update_fields=[*contact, "mod_date"])
+                except Exception:
+                    # The person still gets their letter, with these details
+                    # on it; the next visit saves them again.
+                    logger.opt(exception=True).warning(
+                        f"could not refresh the {recipient.recipient_type} "
+                        "letter's contact details"
+                    )
             yield json.dumps(
                 {
                     "type": "letter",
@@ -8685,5 +8699,6 @@ class EscalationPacketHelper:
         escalation.letter_text = letter_text
         escalation.chosen = True
         escalation.edited = escalation.edited or was_edited
-        escalation.save()
+        # Only these: the packet page may be refreshing the contact details.
+        escalation.save(update_fields=["letter_text", "chosen", "edited", "mod_date"])
         return escalation

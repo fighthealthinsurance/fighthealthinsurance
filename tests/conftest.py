@@ -113,12 +113,15 @@ def _pandoc_pdf_failure(probe_path: str) -> str | None:
     """None if pandoc renders probe_path to a PDF with any engine production
     tries, else pandoc's error for its default engine, trimmed to the line
     that names the cause (LaTeX errors start with "!")."""
-    from fighthealthinsurance.utils import PANDOC_PDF_ENGINES, pandoc_convert_command
+    from fighthealthinsurance.utils import (
+        PANDOC_PDF_ENGINES,
+        pandoc_convert_command,
+        pandoc_engine_args,
+    )
 
     command = pandoc_convert_command(probe_path)
     for engine in PANDOC_PDF_ENGINES:
-        engine_args = [f"--pdf-engine={engine}"] if engine else []
-        result = _run_pandoc(command + engine_args)
+        result = _run_pandoc(command + pandoc_engine_args(engine))
         if result is not None and result.returncode == 0:
             return None
     result = _run_pandoc(command)
@@ -173,6 +176,53 @@ def pytest_configure(config):
         "CI) when no PDF engine on this machine can, decided lazily the first "
         "time such a test is about to run",
     )
+
+
+def _as_sendable(value):
+    """value if xdist can send it between processes as it is, else its repr.
+
+    Exact types: execnet refuses subclasses too, such as a StrEnum member.
+    """
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    return repr(value)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_report_to_serializable():
+    """Let subTest(day=some_date) run under xdist.
+
+    pytest 9.0 reports each subTest with its arguments, and an xdist worker
+    fails the test with a DumpError if one is a date, an enum or a model
+    instance. pytest 9.1 fixes this (pytest #13963), so drop this hook once
+    seleniumbase's pin lets us have it.
+    """
+    data = yield
+    context = data.get("_subtest.context") if data else None
+    if context:
+        context["msg"] = _as_sendable(context["msg"])
+        context["kwargs"] = {
+            name: _as_sendable(value) for name, value in context["kwargs"].items()
+        }
+    return data
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Show the first failure of each test that passed only on a retry.
+
+    tox retries once in some suites, and pytest-rerunfailures shows such a
+    test as an R and says no more, so a flaky one stays unseen. A test that
+    failed both times is in pytest's own list of failures.
+    """
+    stats = terminalreporter.stats
+    failed = {r.nodeid for key in ("failed", "error") for r in stats.get(key, ())}
+    retried = [r for r in stats.get("rerun", ()) if r.nodeid not in failed]
+    if not retried:
+        return
+    terminalreporter.section("passed only on a retry")
+    for report in retried:
+        terminalreporter.section(report.nodeid, sep="_")
+        terminalreporter.write_line(report.longreprtext)
 
 
 def pytest_runtest_setup(item):
@@ -351,7 +401,7 @@ def _drain_fire_and_forget_threads(_settle_thread_sensitive_db_work):
     e.g. chooser task prefill or chat context summaries -- in detached daemon
     threads. If one outlives the test that started it, its DB work can hold a
     table lock during the next test's fixture load, surfacing as a flaky
-    "database table is locked" in the parallel async suite. Joining outstanding
+    "database table is locked" in the parallel integration suite. Joining outstanding
     threads at teardown (which runs before the next class's setUpClass) keeps
     that work inside the test that started it. The per-thread timeout is a safety
     cap; leaked threads normally finish in milliseconds.
@@ -392,7 +442,7 @@ def _no_citation_registry_lookups():
     Citation generation now checks the identifiers in model-written
     citations against those registries (ml/citation_verification.py), and
     many tests feed backends that return DOIs. The checks are off unless a
-    test turns them on; tests/async-unit/test_citation_verification.py does,
+    test turns them on; tests/parallel-unit/test_citation_verification.py does,
     with the network faked.
     """
     from unittest.mock import patch
@@ -403,6 +453,27 @@ def _no_citation_registry_lookups():
         yield
         return
     with patch.object(citation_verification, "checks_enabled", return_value=False):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _no_rxnav_lookups():
+    """No test asks rxnav.nlm.nih.gov about a drug name.
+
+    A PubMed search first checks whether its words name a drug, so tests about
+    something else reached RxNav on the way. It answers here that they do not;
+    tests/parallel-unit/test_rxnorm_tools.py puts its own replies in.
+    """
+    from unittest.mock import patch
+
+    from tests.nih_fakes import rxnav_reply
+
+    try:
+        from fighthealthinsurance.rxnorm_tools import RxNormTools
+    except Exception:
+        yield
+        return
+    with patch.object(RxNormTools, "_fetch_json", rxnav_reply):
         yield
 
 

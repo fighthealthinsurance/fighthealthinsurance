@@ -1,0 +1,11 @@
+# Each Bootstrap class and data-bs attribute each file uses, and how
+# many times: the file, the name and the count, one to a line, sorted.
+# Read by test_bootstrap_ratchet.py, which fails when a use grows and
+# when a number here is above what the file really has. A template is
+# named by its path under fighthealthinsurance/templates, one of
+# fhi_users' by fhi_users/ and its path, and a script by static/js/ and
+# its name. A name a file does not list is at zero there.
+# After taking uses out, bring these down, from the top of the repository:
+#   python tests/parallel/test_bootstrap_ratchet.py --lower
+# That only lowers a number or drops a line. A use that has to grow is
+# raised here by hand, in the same commit, which says why.

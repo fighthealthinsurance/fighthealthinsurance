@@ -13,7 +13,7 @@ from typing import Optional
 # Matches: [pubmed query: terms], **pubmed_query: terms**, pubmedquery:[terms]
 # The chat system prompt advertises only **pubmed_query: terms**; the other
 # forms were advertised by earlier prompts and models still emit them, so
-# they stay accepted (tests/sync/test_chat_tools.py pins each one).
+# they stay accepted (tests/parallel/test_chat_tools.py pins each one).
 # Mirrors RXNORM_LOOKUP_REGEX: a leading `[`/`*` marker or a word boundary, a
 # MANDATORY colon, a non-greedy capture that stops at the closing wrapper /
 # newline / end-of-string, and an optional `[...]` around the terms (the
@@ -81,6 +81,11 @@ MEDICAID_GOV_LOOKUP_REGEX = r"(?:\*\*)?medicaid_gov_lookup\s*(\{[^}]*\})\s*(?:\*
 # Document fetcher tool - captures JSON with URL
 # Matches: fetch_doc {JSON} or **fetch_doc {JSON}**
 FETCH_DOC_REGEX = r"(?:\*\*)?fetch_doc\s*(\{[^}]*\})\s*(?:\*\*)?"
+
+# Link checker - captures JSON with a list of URLs
+# Matches: check_links {"urls": [...]} or **check_links {...}**. Checks that
+# links work before the model gives them to someone (link_check_tool).
+CHECK_LINKS_REGEX = r"(?:\*\*)?check_links\s*(\{[^}]*\})\s*(?:\*\*)?"
 
 # Stored-document search tool - captures JSON parameters
 # Matches: search_documents {JSON} or **search_documents {JSON}**, and the
@@ -180,6 +185,7 @@ ALL_TOOL_PATTERNS = [
     CREATE_OR_UPDATE_PRIOR_AUTH_REGEX,
     GENERATE_APPEAL_LETTER_REGEX,
     FETCH_DOC_REGEX,
+    CHECK_LINKS_REGEX,
     SEARCH_DOCUMENTS_REGEX,
     USPSTF_LOOKUP_REGEX,
     LOOKUP_PA_REQUIREMENT_REGEX,

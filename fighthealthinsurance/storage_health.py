@@ -9,9 +9,9 @@ others, and an object store that cannot be reached when the process starts
 is left out of the write path until the next restart.
 
 This module answers, from the process serving the page: which backends are in
-the write path, whether each answers, how full each disk is, whether each
-copy lives somewhere that outlasts the pod, whether a test write round-trips
-(only when asked), and whether recent documents have their copies.
+the write path, whether each answers, whether each copy lives somewhere that
+outlasts the pod, whether a test write round-trips (only when asked), and
+whether recent documents have their copies.
 
 A stored file's name is often a person's name, so it is never shown: a
 sampled file is named by its row and the keyed file_tag that log lines use.
@@ -19,7 +19,6 @@ sampled file is named by its row and the keyed file_tag that log lines use.
 
 import functools
 import os
-import shutil
 import threading
 import time
 import uuid
@@ -63,8 +62,6 @@ SLOT_NAMES = (
 REACH_TIMEOUT_S = 3.0
 EXISTS_TIMEOUT_S = 2.0
 WRITE_STEP_TIMEOUT_S = 5.0
-DISK_WARN_PERCENT = 85.0
-DISK_FAIL_PERCENT = 95.0
 #: Recent documents checked per file field, by default and at most.
 DEFAULT_SAMPLE = 3
 MAX_SAMPLE = 25
@@ -322,8 +319,8 @@ NO_OBJECT_STORE = "no object store"  # none is in the write path
 
 class _ProbePool:
     """Slots of its own for one kind of look at a backend, so that a slow
-    store never costs _probe's callers (has_bucket_copy, the shared files'
-    nightly check, the health page) one of theirs."""
+    store never costs _probe's callers (has_bucket_copy, the health page)
+    one of theirs."""
 
     def __init__(self, per_backend: int, thread_name: str):
         self.per_backend = per_backend
@@ -365,18 +362,24 @@ class _ProbePool:
         return cast(T, outcome["value"])
 
 
-#: bucket_copy_state's own slots, and the nightly check's for its looks at
-#: appeal plan files: two pools, apart from each other and from _probe's.
+#: bucket_copy_state's own slots, and the nightly check's for its listing:
+#: two pools, apart from each other and from _probe's. One listing slot per
+#: store, so a listing stuck from an earlier night leaves tonight's unknown
+#: rather than starting another.
 COPY_STATE_PROBES_PER_BACKEND = 2
-APPEAL_LOOKS_PER_BACKEND = 2
+FILE_CHECK_LISTINGS_PER_BACKEND = 1
 _copy_state_pool = _ProbePool(COPY_STATE_PROBES_PER_BACKEND, "copy-state-probe")
-_appeal_look_pool = _ProbePool(APPEAL_LOOKS_PER_BACKEND, "appeal-file-look")
+_file_check_pool = _ProbePool(FILE_CHECK_LISTINGS_PER_BACKEND, "file-check-listing")
 
 
-def appeal_file_look(backend: Storage, seconds: float, fn: Callable[[], T]) -> T:
-    """A read-only look at ``backend`` for the nightly check of appeal plan
-    files, on that check's own slots. Raises as _ProbePool.run does."""
-    return _appeal_look_pool.run(backend, seconds, fn)
+def file_check_sizes(
+    backend: Storage, seconds: float, names: Iterable[str]
+) -> Dict[str, int]:
+    """stored_sizes for the nightly file check, on that check's own slot,
+    waited for ``seconds`` at most. Raises as _ProbePool.run does."""
+    return _file_check_pool.run(
+        backend, seconds, functools.partial(stored_sizes, backend, list(names))
+    )
 
 
 def _copy_state_probe(backend: Storage, seconds: float, name: str) -> Optional[bool]:
@@ -432,44 +435,34 @@ def bucket_copy_state(
         return COPY_UNKNOWN
 
 
-def stored_length_and_tail(
-    backend: Storage, name: str, tail_bytes: int = 4
-) -> Optional[Tuple[int, bytes]]:
-    """The stored copy's length in bytes and its last ``tail_bytes``, as
-    stored (encrypted: nothing is decrypted), or None when the backend holds
-    no copy. An object store answers with its size and a ranged read of the
-    end, never the whole file. Raises when it cannot tell."""
+def stored_sizes(backend: Storage, names: Iterable[str]) -> Dict[str, int]:
+    """The stored size in bytes of each of ``names`` that ``backend`` holds,
+    as stored (encrypted: nothing is read or decrypted). A name it lacks is
+    left out. An object store is listed once, a request per thousand
+    objects, rather than asked about each file: per-file asks cost a
+    billed request each, and the nightly check asked two for every file. The
+    listing stops once every name is found. Another backend is asked for
+    each name. Raises when it cannot tell."""
+    wanted = set(names)
     store = _object_store(backend)
     if store is None:
-        if not backend.exists(name):
-            return None
-        size = int(backend.size(name))
-        with backend.open(name, "rb") as stored:
-            stored.seek(max(0, size - tail_bytes))
-            return size, bytes(stored.read(tail_bytes))
+        return {
+            name: int(backend.size(name)) for name in wanted if backend.exists(name)
+        }
     client, bucket = store
     sanitize = getattr(backend, "_sanitize_path", None)
-    key = sanitize(name) if callable(sanitize) else name
-    try:
-        stat = client.stat_object(bucket_name=bucket, object_name=key)
-    except Exception as e:
-        if getattr(e, "code", None) == "NoSuchKey":
-            return None
-        raise
-    size = int(stat.size or 0)
-    if not size:
-        return 0, b""
-    response = client.get_object(
-        bucket_name=bucket,
-        object_name=key,
-        offset=max(0, size - tail_bytes),
-        length=min(tail_bytes, size),
-    )
-    try:
-        return size, bytes(response.read())
-    finally:
-        response.close()
-        response.release_conn()
+    by_key = {(sanitize(name) if callable(sanitize) else name): name for name in wanted}
+    found: Dict[str, int] = {}
+    if not by_key:
+        return found
+    for obj in client.list_objects(bucket, recursive=True):
+        name = by_key.get(obj.object_name)
+        if name is None:
+            continue
+        found[name] = int(obj.size or 0)
+        if len(found) == len(by_key):
+            break
+    return found
 
 
 def check_reachable(
@@ -496,44 +489,11 @@ def check_reachable(
     return out
 
 
-def _disk(backend: Storage) -> Optional[Dict[str, Any]]:
-    """How full a filesystem backend's disk is; None for anything else.
-
-    A disk that answered the reachability probe but cannot be measured is
-    a warning with the reason, not a silent OK.
-    """
-    if not isinstance(backend, FileSystemStorage):
-        return None
-    try:
-        usage, _ = _probe(
-            backend,
-            REACH_TIMEOUT_S,
-            functools.partial(shutil.disk_usage, backend.location),
-        )
-    except OSError as e:  # TimeoutError included
-        return {"error": e.strerror or str(e), "level": WARN}
-    percent = round(100.0 * usage.used / usage.total, 1) if usage.total else 0.0
-    if percent >= DISK_FAIL_PERCENT:
-        level = FAIL
-    elif percent >= DISK_WARN_PERCENT:
-        level = WARN
-    else:
-        level = OK
-    return {
-        "total": usage.total,
-        "used": usage.used,
-        "free": usage.free,
-        "percent": percent,
-        "level": level,
-    }
-
-
 def backend_rows(storage: Optional[CombinedStorage]) -> List[Dict[str, Any]]:
     """One row per backend in the write path, checked live."""
     rows: List[Dict[str, Any]] = []
     for index, backend in enumerate(storage.backends if storage else []):
         reach = check_reachable(backend)
-        disk = _disk(backend) if reach["ok"] else None
         where = placement(backend)
         rows.append(
             {
@@ -544,8 +504,7 @@ def backend_rows(storage: Optional[CombinedStorage]) -> List[Dict[str, Any]]:
                 "placement": where,
                 "off_disk": where in (OBJECT_STORE, OWN_MOUNT),
                 "reach": reach,
-                "disk": disk,
-                "level": FAIL if not reach["ok"] else (disk or {}).get("level", OK),
+                "level": OK if reach["ok"] else FAIL,
             }
         )
     return rows
@@ -555,14 +514,22 @@ def unconfigured_slots() -> List[Dict[str, Any]]:
     """The slots left out of the write path, and whether that is a problem.
 
     An object store whose endpoint is set but which is left out could not
-    be reached when this process started, and stays out until it restarts.
+    be reached when this process started. CombinedStorage tries it again as
+    files are saved and opened; once it is back it is not listed here.
     """
     out: List[Dict[str, Any]] = []
+    storage = stored_file_storage()
+    has_store = any(
+        not isinstance(b, FileSystemStorage)
+        for b in (storage.backends if storage else [])
+    )
     endpoint = getattr(settings, "MINIO_STORAGE_ENDPOINT", None)
     for slot in SLOT_NAMES:
         if getattr(settings, slot, None) is not None:
             continue
         if slot == "EXTERNAL_STORAGE_B" and endpoint:
+            if has_store:
+                continue
             out.append(
                 {
                     "label": slot,
@@ -571,7 +538,8 @@ def unconfigured_slots() -> List[Dict[str, Any]]:
                         f"Configured for the object store at {endpoint}, which did "
                         "not answer when this process started, so it is not in the "
                         "write path: documents uploaded here get no object-store "
-                        "copy until this process restarts."
+                        "copy until it answers. It is tried again as files are "
+                        "saved and opened."
                     ),
                 }
             )
@@ -721,11 +689,6 @@ def problems(
                 f"{r['label']} does not answer ({r['reach']['error']}): "
                 "uploads get no copy there.",
             )
-        disk = r["disk"]
-        if disk and disk.get("error"):
-            add(WARN, f"{r['label']}'s disk usage could not be read: {disk['error']}.")
-        elif disk and disk["level"] != OK:
-            add(disk["level"], f"{r['label']}'s disk is {disk['percent']}% full.")
     for slot in unconfigured:
         if slot["level"] == FAIL:
             add(FAIL, f"{slot['label']}: {slot['note']}")

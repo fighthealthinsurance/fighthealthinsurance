@@ -93,7 +93,7 @@
       <li>
         <a href="{% url 'storage_health' %}">
           <strong>Storage Health</strong>
-          <div class="link-description">Every backend uploads are written to: whether it answers, how full its disk is, whether its copies outlast the pod, a write test on request, and whether recent documents have a copy off the app's disk</div>
+          <div class="link-description">Every backend uploads are written to: whether it answers, whether its copies outlast the pod, a write test on request, and whether recent documents have a copy off the app's disk</div>
         </a>
       </li>
       <li>
@@ -121,6 +121,12 @@
     <h2>📧 Email &amp; Communication</h2>
     <ul class="link-list">
       <li>
+        <a href="{% url 'unsent_emails' %}">
+          <strong>Emails That Didn't Send ({{ unsent_email_count }} waiting)</strong>
+          <div class="link-description">See why each one failed, and send it again</div>
+        </a>
+      </li>
+      <li>
         <a href="{% url 'send_mailing_list_mail' %}">
           <strong>Send Mailing List Email</strong>
           <div class="link-description">Send emails to all mailing list subscribers with HTML and text versions</div>
@@ -146,20 +152,20 @@
       </li>
       <li>
         <a href="/timbit/help/followup_sender_test">
-          <strong>Follow-up Email Sender Test</strong>
-          <div class="link-description">Test the follow-up email sender functionality</div>
+          <strong>Send Follow-up Emails</strong>
+          <div class="link-description">Send follow-up emails that are due: to one address, or a number of them</div>
         </a>
       </li>
       <li>
         <a href="/timbit/help/thankyou_sender_test">
-          <strong>Thank You Email Sender Test</strong>
-          <div class="link-description">Test the thank you email sender functionality</div>
+          <strong>Thank a Professional Signup</strong>
+          <div class="link-description">Find a professional signup by email address, then review it and send the thank-you email</div>
         </a>
       </li>
       <li>
         <a href="/timbit/help/followup_fax_test">
-          <strong>Follow-up Fax Sender Test</strong>
-          <div class="link-description">Test the follow-up fax sender functionality</div>
+          <strong>Send Waiting Faxes</strong>
+          <div class="link-description">Send faxes people asked for that never went out: one person's, or a number of them</div>
         </a>
       </li>
     </ul>
@@ -230,14 +236,26 @@
       </li>
       <li>
         <a href="{% url 'charts:procedures_denied_chart' %}">
-          <strong>Procedures Denied Chart</strong>
-          <div class="link-description">View chart of denied procedures</div>
+          <strong>Procedures Denied Chart (as entered)</strong>
+          <div class="link-description">View chart of denied procedures, as people entered them</div>
+        </a>
+      </li>
+      <li>
+        <a href="{% url 'charts:procedures_denied_normalized_chart' %}">
+          <strong>Procedures Denied Chart (normalized)</strong>
+          <div class="link-description">View chart of denied procedures, with different spellings grouped together</div>
         </a>
       </li>
       <li>
         <a href="{% url 'charts:signup_abandonment_chart' %}">
           <strong>Signup Abandonment Chart</strong>
           <div class="link-description">View where abandoned professional signups are from (state/city) and when they happened</div>
+        </a>
+      </li>
+      <li>
+        <a href="{% url 'appeal_outcomes' %}">
+          <strong>Appeal Outcomes</strong>
+          <div class="link-description">How often appeals win as people report back: the success rate, how many people tell us, and the rate by month, model, prompt, insurer and denial reason, and the words that go with winning letters</div>
         </a>
       </li>
       <li>
@@ -260,6 +278,18 @@
       </li>
       {% endif %}
       <li>
+        <a href="{% url 'insurer_scoreboard' %}">
+          <strong>Insurer Scoreboard</strong>
+          <div class="link-description">Which insurers denied the most colonoscopies in a month, as counted and per million members, and the worst insurer overall by the denials people bring us</div>
+        </a>
+      </li>
+      <li>
+        <a href="{% url 'bullshit_denials' %}">
+          <strong>Most Bullshit Denials</strong>
+          <div class="link-description">The least defensible denials, rated offline by our own models, from people who let us keep their email, so we can ask to share them without their name</div>
+        </a>
+      </li>
+      <li>
         <a href="{% url 'plan_documents_dashboard' %}">
           <strong>Plan Documents Dashboard</strong>
           <div class="link-description">How close the share page is to its goal of 100 employer plans and at what pace, shares each week and where they came from, how far the shared files' reading is, today's budgets, and the plan documents uploaded for appeals and Explain Policy</div>
@@ -274,6 +304,18 @@
     </ul>
   </div>
   
+  <div class="dashboard-section">
+    <h2>🏥 Reference Data</h2>
+    <ul class="link-list">
+      <li>
+        <a href="{% url 'insurance_company_names' %}">
+          <strong>Insurance Company Names</strong>
+          <div class="link-description">Insurer names we could not match to a company on our list: match each to a company, add a new company, or mark it as not an insurer</div>
+        </a>
+      </li>
+    </ul>
+  </div>
+
   <div class="dashboard-section">
     <h2>📝 Letter Quality</h2>
     <ul class="link-list">

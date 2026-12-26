@@ -10,6 +10,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Count, Exists, IntegerField, Max, Min, OuterRef, Q
 from django.db.models.functions import Cast
 from django.db.utils import NotSupportedError
+from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
 
@@ -1076,29 +1077,59 @@ pubmed_article_export = _make_jsonl_export_view(
 )
 
 
+def _denied_procedure_denials():
+    """The denials both denied-procedures charts count."""
+    return (
+        Denial.objects.exclude(Q(hashed_email__in=_get_excluded_hashed_emails()))
+        .exclude(Q(procedure__isnull=True) | Q(procedure=""))
+        .order_by()
+    )
+
+
 @staff_member_required
 def procedures_denied_chart(request):
     """
-    Create a chart showing the count of each procedure that has been denied,
-    grouped together in a case-insensitive and space-insensitive way.
+    Chart the count of each denied procedure as entered, grouped together only
+    in a case-insensitive and space-insensitive way.
     """
-    # Get all denials with procedures that aren't empty or None
-    denials_with_procedures = (
-        Denial.objects.exclude(Q(hashed_email__in=_get_excluded_hashed_emails()))
-        .exclude(Q(procedure__isnull=True) | Q(procedure=""))
-        .values_list("procedure", flat=True)
+    procedure_counts = Counter(
+        " ".join(procedure.lower().split())
+        for procedure in _denied_procedure_denials().values_list("procedure", flat=True)
+    )
+    return _render_procedures_denied(
+        request,
+        procedure_counts,
+        version="as entered",
+        other=("charts:procedures_denied_normalized_chart", "normalized"),
     )
 
-    # Process procedures to normalize them (case insensitive, remove spaces)
-    procedure_counts = {}
-    for procedure in denials_with_procedures:
-        if procedure:
-            # Normalize the procedure name: lowercase and remove extra spaces
-            normalized_proc = " ".join(procedure.lower().split())
-            procedure_counts[normalized_proc] = (
-                procedure_counts.get(normalized_proc, 0) + 1
-            )
 
+@staff_member_required
+def procedures_denied_normalized_chart(request):
+    """
+    Chart the count of each denied procedure by Denial.normalized_procedure,
+    which the normalization backfill fills in (denied_item_normalization.py).
+    """
+    procedure_counts = Counter(
+        _denied_procedure_denials().values_list("normalized_procedure", flat=True)
+    )
+    # A non-answer such as "unknown", or a denial newer than the last run.
+    without = procedure_counts.pop(None, 0)
+    return _render_procedures_denied(
+        request,
+        procedure_counts,
+        version="normalized",
+        other=("charts:procedures_denied_chart", "as entered"),
+        note=(
+            f"Denials left out, with no normalized procedure: {without} (the "
+            "text names no procedure, or the backfill has not reached them yet)"
+        ),
+    )
+
+
+def _render_procedures_denied(request, procedure_counts, *, version, other, note=""):
+    """Render one version of the denied-procedures chart, with a link to the
+    ``other`` one, given as (url name, label)."""
     # Convert to DataFrame for visualization
     df = pd.DataFrame(
         {
@@ -1107,8 +1138,17 @@ def procedures_denied_chart(request):
         }
     )
 
+    other_url, other_label = other
+    context = {
+        "title": f"Denied Procedures Analysis ({version})",
+        "other_version_url": reverse(other_url),
+        "other_version_label": other_label,
+    }
+    note_html = f"<p>{note}</p>" if note else ""
+
     if df.empty:
-        return HttpResponse("No procedure data available.", content_type="text/plain")
+        context["totals_html"] = f"<p>No procedure data available.</p>{note_html}"
+        return render(request, "bokeh.html", context)
 
     # Sort by count in descending order
     df = df.sort_values("count", ascending=False)
@@ -1132,7 +1172,7 @@ def procedures_denied_chart(request):
 
     # Create a Bokeh figure
     p = figure(
-        title="Most Commonly Denied Procedures",
+        title=f"Most Commonly Denied Procedures ({version})",
         x_range=chart_df["procedure"].tolist(),
         height=500,
         width=800,
@@ -1177,8 +1217,8 @@ def procedures_denied_chart(request):
             "script": script,
             "div": div,
             "df_html": df_html,
-            "totals_html": totals_html,
-            "title": "Denied Procedures Analysis",
+            "totals_html": totals_html + note_html,
+            **context,
         },
     )
 

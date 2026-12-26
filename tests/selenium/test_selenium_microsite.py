@@ -66,7 +66,7 @@ class SeleniumTestMicrositeIntegration(
         self.assert_element("a.primary-cta")
 
         # Click "Start Your Appeal" button
-        self.click("a.primary-cta")
+        self.click_when_still("a.primary-cta")
 
         # Should be on the scan page with microsite parameters
         self.assert_title_eventually("Upload your Health Insurance Denial")

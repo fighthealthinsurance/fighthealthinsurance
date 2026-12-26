@@ -140,6 +140,13 @@ class TestUCRRefreshControllerDenialBatch(TransactionTestCase):
         processed, failed = asyncio.run(self.controller.refresh_denials_once())
         self.assertEqual(processed, 0)
 
+    def test_skips_denials_with_a_decided_outcome(self):
+        # A professional's recorded outcome sets no appeal_result.
+        denial = self._make_denial()
+        Denial.objects.filter(pk=denial.pk).update(appeal_outcome="lost")
+        processed, failed = asyncio.run(self.controller.refresh_denials_once())
+        self.assertEqual(processed, 0)
+
     def test_per_denial_failures_are_logged_not_raised(self):
         denial = self._make_denial()
 

@@ -31,7 +31,7 @@ import stat
 import zipfile
 import zlib
 from dataclasses import dataclass, field
-from typing import IO, Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator

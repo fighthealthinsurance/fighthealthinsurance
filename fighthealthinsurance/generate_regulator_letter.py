@@ -24,10 +24,13 @@ from typing import Any, Optional
 from loguru import logger
 
 from fighthealthinsurance.escalation_addresses import (
+    APPEAL_LEVEL_FINAL,
+    APPEAL_LEVEL_SECOND,
     RECIPIENT_DOI,
     RECIPIENT_DOL_EBSA,
     RECIPIENT_MEDICAL_DIRECTOR,
     EscalationRecipient,
+    appeal_level,
 )
 from fighthealthinsurance.context_utils import truncate_at_boundary
 from fighthealthinsurance.env_utils import get_env_variable
@@ -60,13 +63,13 @@ REGULATOR_LETTER_SYSTEM_PROMPT = (
 )
 
 _DOI_FRAMING = (
-    "Frame this letter as a complaint to the state Department of "
-    "Insurance / insurance commissioner. Politely ask the regulator to "
+    "Frame this letter as a complaint to the state's insurance "
+    "regulator. Politely ask the regulator to "
     "(1) investigate whether the plan complied with state and federal "
     "claims-handling rules, (2) confirm whether external (independent) "
     "medical review is available for this denial, and (3) require the "
-    "insurer to respond. Cite that internal appeals are being pursued "
-    "in parallel. Use a respectful, factual tone — this is a regulator, "
+    "insurer to respond. Say where the internal appeals stand, as given "
+    "below. Use a respectful, factual tone — this is a regulator, "
     "not the insurer."
 )
 
@@ -83,7 +86,7 @@ _DOL_EBSA_FRAMING = (
     "Frame this letter as a request for enforcement assistance to the "
     "U.S. Department of Labor's Employee Benefits Security "
     "Administration (EBSA). The plan appears to be an ERISA-covered "
-    "self-funded employer plan. You may reference the ERISA "
+    "employer or union plan. You may reference the ERISA "
     "claims-and-appeals regulations at 29 C.F.R. § 2560.503-1 (ERISA "
     "§ 503); summarize the denial and the specific provisions that may "
     "have been violated (e.g. failure to provide the specific reason for "
@@ -124,12 +127,29 @@ _DEFAULT_ASK = "a review of the denial"
 # Human-readable roles; the internal codes ("doi", "dol_ebsa") mean nothing
 # to the model.
 _ROLE_LABEL_BY_RECIPIENT_TYPE = {
-    RECIPIENT_DOI: "state insurance regulator (Department of Insurance)",
+    RECIPIENT_DOI: "state insurance regulator",
     RECIPIENT_MEDICAL_DIRECTOR: "the health plan's medical director",
     RECIPIENT_DOL_EBSA: (
         "U.S. Department of Labor, Employee Benefits Security Administration"
     ),
 }
+
+# Where the internal appeals stand (escalation_addresses.appeal_level). A
+# letter after the insurer's final word must not say an appeal is pending.
+_APPEAL_STATUS_BY_LEVEL = {
+    APPEAL_LEVEL_FINAL: (
+        "The denial letter reads like the plan's final decision on its "
+        "internal appeals. Do NOT say that an internal appeal is pending or "
+        "being pursued."
+    ),
+    APPEAL_LEVEL_SECOND: (
+        "The plan has already turned down one internal appeal, and a further "
+        "internal appeal is being pursued in parallel with this letter."
+    ),
+}
+_DEFAULT_APPEAL_STATUS = (
+    "An internal appeal is being pursued in parallel with this letter."
+)
 
 # How much of the denial letter to quote. Cut at a sentence/paragraph
 # boundary so the excerpt reads as a coherent document, not a torn page.
@@ -206,22 +226,33 @@ def make_regulator_letter_prompt(
         extras.append(f"- Plan ID: {plan_id}")
 
     extras_block = "\n".join(extras)
+    if recipient.address:
+        address = recipient.address
+    elif recipient.recipient_type == RECIPIENT_DOI:
+        # Filed on the regulator's complaint page (escalation_addresses).
+        address = "(none: this goes in through their website, so leave it out)"
+    else:
+        address = "(see denial letter for address)"
+    appeal_status = _APPEAL_STATUS_BY_LEVEL.get(
+        appeal_level(denial) or "", _DEFAULT_APPEAL_STATUS
+    )
 
     qa_context = getattr(denial, "qa_context", "") or ""
     denial_text = getattr(denial, "denial_text", "") or ""
     denial_excerpt = truncate_at_boundary(denial_text, DENIAL_EXCERPT_MAX_CHARS)
 
     prompt = f"""\
-Write a one-page cover letter from {author} to the recipient below,
-accompanying a parallel internal appeal that is already being pursued.
+Write a one-page cover letter from {author} to the recipient below.
 The letter should fit on a single page and be ready to print and mail
 or fax.
 
 Recipient: {recipient.name}
 Recipient role: {role_label}
-Recipient address: {recipient.address or "(see denial letter for address)"}
+Recipient address: {address}
 
 {framing}
+
+Where the internal appeals stand: {appeal_status}
 
 Important rules:
 - Do NOT fabricate citations, statutes, regulations, study names, or

@@ -18,20 +18,6 @@ class LoginForm(forms.Form):
         return phone
 
 
-class TOTPForm(forms.Form):
-    username = forms.CharField(required=True)
-    # We need one of the domain or phone to be not null
-    domain = forms.CharField(required=False)
-    phone = forms.CharField(required=False)
-    totp = forms.CharField(required=True)
-
-    def clean_phone(self):
-        phone = self.cleaned_data.get("phone")
-        if phone:
-            return normalize_phone_number(phone)
-        return phone
-
-
 class RequestPasswordResetForm(forms.Form):
     username = forms.CharField(required=True)
     domain = forms.CharField(required=False)
@@ -42,12 +28,6 @@ class RequestPasswordResetForm(forms.Form):
         if phone:
             return normalize_phone_number(phone)
         return phone
-
-
-class ChangePasswordForm(forms.Form):
-    old_password = forms.CharField(required=True)
-    new_password = forms.CharField(required=True)
-    confirm_new_password = forms.CharField(required=True)
 
 
 class FinishPasswordResetForm(forms.Form):

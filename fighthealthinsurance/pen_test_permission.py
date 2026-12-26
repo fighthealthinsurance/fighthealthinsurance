@@ -25,6 +25,7 @@ from fighthealthinsurance.constants import FHI_SUPPORT_EMAIL
 from fighthealthinsurance.middleware.PenTestWarningMiddleware import (
     is_authorized_pen_test,
 )
+from fighthealthinsurance.utils import describe_error_for_logging
 
 EVIL_ROBOT_ID_PATH = "/evil/robot-id"
 
@@ -81,8 +82,10 @@ def _email_alert(details: list[tuple[str, str]]) -> None:
             [FHI_SUPPORT_EMAIL],
             fail_silently=False,
         )
-    except Exception:
-        logger.opt(exception=True).error("Failed to send evil robot-id alert email")
+    except Exception as e:
+        logger.opt(exception=True).error(
+            f"Failed to send evil robot-id alert email: {describe_error_for_logging(e)}"
+        )
 
 
 @csrf_exempt

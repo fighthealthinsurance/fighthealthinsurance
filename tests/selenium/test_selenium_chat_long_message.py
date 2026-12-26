@@ -60,13 +60,13 @@ class SeleniumChatLongMessageTest(FHISeleniumBase, StaticLiveServerTestCase):
         self.type("input#store_city", "TestCity")
         self.type("input#store_state", "CA")
         self.type("input#store_zip", "12345")
-        self.click("input#tos")
-        self.click("input#privacy")
+        self.tick("input#tos")
+        self.tick("input#privacy")
 
     def _open_chat(self):
         self.open(f"{self.live_server_url}/chat-consent")
         self.fill_consent_form()
-        self.click("button[type='submit']")
+        self.click_when_still("button[type='submit']")
         self.wait_for_element_present("#chat-interface-root", timeout=_WAIT_TIMEOUT)
         self.wait_for_page_ready()
         # React mounts the input asynchronously after the JS bundle loads; retry

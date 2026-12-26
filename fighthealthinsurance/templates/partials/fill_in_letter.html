@@ -1,0 +1,13 @@
+{% comment %}
+One fill-in letter (avoiding_bills.Letter) in a read-only box, with a copy
+button the page's script reveals (it stays hidden without script, and the
+box can still be selected by hand). Expects ``letter``.
+{% endcomment %}
+<div class="fill-in-letter fhi-stack" id="letter-{{ letter.slug }}">
+    <p class="fhi-note"><strong>When to use it:</strong> {{ letter.when_to_use }}</p>
+    <p class="fhi-note"><strong>Applies to:</strong> {{ letter.reaches }}</p>
+    <label for="letter-text-{{ letter.slug }}" class="fhi-label">{{ letter.title }}</label>
+    <textarea id="letter-text-{{ letter.slug }}" class="fhi-field" rows="16" readonly>{{ letter.body }}</textarea>
+    <button type="button" class="fhi-button fhi-button-secondary copy-letter" data-letter="letter-text-{{ letter.slug }}" hidden>Copy the letter</button>
+    <p class="fhi-note copy-letter-status" role="status"></p>
+</div>

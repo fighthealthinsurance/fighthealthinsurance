@@ -6,10 +6,10 @@ extraction always failed, the exception was swallowed, and the feature silently
 yielded "".  These tests save a real encrypted PDF to ``plan_document_enc`` and
 assert the decrypted text is returned instead.
 
-These live in ``tests/sync/`` rather than ``tests/async/`` on purpose: they are
+These live in ``tests/sync/`` rather than ``tests/integration/`` on purpose: they are
 synchronous ``TransactionTestCase`` methods that drive the async helper via
 ``asyncio.run()``. ``TransactionTestCase`` truncates tables and cannot run under
-the async suite's parallel (``-n auto``) xdist workers, and the sync suite is
+the integration suite's parallel (``-n auto``) xdist workers, and the sync suite is
 where the ``asyncio.run()``-from-a-sync-test pattern belongs.
 """
 

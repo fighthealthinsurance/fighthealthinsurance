@@ -12,19 +12,19 @@ repository map), see [README.md](README.md).
 
 ## Non-negotiables
 
-- **Run tests only via tox** (`tox -e py313-django52-async-unit`, etc.).
+- **Run tests only via tox** (`tox -e py313-django52-parallel-unit`, etc.).
   Never invoke pytest directly or through `.tox/` virtualenv paths.
 - **Tests must be hermetic to credentials and live backends.** Never read
   real API keys, endpoints, or backend hosts from the surrounding
   environment, and never hardcode one into a test. A test needing a
   credential uses `patch.dict(os.environ, ...)` scoped to that test — never
   a module-level `os.environ[...]` write or `setdefault`, which leaks into
-  every later test in the process. The async-unit conftest scrubs the ML
+  every later test in the process. The parallel-unit conftest scrubs the ML
   provider env vars at collection start, and
   `test_ml_router.py::TestRouterHermeticity` fails if a backend registers
   from the environment anyway; when adding a new env-configured backend to
   `ml_models.py`, add its env vars to `_AMBIENT_BACKEND_ENV_VARS` in
-  `tests/async-unit/conftest.py`. A unit test that makes a real network
+  `tests/parallel-unit/conftest.py`. A unit test that makes a real network
   call to a provider is a bug, even when it passes.
 - **No secrets anywhere in the repo** — not in code, tests, fixtures,
   migrations, or docs, and not as "temporary" values written process-wide
@@ -46,5 +46,5 @@ repository map), see [README.md](README.md).
   the left-out ones), so the staff Experiments page (`/timbit/help/experiments`)
   shows it, and list in its `needs` any other setting it does nothing
   without. Remove a flag's entries when you remove the flag:
-  `tests/async-unit/test_run_local_experimental_flags.py` fails on a name
+  `tests/parallel-unit/test_run_local_experimental_flags.py` fails on a name
   `settings.py` no longer reads, or when the two lists disagree.

@@ -602,8 +602,8 @@ Explicit uploads take the same storage path under their own marker.
   user's own message, not the earlier follow-up prompt, whose results are
   already in the history -- quoting it labelled stale results as the
   user's and invited the model to act on them again.
-  tests/async-unit/test_document_search_prompts.py pins these texts to what
-  the handler accepts; tests/async/test_chat_long_message.py drives whole
+  tests/parallel-unit/test_document_search_prompts.py pins these texts to what
+  the handler accepts; tests/integration/test_chat_long_message.py drives whole
   turns over tests/policy_fixtures.py, a 46k-char policy whose rules sit
   past every preview, with a scripted agent that searches, retries, reads
   sections and answers.
@@ -699,6 +699,36 @@ names Medicare. The program names that drive all of this -- the prompt's
 reminder, the keyword that attaches the Medicaid tool blocks, the verdict
 filter, the request detector and `_normalize_state` -- come from one map in
 ml/medicaid_names.py.
+
+### Links the model gives, and the Avoiding the Bills block
+
+Models invent and misremember URLs, so every chat is told to check a link
+before giving it: `check_links {"urls": [...]}` (chat/tools/link_check_tool.py,
+up to 5 links a call, 6 calls a session). Each link comes back WORKS (2xx,
+with its page title, so the model can see it is the page it meant), BROKEN
+(no such host, 404 or 410, or a 2xx page titled "not found"; never given)
+or UNCONFIRMED (the site refused or failed the check, which many government
+and insurer sites do to automated requests; given only with a note that it
+couldn't be checked). It uses fetch_doc's SSRF guard (`validate_url`) on the
+first URL and every redirect, reads at most the first 64 KB of a page, keeps
+nothing, and logs only the scheme, path size and verdict. Its prompt entry
+is in every chat, so the Medicaid prompt's token ceiling in
+tests/parallel-unit/test_chat_context_budget.py was raised for it.
+
+A chat about networks, directories or surprise bills (keywords in
+avoiding_bills.NETWORK_KEYWORDS, matched against the message, the summary
+and the history the turn is given) also gets avoiding_bills.chat_prompt_block:
+the rules with their citations and which plans each reaches, the call
+script in short, the short versions of the page's reminders (taking an
+insurer is not being in network; the directory can be out of date, so
+record it), and the page's letters by title. The page (/avoiding-the-bills)
+and the block read the same module, so they can't disagree. The page is
+staged behind AVOIDING_THE_BILLS_PAGE_ENABLED (404 in production, on in
+Dev/Test); the block names it only while it is on, and otherwise just offers
+to draft the letters. Unlike the
+Medicaid decision, llm_client's full-history call doesn't pass this one
+down, so a mention only in older history drops the block on a truncated
+call; the context summary usually carries the topic.
 
 ## 7. Debuggability
 

@@ -39,7 +39,7 @@ def dedupe_recipients_by_email(recipients: Iterable[Recipient]) -> List[Recipien
 # ``logger`` travels with it, carrying whatever sinks the process has attached.
 # A stdlib logging.Handler owns a threading RLock, which does not pickle, and
 # the actor then cannot be created at all. See
-# tests/sync/test_actor_classes_survive_pickling.py.
+# tests/parallel/test_actor_classes_survive_pickling.py.
 
 
 @ray.remote(max_restarts=-1, max_task_retries=-1)
@@ -170,7 +170,10 @@ class MailingListActor:
         from django.core.mail import EmailMultiAlternatives, get_connection
 
         from fighthealthinsurance.email_utils import is_blocked_email
-        from fighthealthinsurance.utils import mask_email_for_logging
+        from fighthealthinsurance.utils import (
+            describe_error_for_logging,
+            mask_email_for_logging,
+        )
 
         sent_count = 0
         failed_count = 0
@@ -218,13 +221,15 @@ class MailingListActor:
                     failed_count += 1
                     masked_email = mask_email_for_logging(email)
                     logger.error(
-                        f"SMTP error sending {audience} email to {masked_email}: {e}"
+                        f"SMTP error sending {audience} email to {masked_email}: "
+                        f"{describe_error_for_logging(e, email)}"
                     )
                 except OSError as e:
                     failed_count += 1
                     masked_email = mask_email_for_logging(email)
                     logger.error(
-                        f"Connection error sending {audience} email to {masked_email}: {e}"
+                        f"Connection error sending {audience} email to {masked_email}: "
+                        f"{describe_error_for_logging(e, email)}"
                     )
         finally:
             connection.close()

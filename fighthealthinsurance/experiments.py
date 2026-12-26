@@ -8,7 +8,7 @@ but inert (a TypeSafe switch without TYPESAFE_API_KEY, say).
 
 scripts/run_local.sh keeps its own EXPERIMENTAL_FLAGS list for
 --all-experiments, since a shell script can't import this;
-tests/async-unit/test_run_local_experimental_flags.py fails when the two
+tests/parallel-unit/test_run_local_experimental_flags.py fails when the two
 disagree.
 """
 
@@ -62,6 +62,15 @@ EXPERIMENTS: Tuple[Experiment, ...] = (
         "out of the sitemap.",
         PAGES,
         live_check="fighthealthinsurance.utils.medicaid_eligibility_page_enabled",
+    ),
+    Experiment(
+        "AVOIDING_THE_BILLS_PAGE_ENABLED",
+        "Avoiding the Bills",
+        "The insurance navigation page, /avoiding-the-bills: checking a "
+        "network before care, fill-in letters, sliding-fee care and hospital "
+        "ownership. Off, it serves 404 and the chat doesn't mention it.",
+        PAGES,
+        live_check="fighthealthinsurance.utils.avoiding_the_bills_page_enabled",
     ),
     Experiment(
         "DENIAL_WATCH_PAGE_ENABLED",

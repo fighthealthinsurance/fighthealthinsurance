@@ -1,0 +1,172 @@
+{% comment %}
+The staff Appeal Outcomes page (appeal_outcomes.AppealOutcomesView), behind the
+staff login like the rest of timbit/help. One hue throughout: every mark is the
+same measure, a success rate.
+{% endcomment %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1100px; margin: 0 auto; padding: 20px; background: #f5f5f5; color: #222; }
+    h1 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+    h2 { color: #555; margin-top: 0; border-left: 4px solid #007bff; padding-left: 10px; }
+    h3 { color: #444; margin: 18px 0 6px 0; font-size: 1.05rem; }
+    a { color: #0056b3; }
+    .section { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); overflow-x: auto; }
+    .nav-back { display: inline-block; margin-bottom: 14px; color: #0056b3; text-decoration: none; }
+    .nav-back:hover { text-decoration: underline; }
+    .meta { color: #555; font-size: 0.9em; margin-bottom: 18px; }
+    .note { color: #555; font-size: 0.9em; margin: 6px 0 12px 0; }
+    .source-picker { margin: 0 0 14px 0; }
+    .source-picker select { padding: 4px 6px; font-size: 1rem; }
+    .hero { font-size: 2.6em; font-weight: bold; color: #333; margin: 0; }
+    .hero-label { color: #555; margin: 0 0 14px 0; }
+    .stat-grid { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+    .stat-card { flex: 1 1 130px; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 6px; padding: 12px 14px; }
+    .stat-card .value { font-size: 1.8em; font-weight: bold; color: #333; }
+    .stat-card .label { font-size: 0.85em; color: #555; margin-top: 2px; }
+    table.counts { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 18px; }
+    table.counts th, table.counts td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #eee; }
+    table.counts th { background: #f0f4f8; }
+    table.counts td.num, table.counts th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .range { color: #555; font-size: 0.85em; }
+    .track-cell { width: 30%; min-width: 140px; }
+    .track { position: relative; height: 16px; background: linear-gradient(#dee2e6, #dee2e6) center / 100% 1px no-repeat; }
+    .track .band { position: absolute; top: 6px; height: 4px; border-radius: 2px; background: #9ec5f4; }
+    .track .dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #2a78d6; }
+    details { margin: 6px 0; }
+    summary { cursor: pointer; }
+    table.counts td { vertical-align: top; }
+    .bar { height: 12px; border-radius: 0 4px 4px 0; background: #2a78d6; min-width: 1px; }
+  </style>
+</head>
+<body>
+  <a class="nav-back" href="{% url 'staff_dashboard' %}">&laquo; Back to Staff Dashboard</a>
+  <h1>{{ title }}</h1>
+  <p class="meta">
+    Counted {{ generated_at|date:"F j, Y, H:i" }} &middot;
+    <a href="{% url 'model_usage_dashboard' %}">Which drafts people pick (ML Model Usage)</a> &middot;
+    <a href="{% url 'admin:fighthealthinsurance_followup_changelist' %}">Follow-up replies in the admin</a>
+  </p>
+  <form method="get" class="source-picker">
+    <label for="source-select">Show:</label>
+    <select id="source-select" name="source" onchange="this.form.submit()">
+      {% for value, label in sources %}<option value="{{ value }}"{% if value == source %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label for="days-select">Letter picked:</label>
+    <select id="days-select" name="days" onchange="this.form.submit()">
+      {% for value, label in periods %}<option value="{{ value }}"{% if value == days %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% for kind in kinds %}<input type="hidden" name="{{ kind.param }}" value="{{ kind.value }}">{% endfor %}
+    <noscript><button type="submit">Show</button></noscript>
+  </form>
+  {% if kinds %}<p class="note" id="only-cases">Only cases with {% for kind in kinds %}{% if not forloop.first %}, {% endif %}{{ kind.label|lower }} <strong>{{ kind.value }}</strong> (<a href="{{ kind.remove }}">show all</a>){% endfor %}.</p>{% endif %}
+
+  <div class="section" id="overall">
+    <h2>Success rate</h2>
+    {% if overall.rate is None %}
+    <p class="hero">&mdash;</p>
+    <p class="hero-label">No wins or losses reported yet.</p>
+    {% else %}
+    <p class="hero">{{ overall.rate|floatformat:0 }}%</p>
+    <p class="hero-label">of {{ overall.decided }} decided appeal{{ overall.decided|pluralize }} won in whole or in part (95% interval {{ overall.low|floatformat:0 }}&ndash;{{ overall.high|floatformat:0 }}%)</p>
+    {% endif %}
+    <div class="stat-grid">
+      <div class="stat-card"><div class="value">{{ overall.won }}</div><div class="label">won</div></div>
+      <div class="stat-card"><div class="value">{{ overall.partial }}</div><div class="label">won in part</div></div>
+      <div class="stat-card"><div class="value">{{ overall.lost }}</div><div class="label">lost</div></div>
+      <div class="stat-card"><div class="value">{{ overall.undecided }}</div><div class="label">picked a letter, no result reported</div></div>
+    </div>
+    <h3>By who reported it</h3>
+    <table class="counts">
+      <thead><tr><th>Source</th><th class="num">Won</th><th class="num">Decided</th><th class="num">Success rate</th><th>0 to 100%</th></tr></thead>
+      <tbody>{% for row in by_source %}<tr><td>{{ row.label }}</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.decided }}</td>{% include "appeal_outcomes_rate_partial.html" %}</tr>{% endfor %}</tbody>
+    </table>
+    <p class="note">These are reports, not a sample: people who write back may have done better or worse than those who don't. The interval covers chance only, not that.{% if without_a_letter %} <span id="without-a-letter">{{ without_a_letter }} more decided case{{ without_a_letter|pluralize }} had no letter picked here, so {{ without_a_letter|pluralize:"it is,they are" }} not counted, whatever is chosen above.</span>{% endif %}</p>
+  </div>
+
+  <div class="section" id="funnel">
+    <h2>How many people tell us</h2>
+    <table class="counts">
+      <thead><tr><th>Patients who</th><th class="num">People</th><th class="num">Of those who picked</th><th></th></tr></thead>
+      <tbody>{% for step in funnel %}<tr><td>{{ step.label }}</td><td class="num">{{ step.people }}</td><td class="num">{% if step.share is None %}&mdash;{% else %}{{ step.share|floatformat:0 }}%{% endif %}</td><td class="track-cell">{% if step.share is not None %}<div class="bar" title="{{ step.people }} people" style="width: {{ step.share|floatformat:'2u' }}%"></div>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+    <p class="note">Counts people, not emails, whatever is chosen above; professionals' cases are left out. Until December 2026 the form opened on &ldquo;Do not wish to disclose&rdquo;, so older replies with that answer may have meant nothing by it.</p>
+  </div>
+
+  <div class="section" id="months">
+    <h2>By month the letter was picked</h2>
+    {% if months %}
+    <table class="counts">
+      <thead><tr><th>Month</th><th class="num">Cases</th><th class="num">No result yet</th><th class="num">Won</th><th class="num">Decided</th><th class="num">Success rate</th><th>0 to 100%</th></tr></thead>
+      <tbody>{% for row in months %}<tr><td>{{ row.month|date:"F Y" }}</td><td class="num">{{ row.cases }}</td><td class="num">{{ row.undecided_share|floatformat:0 }}%</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.decided }}</td>{% include "appeal_outcomes_rate_partial.html" %}</tr>{% endfor %}</tbody>
+    </table>
+    <p class="note">Insurers take 30 to 60 days and our last check-in goes at 90, so the newest months are always incomplete.</p>
+    {% else %}<p><em>No data.</em></p>{% endif %}
+  </div>
+
+  <div class="section" id="breakdowns">
+    <h2>What the winning letters have in common</h2>
+    <p class="note">
+      Each case counts once, under the last letter picked before its result was reported.
+      Each rate starts from {{ prior_cases }} cases at the overall rate, so small groups sit near the average until their own results build up; groups with fewer than {{ min_group }} decided are folded together.
+      {% if not_credited %}{{ not_credited }} decided case{{ not_credited|pluralize }} left out as undecided here: the person sent a different letter, or reported before picking one.{% endif %}
+      A difference is a lead, not proof: one model's cases may simply be easier. Follow an insurer, denial reason or plan source to compare letters on that kind of case alone.
+    </p>
+    {% for part in breakdowns %}
+    <h3>{{ part.label }}</h3>
+    {% if part.rows %}
+    <table class="counts">
+      <thead><tr><th>{{ part.label }}</th><th class="num">Cases</th><th class="num">Won</th><th class="num">Decided</th><th class="num">Adjusted rate</th><th>0 to 100%</th></tr></thead>
+      <tbody>{% for row in part.rows %}<tr><td>{% if row.href %}<a href="{{ row.href }}">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}</td><td class="num">{{ row.cases }}</td><td class="num">{{ row.wins }}</td><td class="num">{{ row.decided }}</td>{% include "appeal_outcomes_rate_partial.html" %}</tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<p><em>No data.</em></p>{% endif %}
+    {% endfor %}
+  </div>
+
+  <div class="section" id="words">
+    <h2>Which words go with the better letter</h2>
+    {% if not word_model %}
+    <p><em>Not fitted yet. It runs weekly, or by hand with <code>python manage.py fit_appeal_word_model</code>.</em></p>
+    {% else %}
+    <p class="note">
+      A Bayesian word model, fitted {{ word_model.created_at|date:"F j, Y" }}, for this page only: it does not change which drafts people see.
+      Each score is on letters from people the model did not learn from. It is worth using only where it beats every simple guess beside it.
+      Words need at least {{ word_model.min_people }} different people's letters to be read or shown. All reported cases, whatever is chosen at the top.
+    </p>
+    {% for target in word_model.targets %}
+    <h3>{{ target.title }}</h3>
+    {% if not target.result.enough %}
+    <p>Not enough data yet:
+      {% if target.result.choices is not None %}{{ target.result.choices }} page{{ target.result.choices|pluralize }} with a recorded pick, of the {{ word_model.min_choices }} it needs.{% else %}{{ target.result.wins }} winning and {{ target.result.losses }} losing letters by {{ target.result.people }} people. It needs {{ word_model.min_wins }} and {{ word_model.min_losses }}, from enough different people to compare.{% endif %}
+    </p>
+    {% else %}
+    <p class="note">Score: {{ target.measures }}. From {% if target.result.choices is not None %}{{ target.result.choices }} pages{% else %}{{ target.result.wins }} winning and {{ target.result.losses }} losing letters{% endif %} by {{ target.result.people }} people.</p>
+    <table class="counts">
+      <thead><tr><th>Judged by</th><th class="num">Score</th><th>Beats the simple guesses?</th></tr></thead>
+      <tbody>
+        {% for b in target.baselines %}<tr><td>{{ b.label }} <span class="range">(simple guess)</span></td><td class="num">{{ b.percent|floatformat:0 }}%</td><td></td></tr>{% endfor %}
+        {% for b in target.bags %}<tr><td>{{ b.label }}</td><td class="num">{{ b.percent|floatformat:0 }}% <span class="range">({{ b.low|floatformat:0 }}&ndash;{{ b.high|floatformat:0 }}%)</span></td><td>{% if b.beats %}<strong>Yes</strong>{% else %}Not shown{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% for b in target.bags %}
+    <details>
+      <summary>{{ b.label }}: the clearest words</summary>
+      <table class="counts">
+        <thead><tr><th>More often in the better letters</th><th>More often in the others</th></tr></thead>
+        <tbody><tr>
+          <td>{% for w in b.words.better %}{{ w.word }} <span class="range">&times;{{ w.ratio }}, {{ w.people }} people</span><br>{% empty %}<em>None stand out.</em>{% endfor %}</td>
+          <td>{% for w in b.words.worse %}{{ w.word }} <span class="range">&times;{{ w.ratio }}, {{ w.people }} people</span><br>{% empty %}<em>None stand out.</em>{% endfor %}</td>
+        </tr></tbody>
+      </table>
+    </details>
+    {% endfor %}
+    {% endif %}
+    {% endfor %}
+    <p class="note">Many words are tested at once, so a few will look clear by luck, and matching words largely say what kind of case it was. Read these as leads.</p>
+    {% endif %}
+  </div>
+</body>
+</html>

@@ -1,0 +1,613 @@
+{
+ "as_of": "2026-11-12",
+ "hospitals": [
+  {
+   "ccn": "033041",
+   "name": "Rehabilitation Hospital of Northern Arizona",
+   "city": "Flagstaff",
+   "state": "AZ",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "033045",
+   "name": "Rehabilitation Hospital Peoria",
+   "city": "Peoria",
+   "state": "AZ",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "033043",
+   "name": "Phoenix Regional Rehabilitation Hospital",
+   "city": "Phoenix",
+   "state": "AZ",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "033036",
+   "name": "Mountain Valley Regional Rehabilitation Hospital",
+   "city": "Prescott Valley",
+   "state": "AZ",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "033049",
+   "name": "Banner Rehabilitation Hospital-Tucson",
+   "city": "Tucson",
+   "state": "AZ",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "California Public Employees' Retirement System",
+    "Muir Woods Partners LP",
+    "Stallion Group Parent LP",
+    "Stallion Intermediate Corporation",
+    "WCAS Stallion Co Investments LP",
+    "WCAS XIV LP"
+   ]
+  },
+  {
+   "ccn": "053044",
+   "name": "Central California Rehabilitation Hospital",
+   "city": "Bakersfield",
+   "state": "CA",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "050468",
+   "name": "Memorial Hospital of Gardena",
+   "city": "Gardena",
+   "state": "CA",
+   "kind": "General hospital",
+   "owners": [
+    "DFP Opco II BT LLC",
+    "DFP Opco II LLC",
+    "DK LDOI IV Aggregate Holdco LP",
+    "DKLDOI DFP Opco II LLC",
+    "Davidson Kempner Long-Term Distressed Opportunities Fund IV LP",
+    "Davidson Kempner Long-Term Distressed Opportunities International IV AIV LP",
+    "Deerfield Private Design Fund IV, LP",
+    "PHS Intermediate Holdings, LLC"
+   ]
+  },
+  {
+   "ccn": "050091",
+   "name": "Community Hospital of Huntington Park",
+   "city": "Huntington Park",
+   "state": "CA",
+   "kind": "General hospital",
+   "owners": [
+    "DFP Opco II BT LLC",
+    "DFP Opco II LLC",
+    "DK LDOI IV Aggregate Holdco LP",
+    "DKLDOI DFP Opco II LLC",
+    "Davidson Kempner Long-Term Distressed Opportunities Fund IV LP",
+    "Davidson Kempner Long-Term Distressed Opportunities International IV AIV LP",
+    "Deerfield Private Design Fund IV, LP",
+    "PHS Intermediate Holdings, LLC"
+   ]
+  },
+  {
+   "ccn": "050641",
+   "name": "East Los Angeles Doctors Hospital",
+   "city": "Los Angeles",
+   "state": "CA",
+   "kind": "General hospital",
+   "owners": [
+    "DFP Opco II BT LLC",
+    "DFP Opco II LLC",
+    "DK LDOI IV Aggregate Holdco LP",
+    "DKLDOI DFP Opco II LLC",
+    "Davidson Kempner Long-Term Distressed Opportunities Fund IV LP",
+    "Davidson Kempner Long-Term Distressed Opportunities International IV AIV LP",
+    "Deerfield Private Design Fund IV, LP"
+   ]
+  },
+  {
+   "ccn": "053041",
+   "name": "Rehabilitation Hospital of Southern California",
+   "city": "Rancho Mirage",
+   "state": "CA",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "053045",
+   "name": "Sacramento Rehabilitation Hospital",
+   "city": "Sacramento",
+   "state": "CA",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "053047",
+   "name": "Stockton Regional Rehabilitation Hospital",
+   "city": "Stockton",
+   "state": "CA",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "063036",
+   "name": "Central Park Rehabilitation Hospital",
+   "city": "Denver",
+   "state": "CO",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "063038",
+   "name": "Inverness Rehabilitation Hospital",
+   "city": "Englewood",
+   "state": "CO",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "062017",
+   "name": "Northern Colorado Long Term Acute Hospital",
+   "city": "Johnstown",
+   "state": "CO",
+   "kind": "Long-term care hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "063033",
+   "name": "Northern Colorado Rehabilitation Hospital",
+   "city": "Johnstown",
+   "state": "CO",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "063035",
+   "name": "Denver Regional Rehabilitation Hospital",
+   "city": "Thornton",
+   "state": "CO",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "103063",
+   "name": "Duval Regional Rehabilitation Hospital",
+   "city": "Jacksonville",
+   "state": "FL",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "162001",
+   "name": "Select Specialty Hospital - Quad Cities",
+   "city": "Davenport",
+   "state": "IA",
+   "kind": "Long-term care hospital",
+   "owners": [
+    "California Public Employees' Retirement System",
+    "Muir Woods Partners LP",
+    "Stallion Group Parent LP",
+    "Stallion Intermediate Corporation",
+    "WCAS Stallion Co Investments LP",
+    "WCAS XIV LP"
+   ]
+  },
+  {
+   "ccn": "132002",
+   "name": "Vibra Hospital of Boise",
+   "city": "Boise",
+   "state": "ID",
+   "kind": "Long-term care hospital",
+   "owners": [
+    "Epoch Acquisition Inc",
+    "Epoch Midco, Inc",
+    "Epoch Parent Inc",
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP"
+   ]
+  },
+  {
+   "ccn": "133027",
+   "name": "Rehabilitation Hospital of the Northwest",
+   "city": "Post Falls",
+   "state": "ID",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "153049",
+   "name": "Bloomington Regional Rehabilitation Hospital",
+   "city": "Bloomington",
+   "state": "IN",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "153042",
+   "name": "Lafayette Regional Rehabilitation Hospital",
+   "city": "Lafayette",
+   "state": "IN",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "153047",
+   "name": "Rehabilitation Hospital of Northern Indiana",
+   "city": "Mishawaka",
+   "state": "IN",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "263035",
+   "name": "CoxHealth Rehabilitation Hospital",
+   "city": "Ozark",
+   "state": "MO",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "WCAS Stallion Co Investments LP",
+    "WCAS XIV LP"
+   ]
+  },
+  {
+   "ccn": "262017",
+   "name": "Select Specialty Hospital Springfield",
+   "city": "Springfield",
+   "state": "MO",
+   "kind": "Long-term care hospital",
+   "owners": [
+    "Muir Woods Partners LP",
+    "WCAS Stallion Co Investments LP",
+    "WCAS XIV LP"
+   ]
+  },
+  {
+   "ccn": "272001",
+   "name": "Advanced Care Hospital of Montana",
+   "city": "Billings",
+   "state": "MT",
+   "kind": "Long-term care hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "323032",
+   "name": "Rehabilitation Hospital of Southern New Mexico",
+   "city": "Las Cruces",
+   "state": "NM",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "360020",
+   "name": "Summa Health System",
+   "city": "Akron",
+   "state": "OH",
+   "kind": "General hospital",
+   "owners": [
+    "GC Partners Holdings LP"
+   ]
+  },
+  {
+   "ccn": "363035",
+   "name": "Summa Rehab Hospital",
+   "city": "Akron",
+   "state": "OH",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "362019",
+   "name": "Select Specialty Hospital - Cincinnati",
+   "city": "Cincinnati",
+   "state": "OH",
+   "kind": "Long-term care hospital",
+   "owners": [
+    "California Public Employees' Retirement System",
+    "Muir Woods Partners LP",
+    "Stallion Group Parent LP",
+    "Stallion Intermediate Corporation",
+    "WCAS Stallion Co Investments LP",
+    "WCAS XIV LP"
+   ]
+  },
+  {
+   "ccn": "363040",
+   "name": "Rehabilitation Hospital of Northwest Ohio",
+   "city": "Toledo",
+   "state": "OH",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "423036",
+   "name": "Lexington Regional Rehabilitation Hospital",
+   "city": "Cayce",
+   "state": "SC",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "423034",
+   "name": "Midlands Regional Rehabilitation Hospital",
+   "city": "Elgin",
+   "state": "SC",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "423031",
+   "name": "Spartanburg Rehabilitation Institute",
+   "city": "Spartanburg",
+   "state": "SC",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "673081",
+   "name": "Arlington Regional Rehabilitation Hospital",
+   "city": "Arlington",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "453092",
+   "name": "South Texas Rehabilitation Hospital",
+   "city": "Brownsville",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "673053",
+   "name": "Corpus Christi Rehabilitation Hospital",
+   "city": "Corpus Christi",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP"
+   ]
+  },
+  {
+   "ccn": "673059",
+   "name": "Laredo Rehabilitation Hospital",
+   "city": "Laredo",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "673063",
+   "name": "TrustPoint Rehabilitation Hospital of Lubbock",
+   "city": "Lubbock",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "673045",
+   "name": "Mesquite Rehabilitation Institute",
+   "city": "Mesquite",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "673049",
+   "name": "New Braunfels Regional Rehabilitation Hospital",
+   "city": "New Braunfels",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "673080",
+   "name": "North Texas Rehabilitation Institute",
+   "city": "Plano",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "453091",
+   "name": "Weslaco Regional Rehabilitation Hospital",
+   "city": "Weslaco",
+   "state": "TX",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "463028",
+   "name": "Central Utah Rehabilitation Hospital",
+   "city": "Provo",
+   "state": "UT",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "463027",
+   "name": "Northern Utah Rehabilitation Hospital",
+   "city": "South Ogden",
+   "state": "UT",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "492009",
+   "name": "Select Specialty Hospital - Richmond",
+   "city": "Richmond",
+   "state": "VA",
+   "kind": "Long-term care hospital",
+   "owners": [
+    "Muir Woods Partners LP",
+    "WCAS Stallion Co Investments LP",
+    "WCAS XIV LP"
+   ]
+  },
+  {
+   "ccn": "523031",
+   "name": "Green Bay Rehabilitation Hospital",
+   "city": "Green Bay",
+   "state": "WI",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  },
+  {
+   "ccn": "533027",
+   "name": "Elkhorn Valley Rehabilitation Hospital",
+   "city": "Casper",
+   "state": "WY",
+   "kind": "Rehabilitation hospital",
+   "owners": [
+    "One Equity Partners VII LP",
+    "One Equity Partners VII-A LP",
+    "One Equity Partners VII-B LP"
+   ]
+  }
+ ]
+}

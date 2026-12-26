@@ -68,7 +68,7 @@ The copy in `coverage_mix.html`, `coverage_mix_method.html` and the open
 enrollment page's population chart names some of these numbers (nearly half
 job-based only, about 4 in 100 marketplace, the records counts, more than
 doubled against about 1%, about 7 and 4 for every 100 under 65);
-`tests/sync/test_coverage_mix.py` checks them.
+`tests/parallel/test_coverage_mix.py` checks them.
 
 ## Rules the build follows
 

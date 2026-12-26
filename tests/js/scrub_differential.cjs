@@ -1,7 +1,7 @@
 'use strict';
 // Run main's scrubbers and this branch's over the same generated letters and
 // report every place this branch differs from main in a way the rule does
-// not allow. Driven by tests/sync/test_scrub_never_leaves_what_main_removed.py.
+// not allow. Driven by tests/parallel/test_scrub_never_leaves_what_main_removed.py.
 //
 //   node scrub_differential.cjs '<spec json>'
 //

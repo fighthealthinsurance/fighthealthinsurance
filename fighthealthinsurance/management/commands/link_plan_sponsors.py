@@ -102,7 +102,7 @@ class Command(BaseCommand):
             processing_status=PolicyDocument.PROCESSING_READY,
         )
         # Each company once, by the same matching the linking uses
-        # (match_sponsor): by its EIN, then its name.
+        # (match_sponsor): by its EIN, then its name or another it goes by.
         found: Counter[tuple[str, str]] = Counter()
         names: dict[tuple[str, str], str] = {}
         sources: Counter[str] = Counter()

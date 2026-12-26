@@ -44,6 +44,7 @@ from fhi_users.models import (
     ProfessionalDomainRelation,
 )
 from tests.back_links import back_link
+from tests.nih_fakes import pubmed_finds_one_article
 
 if typing.TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -155,6 +156,7 @@ class DenialEndToEnd(APITestCase):
     fixtures = ["./fighthealthinsurance/fixtures/initial.yaml"]
 
     def setUp(self):
+        self.pubmed_search = self.enterContext(pubmed_finds_one_article())
         self.domain = UserDomain.objects.create(
             name="testdomain",
             visible_phone_number="1234567890",
@@ -361,6 +363,8 @@ class DenialEndToEnd(APITestCase):
         # It's a streaming response with one per new line
         appeal = json.loads(responses[0])
         assert_letter_like(appeal["content"])
+        # The letter was written with a PubMed search for the diagnosis.
+        self.pubmed_search.assert_any_call("high risk homosexual behaviour", since=None)
         # Now lets go ahead and provide follow up
         denial = await Denial.objects.aget(denial_id=denial_id)
         followup_url = reverse("followups-list")

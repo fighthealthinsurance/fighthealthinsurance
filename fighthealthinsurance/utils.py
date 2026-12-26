@@ -6,18 +6,18 @@ import hashlib
 import os
 import random
 import re
+import smtplib
 import string
 import threading
 import time
 import unicodedata
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from functools import reduce
 from inspect import isabstract
 from subprocess import CalledProcessError
 from typing import (
     Any,
-    AsyncGenerator,
     AsyncIterator,
     Awaitable,
     Callable,
@@ -35,7 +35,6 @@ from typing import (
     Tuple,
     TypeGuard,
     TypeVar,
-    Union,
     cast,
 )
 from email.mime.image import MIMEImage
@@ -43,6 +42,7 @@ from email.utils import formataddr
 from urllib.parse import urlparse, urlunparse
 from uuid import UUID
 
+from asgiref.sync import AsyncToSync, SyncToAsync
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db.models import ForeignKey, Model
@@ -182,10 +182,8 @@ def is_real_appeal(x: Optional[str]) -> TypeGuard[str]:
 
 
 import asyncstdlib
-import requests
 from loguru import logger
 from metapub import PubMedFetcher
-from requests.exceptions import RequestException
 
 from fighthealthinsurance.email_utils import is_blocked_email
 from fighthealthinsurance.env_utils import *
@@ -428,7 +426,8 @@ def ensure_message_alternation(history: List[Dict[str, Any]]) -> List[Dict[str, 
     if result and len(result) > 0 and result[0]:
         if result[0].get("role") == "assistant":
             logger.warning(
-                f"History starts with assistant message, inserting user placeholder: {result}"
+                "History starts with assistant message, inserting user placeholder "
+                f"({len(result)} messages)"
             )
             result.insert(0, {"role": "user", "content": "Continuing a conversation:"})
         elif (
@@ -438,7 +437,8 @@ def ensure_message_alternation(history: List[Dict[str, Any]]) -> List[Dict[str, 
             and result[1].get("role") == "assistant"
         ):
             logger.warning(
-                f"Assistant message immediately after system, inserting user placeholder: {result}"
+                "Assistant message immediately after system, inserting user "
+                f"placeholder ({len(result)} messages)"
             )
             result.insert(1, {"role": "user", "content": "Continuing a conversation:"})
 
@@ -468,6 +468,45 @@ def mask_email_for_logging(email: Optional[str]) -> str:
         masked_local = "*****"
 
     return f"{masked_local}@{domain}"
+
+
+MAX_LOGGED_ERROR_CHARS = 300
+
+
+def describe_error_for_logging(error: BaseException, *addresses: Optional[str]) -> str:
+    """The error's type and message on one line, for a log message.
+
+    Goes in the message itself: loguru prints the error at the very end of a
+    traceback, where a copied or cut-off log loses it. Email addresses are
+    masked. A mail server can also name the recipient by mailbox alone ("no
+    such user jane.doe"), so pass the ``addresses`` an email was going to and
+    those are masked too. An error that lists the addresses refused adds those.
+    """
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        addresses = (*addresses, *error.recipients)
+    name = type(error).__name__
+    # An SMTP error shows the server's reply as bytes, line breaks escaped.
+    text = " ".join(re.sub(r"\\[rnt]", " ", str(error)).split())
+    if not text:
+        return name
+    mailboxes = {a.rpartition("@")[0] for a in addresses if a}
+    mailboxes |= {mailbox.partition("+")[0] for mailbox in mailboxes}
+    personal = [r"[\w.+%-]+@[\w.-]+"] + [
+        re.escape(mailbox) + r"(?!\w)"
+        for mailbox in sorted(mailboxes, key=len, reverse=True)
+        if mailbox
+    ]
+    # Matches start only where an address can, so a long unbroken string is
+    # read once.
+    text = re.sub(
+        rf"(?<![\w.+%-])(?:{'|'.join(personal)})",
+        lambda m: (mask_email_for_logging(m[0]) if "@" in m[0] else f"{m[0][0]}*****"),
+        text,
+        flags=re.IGNORECASE,
+    )
+    if len(text) > MAX_LOGGED_ERROR_CHARS:
+        text = text[:MAX_LOGGED_ERROR_CHARS] + "..."
+    return f"{name}: {text}"
 
 
 def sanitize_url_for_display(url: str) -> str:
@@ -609,6 +648,54 @@ def build_fallback_email(
     return msg
 
 
+# Tries after the first. A mail server that drops a connection or is briefly
+# busy usually takes the same message a second or two later.
+EMAIL_SEND_RETRIES = 2
+EMAIL_RETRY_DELAY_SECONDS = 1.0
+
+
+def address_refused_for_good(error: BaseException) -> bool:
+    """True when the mail server says it will never take mail for the address,
+    so trying again later is no use either."""
+    return isinstance(error, smtplib.SMTPRecipientsRefused) and all(
+        code >= 500 for code, _ in error.recipients.values()
+    )
+
+
+def _mail_refused_for_good(error: OSError) -> bool:
+    """True for a 5xx reply: the same message would get the same answer."""
+    return address_refused_for_good(error) or (
+        isinstance(error, smtplib.SMTPResponseException) and error.smtp_code >= 500
+    )
+
+
+def send_with_retries(msg: EmailMultiAlternatives, name: str) -> None:
+    """Send ``msg``, trying EMAIL_SEND_RETRIES more times if the mail server
+    drops, times out or asks us to come back. Raises the last error.
+
+    ``name`` says in the logs which email it was; a subject can hold a
+    person's name or address."""
+    tries = EMAIL_SEND_RETRIES + 1
+    recipients = ", ".join(mask_email_for_logging(a) for a in msg.recipients())
+    for attempt in range(1, tries + 1):
+        try:
+            msg.send()
+            return
+        # Every smtplib error is an OSError, as are the socket's own.
+        except OSError as e:
+            final = attempt == tries or _mail_refused_for_good(e)
+            # A warning even when final: the caller knows how much it matters.
+            logger.warning(
+                f"Email '{name}' to {recipients} "
+                f"{'not sent' if final else 'will be retried'}, "
+                f"try {attempt} of {tries}: "
+                f"{describe_error_for_logging(e, *msg.recipients())}"
+            )
+            if final:
+                raise
+            time.sleep(EMAIL_RETRY_DELAY_SECONDS * attempt)
+
+
 def send_fallback_email(
     subject: str,
     template_name: str,
@@ -618,7 +705,19 @@ def send_fallback_email(
     reply_to: Optional[str] = None,
     extra_headers: Optional[Dict[str, str]] = None,
     cc: Optional[List[str]] = None,
+    staff_copy: bool = True,
+    queue_if_unsent: bool = True,
+    reference: str = "",
 ):
+    """Send a templated email, and a copy to staff. Raises if it isn't sent.
+
+    One that isn't is kept for staff to send again from the admin
+    (scheduled_emails.queue_unsent_email), so ``context`` has to be JSON.
+    Pass ``queue_if_unsent=False`` where something else sends it again, or
+    where a late one is no use. ``reference`` says what the email is about,
+    for finding it there. The queue has no place for ``from_name``,
+    ``reply_to`` or ``extra_headers``, which nothing passes yet.
+    """
     if is_blocked_email(to_email):
         logger.info(
             f"Skipping email to blocked address: {mask_email_for_logging(to_email)}"
@@ -633,20 +732,39 @@ def send_fallback_email(
                 f"Dropping blocked CC address: {mask_email_for_logging(dropped)}"
             )
         cc = kept_cc
-    msg = build_fallback_email(
-        subject,
-        template_name,
-        context,
-        to_email,
-        from_name=from_name,
-        reply_to=reply_to,
-        extra_headers=extra_headers,
-        cc=cc,
-    )
-    logger.debug(
-        f"Sending email to {mask_email_for_logging(to_email)} with subject {subject}"
-    )
-    msg.send()
+    try:
+        msg = build_fallback_email(
+            subject,
+            template_name,
+            context,
+            to_email,
+            from_name=from_name,
+            reply_to=reply_to,
+            extra_headers=extra_headers,
+            cc=cc,
+        )
+        logger.debug(
+            f"Sending email to {mask_email_for_logging(to_email)} with subject {subject}"
+        )
+        send_with_retries(msg, template_name)
+    except Exception as e:
+        if queue_if_unsent:
+            # Imported here: scheduled_emails imports this module.
+            from fighthealthinsurance.scheduled_emails import queue_unsent_email
+
+            queue_unsent_email(
+                to_email=to_email,
+                subject=subject,
+                template_name=template_name,
+                context=context,
+                error=e,
+                cc=cc,
+                reference=reference,
+                staff_copy=staff_copy,
+            )
+        raise
+    if not staff_copy:
+        return
     try:
         # The same class, so the copy carries the inline logo the same way.
         second_msg = type(msg)(
@@ -661,10 +779,12 @@ def send_fallback_email(
             second_msg.attach_alternative(content, mimetype)
         for attachment in msg.attachments:
             second_msg.attach(attachment)
-        second_msg.send()
+        send_with_retries(second_msg, f"{template_name} (staff copy)")
     except Exception as e:
-        logger.error(f"Error sending email to BCC: {e}")
-        pass
+        logger.error(
+            f"Error sending the staff copy of email '{template_name}': "
+            f"{describe_error_for_logging(e, to_email)}"
+        )
 
 
 def notify_staff(
@@ -703,13 +823,14 @@ def notify_staff(
             message.attach_alternative(html_body, "text/html")
         message.send()
         return True
-    except Exception:
+    except Exception as e:
         # Don't interpolate `subject`/`body`: for REST signups the subject
         # embeds the professional's email and the body is full of PII. The
         # recipients are configured internal inboxes, so they're safe to log,
         # and logger.opt(exception=True) attaches the SMTP traceback.
         logger.opt(exception=True).error(
-            f"Error sending staff notification email to {recipients}"
+            f"Error sending staff notification email to {recipients}: "
+            f"{describe_error_for_logging(e)}"
         )
         return False
 
@@ -1436,10 +1557,30 @@ async def keepalive_frames(
 # In-flight fire-and-forget background threads. Tracked so tests can wait for
 # outstanding background DB work to drain between tests: a leaked thread doing
 # sqlite writes can hold a table lock that breaks the next test's fixture load
-# (a flaky "database table is locked" under the parallel async suite). See
+# (a flaky "database table is locked" under the parallel integration suite). See
 # join_fire_and_forget_threads and the autouse drain fixture in tests/conftest.py.
 _fire_and_forget_threads: "set[threading.Thread]" = set()
 _fire_and_forget_threads_lock = threading.Lock()
+
+
+def _context_for_background_thread() -> contextvars.Context:
+    """A copy of the caller's context (the ML purpose, the spend channel, log
+    tags) without asgiref's record of the thread the caller's sync code runs on.
+
+    With that record, the background thread's ORM calls run on the caller's
+    thread and leave it pointing at the background event loop. The caller's
+    next ``async_to_sync`` is then handed to that loop, and waits forever if
+    the background work ends first. Once the caller has returned, the same ORM
+    calls raise "CurrentThreadExecutor already quit or is broken" instead.
+    """
+    callers_alone = (SyncToAsync.thread_sensitive_context, SyncToAsync.deadlock_context)
+    context = contextvars.Context()
+    for var, value in contextvars.copy_context().items():
+        if var not in callers_alone:
+            context.run(var.set, value)
+    # An asgiref Local, not a ContextVar, so it is cleared inside the copy.
+    context.run(setattr, AsyncToSync.executors, "current", None)
+    return context
 
 
 async def fire_and_forget_in_new_threadpool(task: Coroutine) -> None:
@@ -1489,7 +1630,7 @@ async def fire_and_forget_in_new_threadpool(task: Coroutine) -> None:
     # The new thread keeps the caller's context: the ML purpose and the
     # spend channel.
     thread = threading.Thread(
-        target=contextvars.copy_context().run, args=(run_async_task,)
+        target=_context_for_background_thread().run, args=(run_async_task,)
     )
     thread.daemon = True  # Thread will exit when main thread exits
     with _fire_and_forget_threads_lock:
@@ -2468,15 +2609,28 @@ PANDOC_PDF_ENGINES: list[str | None] = [
     "pdflatex",
 ]
 
+# pandoc's default font has no "≥", "≤", "μ" or "☐". pdflatex stops at one, but
+# xelatex and lualatex leave it out and exit 0, so "BMI ≥ 35" printed as "BMI
+# 35". This font has them, and Greek, Cyrillic and most other alphabets. Both
+# images install it (fonts-freefont-otf); without it those two engines fail.
+PANDOC_SYMBOL_FONT = "FreeSerif"
+
+
+def pandoc_engine_args(engine: str | None) -> list[str]:
+    """The options that make pandoc use one of PANDOC_PDF_ENGINES."""
+    if engine is None:
+        return []
+    args = [f"--pdf-engine={engine}"]
+    if engine in ("xelatex", "lualatex"):
+        args += ["-V", f"mainfont={PANDOC_SYMBOL_FONT}"]
+    return args
+
 
 async def _try_pandoc_engines(command: list[str]):
     engines = PANDOC_PDF_ENGINES
     for engine in engines:
-        command_with_engine = command
-        if engine is not None:
-            command_with_engine = command + ["--pdf-engine=" + engine]
         try:
-            await check_call(command_with_engine)
+            await check_call(command + pandoc_engine_args(engine))
             return
         except CalledProcessError as e:
             logger.debug(f"Error with engine {engine}: {e}")
@@ -2497,6 +2651,15 @@ def medicaid_eligibility_page_enabled() -> bool:
     either hide a live page from crawlers or advertise a 404 to them.
     """
     return bool(getattr(settings, "MEDICAID_ELIGIBILITY_PAGE_ENABLED", False))
+
+
+def avoiding_the_bills_page_enabled() -> bool:
+    """Whether the Avoiding the Bills insurance navigation page is live.
+
+    The view and the chat's prompt block both ask here, so the chat never
+    sends someone to a page that serves 404.
+    """
+    return bool(getattr(settings, "AVOIDING_THE_BILLS_PAGE_ENABLED", False))
 
 
 def arena_rankings_page_enabled() -> bool:
