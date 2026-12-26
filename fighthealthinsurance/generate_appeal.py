@@ -3318,8 +3318,7 @@ class AppealGenerator(object):
         Mirrors ``_collect_medication_context``: defensive by design — any
         import/attribute failure returns ``None`` so the appeal pipeline keeps
         working, and the underlying selector only returns content for states we
-        have a verified hook for and for Medicaid (so most appeals are
-        unaffected).
+        have a verified hook for (most of them) and for Medicaid.
         """
         try:
             from fighthealthinsurance.regulatory_citations import (
