@@ -7,9 +7,9 @@ actually applies. Every entry is a real, sourced statute or rule; we cite by
 name and effective date and never invent section numbers, quotations, or dates.
 
 Scope is intentionally bounded: we only inject this block for states where we
-have a verified hook, so the vast majority of appeals are unaffected. The
-``source_url`` field is for our own documentation/tests and is *not* rendered
-into the prompt (to avoid the model parroting URLs it cannot verify).
+have a verified hook, which is now most of them. The ``source_url`` field is
+for our own documentation/tests and is *not* rendered into the prompt (to avoid
+the model parroting URLs it cannot verify).
 """
 
 import datetime
@@ -89,6 +89,9 @@ class RegulatoryHook:
     # (HealthCare.gov). Not a public program, so kept apart from
     # public_programs; a state's own marketplace is not covered.
     federal_marketplace: bool = False
+    # Whether the law covers a government employer's own plan and nothing
+    # else, so it is left out once the plan is known to be another kind.
+    government_employer_only: bool = False
     # The summary in plain words for the person themselves, as the public MCP
     # server shows it: what the law says and what an appeal can ask for,
     # never instructions for drafting a letter. ``summary`` stays the
@@ -118,11 +121,11 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
     RegulatoryHook(
         name="CMS Interoperability and Prior Authorization Final Rule (CMS-0057-F)",
         summary=(
-            "Impacted payers must send a specific reason for every "
-            "prior-authorization denial of an item or service (prescription "
-            "drugs are outside this rule) and publicly report PA approval, "
-            "denial, and appeal metrics. Use it to demand the specific denial "
-            "rationale and the exact criteria applied."
+            "Medicare Advantage, Medicaid, CHIP and HealthCare.gov plans only. They "
+            "must send a specific reason for every prior-authorization denial of an "
+            "item or service (prescription drugs are outside this rule) and "
+            "publicly report PA approval, denial, and appeal metrics. Use it to "
+            "demand the specific denial rationale and the exact criteria applied."
         ),
         jurisdiction="US",
         effective="finalized 2024; compliance phasing in through 2026-2027",
@@ -345,6 +348,7 @@ _EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
             "bills/hb4965%20sub1%20enr.pdf"
         ),
         applies_to_self_insured=False,
+        government_employer_only=True,
         plain_summary=(
             "Only for coverage through West Virginia's Public Employees Insurance "
             "Agency (PEIA). Someone with an approved treatment may switch to a "
@@ -941,6 +945,15 @@ def _hook_in_effect(hook: RegulatoryHook, today: datetime.date) -> bool:
     return hook.effective_date is None or today >= hook.effective_date
 
 
+def _leaves_out_known_plan(hook: RegulatoryHook, keys: set[str]) -> bool:
+    """Whether the plan is known to be a kind the hook's own scope excludes."""
+    return (
+        hook.government_employer_only
+        and bool(keys & PRIVATE_COVERAGE)
+        and GOVERNMENT not in keys
+    )
+
+
 def applicable_hooks(
     state: Optional[str],
     programs: Iterable[str] = (),
@@ -979,14 +992,17 @@ def applicable_hooks(
         ]
     else:
         # Drop rules written only for a public program the patient doesn't
-        # have (none known, or Original Medicare beside an employer plan).
+        # have (none known, or Original Medicare beside an employer plan). One
+        # that also reaches HealthCare.gov plans stays for marketplace
+        # coverage, and while the kind of plan is unknown.
         hooks = [
             h
             for h in hooks
             if not h.public_programs
-            or h.federal_marketplace
+            or (h.federal_marketplace and (not keys or MARKETPLACE in keys))
             or h.public_programs & public
         ]
+    hooks = [h for h in hooks if not _leaves_out_known_plan(h, keys)]
     if self_insured is True:
         hooks = [h for h in hooks if h.applies_to_self_insured]
     return hooks
@@ -1010,10 +1026,9 @@ def get_regulatory_citation_context(
     them here too would put two contradicting instructions in one prompt
     (review). With nothing left, no block.
 
-    Returns ``None`` unless the state has at least one verified hook, so the
-    overwhelming majority of appeals are unaffected. Medicaid is the exception:
-    the federal Medicaid rules are listed whatever the state, even an unknown
-    one, and where the state has no hook they are all that is. ``denial_text`` /
+    Returns ``None`` unless the state has at least one verified hook, which
+    most states now have. Medicaid is the exception: the federal Medicaid
+    rules are listed whatever the state, even an unknown one, and where the state has no hook they are all that is. ``denial_text`` /
     ``procedure`` / ``diagnosis`` are accepted for future service-specific
     refinement and are intentionally unused today.
 
@@ -1029,7 +1044,10 @@ def get_regulatory_citation_context(
     # A set first: programs may be a one-shot iterable, and it is read twice.
     keys = set(programs)
     has_state_hook = any(
-        h.jurisdiction == abbr and _hook_in_effect(h, today) for h in STATE_HOOKS
+        h.jurisdiction == abbr
+        and _hook_in_effect(h, today)
+        and not _leaves_out_known_plan(h, keys)
+        for h in STATE_HOOKS
     )
     if not has_state_hook and MEDICAID not in keys:
         return None
@@ -1054,18 +1072,22 @@ def get_regulatory_citation_context(
     if MEDICAID in public and (public_only or not has_state_hook):
         # A state law reaches Medicaid managed care only when it says so
         # (Indiana's does; North Dakota's and Virginia's leave Medicaid out).
-        caveat = (
-            "Note: this is Medicaid coverage. The ACA appeal rules do not bind "
-            "it, and a state insurance law reaches Medicaid only where that law "
-            "says so. Rely only on the rules listed and on the program's own "
-            "appeal process, and use any state law listed only if the denial "
-            "is from a Medicaid managed care plan."
+        medicaid_terms = (
+            "The ACA appeal rules do not bind it, and a state insurance law "
+            "reaches Medicaid only where that law says so. Rely only on the "
+            "Medicaid rules listed and on the program's own appeal process, "
+            "and use any state law listed only if the denial is from a "
+            "Medicaid managed care plan."
         )
         if keys & (PUBLIC_PROGRAMS | PRIVATE_COVERAGE) - {MEDICAID}:
-            caveat += (
-                " More than one coverage source was given: apply the Medicaid "
-                "rules only if the denial is from the Medicaid plan."
+            caveat = (
+                "Note: Medicaid is one of the coverages given. Apply the "
+                "Medicaid rules only if the denial is from the Medicaid plan. "
+                f"{medicaid_terms} For a denial from the other "
+                "coverage, none of this limits the rules written for it."
             )
+        else:
+            caveat = f"Note: this is Medicaid coverage. {medicaid_terms}"
     elif public_only:
         caveat = (
             f"Note: this is {label} coverage. State insurance mandates and the "

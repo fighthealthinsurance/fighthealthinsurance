@@ -273,17 +273,17 @@ class TestPublicProgramFiltering(unittest.TestCase):
 
     def test_private_coverage_is_unchanged_by_the_classification(self):
         """Known private coverage gets the same block as no plan information,
-        less the sentence about the unknown plan type."""
+        less the sentence about the unknown plan type and the CMS rule that
+        does not reach an employer plan."""
         private = get_regulatory_citation_context("MA", programs=("erisa", "tpa"))
         unknown = get_regulatory_citation_context("MA")
         assert private is not None and unknown is not None
         self.assertNotIn("The plan type is not known", private)
         self.assertIn("The plan type is not known", unknown)
+        expected = unknown[: unknown.index(" The plan type is not known")]
         self.assertEqual(
-            unknown.replace(
-                unknown[unknown.index(" The plan type is not known") :], ""
-            ),
-            private,
+            [line for line in expected.split("\n") if "CMS-0057-F" not in line],
+            private.split("\n"),
         )
 
     def test_unknown_plan_waits_on_the_letter_for_external_review(self):
@@ -403,6 +403,18 @@ class TestPublicProgramFiltering(unittest.TestCase):
         self.assertIn("confirm the plan type before relying on a state mandate", result)
         self.assertIn("Massachusetts", result)
 
+    def test_cms_0057_f_is_left_out_for_employer_plans(self):
+        for programs in (("erisa",), ("government",), ("other_group",)):
+            with self.subTest(programs=programs):
+                block = get_regulatory_citation_context("NY", programs=programs)
+                assert block is not None
+                self.assertNotIn("CMS-0057-F", block)
+
+    def test_cms_0057_f_names_its_plans_when_the_plan_is_unknown(self):
+        block = get_regulatory_citation_context("NY")
+        assert block is not None
+        self.assertIn("CHIP and HealthCare.gov plans only", block)
+
     def test_cms_0057_f_says_it_excludes_drugs(self):
         block = get_regulatory_citation_context("MA", programs=("medicaid",))
         assert block is not None
@@ -494,6 +506,14 @@ class TestStatePriorAuthLaws(unittest.TestCase):
         block = get_regulatory_citation_context("WV")
         assert block is not None
         self.assertIn("do not cite it for any other plan", block)
+        self.assertIsNotNone(
+            get_regulatory_citation_context("WV", programs=("government",))
+        )
+        for programs in (("marketplace",), ("erisa",)):
+            with self.subTest(programs=programs):
+                self.assertIsNone(
+                    get_regulatory_citation_context("WV", programs=programs)
+                )
 
     def test_new_york_step_therapy_override_is_granted_on_a_missed_deadline(self):
         block = get_regulatory_citation_context("NY")
@@ -555,6 +575,9 @@ class TestMedicaidManagedCareRule(unittest.TestCase):
                 self.assertIn(self.RULE, block)
                 self.assertNotIn("147.136", block)
                 self.assertIn("only if the denial is from the Medicaid plan", block)
+                # The other coverage is not called Medicaid.
+                self.assertNotIn("this is Medicaid coverage", block)
+                self.assertIn("none of this limits the rules written for it", block)
 
     def test_the_collector_adds_it_from_the_plan_source(self):
         denial = SimpleNamespace(

@@ -618,10 +618,10 @@ def _laws_for_plan(
     public = [k for k in programs if k in PUBLIC_PROGRAMS]
     notes: list[str] = []
     if public and public[0] == MEDICAID:
-        # The appeal prompt's caveat says state law does not bind Medicaid.
-        # Said to the person, that overstates: many states license their
-        # Medicaid managed care plans (California's through DMHC, whose
-        # independent medical review Medi-Cal members can ask for).
+        # The appeal prompt's caveat says state law reaches Medicaid only
+        # where it says so. Said to the person, that overstates: many states
+        # license their Medicaid managed care plans (California's through
+        # DMHC, whose independent medical review Medi-Cal members can ask for).
         notes.append(MEDICAID_LAWS_NOTE)
     elif public:
         # applicable_hooks already kept only the rules written for it.

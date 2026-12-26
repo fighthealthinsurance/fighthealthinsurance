@@ -23,6 +23,12 @@ regulatory block the appeal prompt already carries.
 | HCPCS A0430, A0431, A0435, A0436, an air ambulance as the procedure, or one named near a claim word in the denial | No Surprises Act air ambulance, PHS Act 2799A-2, 45 CFR 149.130 (also 29 CFR 2590.717-1 and 26 U.S.C. 9817): the same cost sharing as an in-network air ambulance | Same as the emergency row |
 | An out-of-network phrase and a participating facility phrase within a few words of each other | PHS Act 2799A-1(b), 45 CFR 149.120 (also 29 CFR 2590.716-5 and 26 U.S.C. 9816(b)): cost sharing no higher than in network at a participating hospital, hospital outpatient department, critical access hospital or ambulatory surgical center, unless the clinician met the notice-and-consent criteria of 45 CFR 149.420(c)-(i), which never apply to ancillary services, care no participating provider could furnish, or unforeseen urgent needs (149.420(b)) | Same as the emergency row |
 
+**State prior-authorization laws** (`state_prior_auth_laws.py`, plus the
+longer entries in `regulatory_citations.py`). Chosen by state, kind of plan
+and start date, not by code. Each entry names the plans it reaches and links
+to the law; Medicaid gets one only when the law covers Medicaid managed care.
+Medicaid also gets the federal authorization rule, 42 CFR 438.210.
+
 **What a letter can use, and what is for the model only.** Each rule has a
 summary, written so a letter can quote it without handing the plan an exit
 (the No Surprises Act summaries say a lack of out-of-network benefits is not

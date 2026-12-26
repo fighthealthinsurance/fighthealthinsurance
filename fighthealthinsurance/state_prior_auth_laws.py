@@ -114,17 +114,19 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
             "no more than 72 hours if urgent, and to an electronic drug request "
             "within 2 business days. A request is deemed granted if the plan misses "
             "the deadline, unless the provider left a request for more information "
-            "unanswered for 2 business days. An approval lasts at least one "
-            "calendar year, and an approved service generally may not be denied "
-            "retroactively. A physician, or a dentist for dental care, who was not "
-            "involved in the denial must evaluate a first-level appeal, consulting "
-            "a clinical peer unless they are one."
+            "unanswered for 2 business days. An approval for a service, not a drug "
+            "benefit, lasts at least one calendar year, and an approved service "
+            "generally may not be denied retroactively. A physician, or a dentist "
+            "for dental care, who was not involved in the denial must evaluate a "
+            "first-level appeal, consulting a clinical peer unless they are one."
         ),
         source_url=(
             "https://leg.colorado.gov/sites/default/files/documents/2024A/"
             "bills/sl/2024a_sl_333.pdf"
         ),
-        effective=("in force, with one-year approvals from January 1, 2026"),
+        effective=(
+            "in force, with one-year approvals for services from January 1, 2026"
+        ),
     ),
     # C.R.S. 10-16-112.7(3), (5)(b) (HB26-1139). It names some Medicaid
     # behavioral health entities, but the denial rule says "a carrier's".
@@ -132,7 +134,10 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
         abbr="CO",
         state="Colorado",
         topic="law on AI in utilization review",
-        reach="For state-regulated plans, for actions on or after January 1, 2027.",
+        reach=(
+            "For state-regulated plans that use AI in utilization review, for "
+            "actions on or after January 1, 2027."
+        ),
         rules=(
             "A medical-necessity denial may not be issued solely on the output "
             "of an AI system. A licensed clinician or other regulated "
@@ -152,16 +157,16 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
         topic="utilization-review law",
         reach=_INSURED,
         rules=(
-            "The plan must decide within 7 calendar days of a nonurgent request, "
-            "with one extension of up to 5 days for causes beyond its control, or "
-            "15 if the care is at least three months away, or 24 hours of an urgent "
-            "one unless needed information is missing. A clinical peer must "
-            "evaluate a medical-necessity denial, which since January 1, 2026 "
-            "generally means someone licensed in the same specialty as the treating "
-            "physician, and the peers on an appeal may not have been involved in "
-            "the denial. An approval generally lasts at least 60 days, unless "
-            "rescinded with at least 3 business days' notice before the scheduled "
-            "date."
+            "The plan must decide a nonurgent request within 7 calendar days, and "
+            "an urgent one within 24 hours unless needed information is missing. It "
+            "may extend the 7 days once, by up to 5 days for causes beyond its "
+            "control, or by up to 15 days if the provider says the care is at least "
+            "three months away. A clinical peer must evaluate a medical-necessity "
+            "denial, which since January 1, 2026 generally means someone licensed "
+            "in the same specialty as the treating physician, and the peers on an "
+            "appeal may not have been involved in the denial. An approval generally "
+            "lasts at least 60 days, unless rescinded with at least 3 business "
+            "days' notice before the scheduled date."
         ),
         source_url="https://www.cga.ct.gov/current/pub/chap_700c.htm",
         effective="in force, with the clinical-peer rule from January 1, 2026",
@@ -210,8 +215,9 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
             "it. An approval lasts at least a year, or, for a course of treatment "
             "or a chronic condition, as long as is medically reasonable and "
             "necessary. Except for fraud, it may not be revoked for care given "
-            "within 45 business days. A new plan must honor an earlier plan's "
-            "approval for the first 60 days once it has proof of it."
+            "within 45 business days after the person gets notice of the approval. "
+            "A new plan must honor an earlier plan's approval for the first 60 days "
+            "once it has proof of it."
         ),
         source_url=(
             "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.03"
@@ -336,10 +342,10 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
             "care and some small insurers follow different rules. An approval may "
             "not be revoked except for fraud, misinformation or conflict with law, "
             "and for a chronic condition it does not expire unless the standard of "
-            "treatment changes. No prior authorization may be required for "
-            "outpatient mental health or substance use treatment, or for cancer-"
-            "fighting treatment consistent with National Comprehensive Cancer "
-            "Network guidelines, other than medication. A new insurer that uses a "
+            "treatment changes. Except for medication, no prior authorization may "
+            "be required for outpatient mental health or substance use treatment, "
+            "or for cancer-fighting treatment consistent with National "
+            "Comprehensive Cancer Network guidelines. A new insurer that uses a "
             "different review company must honor a documented earlier approval for "
             "at least the first 60 days."
         ),
@@ -403,13 +409,13 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
         topic="utilization-review law",
         reach=_INSURED,
         rules=(
-            "The plan must decide within 36 hours, including one working day, "
-            "of having all necessary information. A licensed clinical peer, "
-            "in the same or a similar specialty, must evaluate whether a "
-            "denial is clinically appropriate. An approval may not be revoked "
-            "or restricted within 45 working days after the provider receives "
-            "it while the person is enrolled, or generally after the care is "
-            "given."
+            "The plan must decide on proposed care within 36 hours, including one "
+            "working day, of having all necessary information, or within 30 working "
+            "days for care already given. A licensed clinical peer, in the same or "
+            "a similar specialty, must evaluate whether a denial is clinically "
+            "appropriate. An approval may not be revoked or restricted within 45 "
+            "working days after the provider receives it while the person is "
+            "enrolled, or generally after the care is given."
         ),
         source_url="https://revisor.mo.gov/main/OneSection.aspx?section=376.1363",
     ),
@@ -420,10 +426,11 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
         topic="utilization-review law",
         reach=_INSURED,
         rules=(
-            "The plan must decide within 7 business days, or 48 hours if urgent, "
-            "unless it lacks needed information; one extension is allowed for a "
-            "nonurgent request. If it does not follow the process, a person may "
-            "generally go straight to external review. Only a physician whose "
+            "The plan must decide a request made before care within 7 business "
+            "days, or 48 hours if urgent, unless it lacks needed information; one "
+            "extension is allowed for a nonurgent request. A review of care already "
+            "given may take 30 days. If it does not follow the process, a person "
+            "may generally go straight to external review. Only a physician whose "
             "specialty focuses on the condition may review a grievance. An approval "
             "lasts at least 6 months, or 12 for a chronic condition, unless safety "
             "concerns or FDA guidance call for less, and generally may not be "
@@ -613,17 +620,17 @@ STATE_PRIOR_AUTH_LAWS: tuple[StatePriorAuthLaw, ...] = (
             "rather than prescription drugs, and not Medicaid."
         ),
         rules=(
-            "Once it has all necessary information, the plan must decide "
-            "within 7 days, or 72 hours if urgent. If the provider sent that "
-            "information through the plan's own prior authorization system, a "
-            "missed deadline means the service is deemed authorized. A "
-            "physician or licensed mental health professional must make a "
-            "denial, and an appeal needs a reviewer in the same or a similar "
-            "specialty who was not involved in it. An approval may not be "
-            "revoked for care given within 45 business days while the person "
-            "is eligible, and lasts at least 6 months for a chronic condition "
-            "unless the criteria change. A new plan must honor a documented "
-            "earlier approval for at least the first 60 days."
+            "Once it has all necessary information, the plan must decide within 7 "
+            "days, or 72 hours if urgent. If the provider sent that information "
+            "through the plan's own prior authorization system, a missed deadline "
+            "means the service is deemed authorized. A physician or licensed mental "
+            "health professional must make a denial, and an appeal needs a reviewer "
+            "in the same or a similar specialty who was not involved in it. An "
+            "approval may not be revoked for care given within 45 business days "
+            "while the person is eligible, and for a chronic condition, other than "
+            "for inpatient care, lasts at least 6 months unless the criteria "
+            "change. A new plan must honor a documented earlier approval for at "
+            "least the first 60 days."
         ),
         source_url=(
             "https://www.oklegislature.gov/OK_Statutes/CompleteTitles/os36.rtf"
