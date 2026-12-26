@@ -61,7 +61,7 @@ class WhoOwnsCarePageTest(TestCase):
 
     def test_the_bill_rights_line_and_the_date_sit_above_the_first_numbers(self):
         top = self.html[: self.html.index('id="oc-numbers"')]
-        self.assertIn("Your rights on bills don't depend on the owner.", top)
+        self.assertIn("Surprise-bill protections apply whoever the owner is.", top)
         self.assertIn("Numbers and links checked December 22, 2026.", top)
 
     def test_each_kind_of_care_shows_the_bundle_counts_for_the_country(self):
