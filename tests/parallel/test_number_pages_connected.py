@@ -2,8 +2,9 @@
 
 Denial Watch, the open enrollment page and what coverage costs are the
 number pages; the share page asks for the plan documents behind the next
-ones. Those four and Who owns your care carry one related pages section
-(partials/related_pages.html) in the number pages' style, in the same place:
+ones. Those four, Who owns your care and the private equity page carry one
+related pages section (partials/related_pages.html) in the number pages'
+style, in the same place:
 just before Sources and method on a number page, and last on the share page.
 It links the others with one line each, so the share ask shows on every one. Each
 number page's steps ask for plan documents in the same words
@@ -28,6 +29,7 @@ CARDS = {
     "open-enrollment": "related-open-enrollment",
     "coverage-costs": "related-coverage-costs",
     "who-owns-care": "related-who-owns-care",
+    "private-equity": "related-private-equity",
     "share_plan_documents": "related-share",
 }
 NUMBER_PAGES = ("denial-watch", "open-enrollment", "coverage-costs")
@@ -127,11 +129,11 @@ class RelatedPagesTest(TestCase):
     def test_without_denial_watch_it_links_only_pages_that_serve(self):
         self.assertEqual(
             [c["id"] for c in _soup("coverage-costs").find(id="related-pages").select(".fhi-card")],
-            ["related-who-owns-care", "related-share"],
+            ["related-who-owns-care", "related-private-equity", "related-share"],
         )
         self.assertEqual(
             [c["id"] for c in _soup("share_plan_documents").find(id="related-pages").select(".fhi-card")],
-            ["related-coverage-costs", "related-who-owns-care"],
+            ["related-coverage-costs", "related-who-owns-care", "related-private-equity"],
         )
 
     @override_settings(DENIAL_WATCH_PAGE_ENABLED=False)
@@ -188,6 +190,7 @@ class DenialWatchMenuTest(TestCase):
                 ("Open Enrollment", reverse("open-enrollment")),
                 ("Coverage Costs for 2027", reverse("coverage-costs")),
                 ("Who Owns Your Care", reverse("who-owns-care")),
+                ("Private Equity in Health Care", reverse("private-equity")),
                 ("Share Your Plan Documents", reverse("share_plan_documents")),
             ],
         )
@@ -199,6 +202,7 @@ class DenialWatchMenuTest(TestCase):
                 ("Denial Watch", reverse("denial-watch")),
                 ("Coverage Costs for 2027", reverse("coverage-costs")),
                 ("Who Owns Your Care", reverse("who-owns-care")),
+                ("Private Equity in Health Care", reverse("private-equity")),
                 ("Share Your Plan Documents", reverse("share_plan_documents")),
             ],
         )
