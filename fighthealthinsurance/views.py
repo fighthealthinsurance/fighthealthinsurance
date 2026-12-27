@@ -7,6 +7,7 @@ import math
 import os
 import random
 import re
+import collections
 import functools
 import secrets
 import time
@@ -568,6 +569,22 @@ class IndexView(StaticIshView):
 
     template_name = "index.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        try:
+            homes = next(
+                k for k in owner_types_numbers()["kinds"] if k["key"] == "nursing_homes"
+            )
+            context["owners_home_share"] = next(
+                t["share"] for t in homes["us"]["types"] if t["key"] == "for_profit"
+            )
+        except Exception:
+            # A missing or broken data file hides the card, not the home page.
+            logger.opt(exception=True).error(
+                "Owner types data unavailable, so its home card is hidden"
+            )
+        return context
+
 
 class AboutView(StaticIshView):
     """About us page."""
@@ -607,6 +624,403 @@ class CoverageCostsView(StaticIshView):
     """Next year's prices by kind of coverage, each number dated and labeled."""
 
     template_name = "coverage_costs.html"
+
+
+@functools.lru_cache(maxsize=1)
+def private_equity_numbers() -> dict[str, typing.Any]:
+    """What Medicare providers reported about their owners, from
+    static/private_equity.json (scripts/private_equity/), ready to print."""
+    from fighthealthinsurance.state_help import get_state_help_by_abbreviation
+
+    text = read_static_text("private_equity.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity.json is missing")
+    bundle = json.loads(text)
+
+    def cell(counts: dict) -> dict:
+        n = counts["providers"]
+        # Shares are of all providers, so a government, nonprofit or missing type counts against them.
+        for_profit = 100 * counts["for_profit"] / n if n else 0
+        answered = 100 * counts["answered"] / n if n else 0
+        return {
+            "providers": f"{n:,}",
+            "for_profit": f"{round(for_profit)}%" if n else "",
+            "for_profit_w": round(for_profit, 1),
+            "kind_not_given": f"{counts['kind_not_given']:,}",
+            "answered": f"{round(answered)}%" if n else "",
+            "answered_w": round(answered, 1),
+            "pe_reported": f"{counts['pe_reported']:,}",
+            "reit_reported": f"{counts['reit_reported']:,}",
+        }
+
+    settings_ = []
+    for s in bundle["settings"]:
+        as_of = date.fromisoformat(s["as_of"])
+        settings_.append(
+            {
+                "key": s["key"],
+                "label": s["label"],
+                "as_of": f"{as_of:%B} {as_of.day}, {as_of.year}",
+                **cell(s["us"]),
+            }
+        )
+    states = []
+    for abbr in bundle["settings"][0]["by_state"]:
+        help_ = get_state_help_by_abbreviation(abbr)
+        states.append(
+            {
+                "abbr": abbr,
+                "name": help_.name if help_ else abbr,
+                "cells": [
+                    {"key": s["key"], **cell(s["by_state"][abbr])}
+                    for s in bundle["settings"]
+                ],
+            }
+        )
+    states.sort(key=lambda r: r["name"])
+    return {"settings": settings_, "states": states}
+
+
+def _year_columns(
+    pairs: list[tuple[int, int]], label_top: int, tick_every: int
+) -> list[dict[str, typing.Any]]:
+    """Columns for a by-year chart: heights leave room above for a value,
+    shown on the ``label_top`` tallest; a year tick every ``tick_every``."""
+    peak = max(n for _, n in pairs) or 1
+    labelled = sorted((n for _, n in pairs), reverse=True)[:label_top]
+    return [
+        {
+            "year": year,
+            "value": f"{n:,}",
+            "height": round(85 * n / peak, 1),
+            "show": n > 0 and n >= labelled[-1],
+            "tick": year if year % tick_every == 0 else "",
+        }
+        for year, n in pairs
+    ]
+
+
+@functools.lru_cache(maxsize=1)
+def private_equity_practices() -> dict[str, typing.Any]:
+    """Private equity deals for doctors' practices by state and kind of care,
+    from static/private_equity_practices.json (Brown University's tracker)."""
+    text = read_static_text("private_equity_practices.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity_practices.json is missing")
+    bundle: dict[str, typing.Any] = json.loads(text)
+    top = bundle["specialties"][0]["records"]
+    for s in bundle["specialties"]:
+        s["width"] = round(100 * s["records"] / top, 1)
+        s["records"] = f"{s['records']:,}"
+    bundle["top_states"] = sorted(bundle["states"], key=lambda s: -s["records"])[:3]
+    years = [(y["year"], y["records"]) for y in bundle["years"]]
+    bundle["years"] = _year_columns(years, len(years), 1)
+    bundle["peak_year"] = max(years, key=lambda y: y[1])[0]
+    for st in bundle["states"]:
+        st["records"] = f"{st['records']:,}"
+    bundle["records"] = f"{bundle['records']:,}"
+    return bundle
+
+
+def _lookup_counts(
+    bundle: dict[str, typing.Any], in_states: set[str]
+) -> dict[str, dict[str, typing.Any]]:
+    """The lookup's counts by kind of provider, for providers in the given states only."""
+    letters = {
+        "hospitals": "H",
+        "nursing_homes": "N",
+        "hospices": "C",
+        "home_health": "A",
+    }
+    out = {}
+    for key, c in bundle["counts"].items():
+        rows = [
+            p
+            for p in bundle["providers"]
+            if p["t"] == letters[key] and p["s"] in in_states
+        ]
+        signs = [p for p in rows if "w" in p]
+        got = {
+            "label": c["label"],
+            "as_of": c["as_of"],
+            "listed": len(rows),
+            "named": sum(1 for p in rows if p.get("f")),
+            "estimated": sum(1 for p in rows if p.get("e") and not p.get("f")),
+            "said_yes": sum(1 for p in rows if p.get("y")),
+            "on_list": sum(1 for p in rows if "k" in p),
+            "signs": len(signs),
+        }
+        if "history" in c:
+            got["history"] = sum(1 for p in rows if "h" in p)
+            got["history_only"] = sum(1 for p in rows if "h" in p and "w" not in p)
+        out[key] = got
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def private_equity_lookup_summary() -> dict[str, typing.Any]:
+    """What the provider lookup holds, from static/private_equity_lookup.json:
+    counts by kind of provider and the firms it names, with each one's source."""
+    text = read_static_text("private_equity_lookup.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity_lookup.json is missing")
+    bundle = json.loads(text)
+    # The 50 states and D.C., as every count on the page: the lookup itself also lists territories.
+    in_states = {st["abbr"] for st in private_equity_numbers()["states"]}
+    counts = [
+        {"key": key, **{k: f"{v:,}" if isinstance(v, int) else v for k, v in c.items()}}
+        for key, c in _lookup_counts(bundle, in_states).items()
+    ]
+    how = {
+        "majority": "through",
+        "joint": "joint owner of",
+        "minority": "minority stake in",
+        "public": "shareholder in publicly traded",
+    }
+    firms = [
+        {
+            "name": f["firm"],
+            "company": f["company"],
+            "url": f["url"],
+            "how": how.get(f.get("stake", ""), "owner or part-owner of"),
+            "with": f.get("with", ""),
+        }
+        for f in bundle["firms"]
+    ]
+    yes = [p for p in bundle["providers"] if p.get("y") and p["s"] in in_states]
+    yes_named = sum(1 for p in yes if p.get("f"))
+    yes_estimated = sum(1 for p in yes if p.get("e") and not p.get("f"))
+    said_yes = {
+        "total": f"{len(yes):,}",
+        "named": f"{yes_named:,}",
+        "estimated": f"{yes_estimated:,}",
+        "other": f"{len(yes) - yes_named - yes_estimated:,}",
+    }
+    deals = bundle["hospital_deals"]
+    buyouts = [(year, bought) for year, bought, _ in deals["years"]]
+    history = {
+        "hospitals": f"{deals['hospitals']:,}",
+        "buyout_rows": f"{deals['buyout_rows']:,}",
+        "other_rows": f"{deals['other_rows']:,}",
+        "still_held_rows": f"{deals['still_held_rows']:,}",
+        "buyout_hospitals": f"{deals['buyout_hospitals']:,}",
+        "no_next_rows": f"{deals['no_next_rows']:,}",
+        "left_out_rows": f"{deals['left_out_rows']:,}",
+        "checked_rows": f"{deals['checked_rows']:,}",
+        "checked_hospital_rows": f"{deals['checked_hospital_rows']:,}",
+        "checked_deals": f"{deals['checked_deals']:,}",
+        "next_differs_rows": f"{deals['next_differs_rows']:,}",
+        "chain_named_deals": f"{deals['chain_named_deals']:,}",
+        "first_year": deals["first_year"],
+        "last_year": deals["last_year"],
+        "years": _year_columns(buyouts, 4, 5),
+        "top_years": [
+            {"year": year, "value": f"{n:,}"}
+            for year, n in sorted(buyouts, key=lambda b: -b[1])[:2]
+        ],
+    }
+    return {
+        "counts": counts,
+        "firms": firms,
+        "said_yes": said_yes,
+        "exited_pairs": bundle.get("exited_pairs", 0),
+        "history": history,
+        "by_state": _private_equity_by_state(bundle),
+    }
+
+
+def _private_equity_by_state(lookup: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    """For each state: providers on the lookup with a sign of private equity
+    today, out of all Medicare providers of that kind (static/private_equity.json),
+    beside Brown's practice records. The two are never added together."""
+    from fighthealthinsurance.state_help import get_state_help_by_abbreviation
+
+    text = read_static_text("private_equity.json")
+    if text is None:
+        raise ImproperlyConfigured("static/private_equity.json is missing")
+    kinds = [
+        (s["key"], letter, s)
+        for s in json.loads(text)["settings"]
+        for key, letter in (("hospitals", "H"), ("hospices", "C"), ("home_health", "A"))
+        if s["key"] == key
+    ]
+    signs: collections.Counter = collections.Counter(
+        (p["s"], p["t"])
+        for p in lookup["providers"]
+        if any(k in p for k in ("f", "e", "y", "k"))
+    )
+    practices = {s["name"]: s["records"] for s in private_equity_practices()["states"]}
+
+    def cell(n: int, of: int) -> dict[str, typing.Any]:
+        share = 100 * n / of if of else 0
+        return {
+            "n": f"{n:,}",
+            "of": f"{of:,}",
+            "share": f"{round(share)}%" if of else "",
+            "share_value": share,
+        }
+
+    rows = []
+    for abbr in kinds[0][2]["by_state"]:
+        help_ = get_state_help_by_abbreviation(abbr)
+        name = help_.name if help_ else abbr
+        counts = [
+            (signs[(abbr, letter)], s["by_state"][abbr]["providers"])
+            for _, letter, s in kinds
+        ]
+        rows.append(
+            {
+                "abbr": abbr,
+                "name": name,
+                "cells": [cell(n, of) for n, of in counts],
+                "all": cell(sum(n for n, _ in counts), sum(of for _, of in counts)),
+                "practices": practices.get(name, "0"),
+            }
+        )
+    rows.sort(key=lambda r: r["name"])
+    # National rows add up the state rows, so territories on the lookup stay out.
+    us_signs = {
+        letter: sum(signs[(abbr, letter)] for abbr in s["by_state"])
+        for _, letter, s in kinds
+    }
+    us = cell(
+        sum(us_signs.values()),
+        sum(s["us"]["providers"] for _, _, s in kinds),
+    )
+    return {
+        "labels": [s["label"] for _, _, s in kinds],
+        "rows": rows,
+        "us": us,
+        "us_kinds": [
+            {
+                "label": s["label"],
+                **cell(us_signs[letter], s["us"]["providers"]),
+            }
+            for _, letter, s in kinds
+        ],
+    }
+
+
+class PrivateEquityView(StaticIshView):
+    """Private equity in health care: the published estimates, each with its
+    source and how sure it is, and what Medicare's ownership files show."""
+
+    template_name = "private_equity.html"
+
+    def get_context_data(self, **kwargs: typing.Any) -> dict[str, typing.Any]:
+        context = super().get_context_data(**kwargs)
+        context["pe"] = private_equity_numbers()
+        context["pe_lookup"] = private_equity_lookup_summary()
+        context["pe_practices"] = private_equity_practices()
+        return context
+
+
+OWNER_TYPES = (
+    ("government", "Government"),
+    ("nonprofit", "Nonprofit"),
+    ("for_profit", "For-profit"),
+)
+
+
+def _owner_type_row(counts: dict[str, int]) -> dict[str, typing.Any]:
+    """One kind of care in one place: each owner type as a count and a share
+    of all providers there, with the for-profit part that shows a sign of
+    private equity when the bundle assesses one."""
+    n = counts["providers"]
+
+    def part(count: int) -> dict[str, typing.Any]:
+        share = 100 * count / n if n else 0
+        text = "0%" if not count else "under 1%" if share < 1 else f"{share:.0f}%"
+        return {"count": f"{count:,}", "share": text, "width": f"{share:.2f}"}
+
+    row: dict[str, typing.Any] = {
+        "providers": f"{n:,}",
+        "types": [
+            {"key": key, "label": label, **part(counts[key])}
+            for key, label in OWNER_TYPES
+        ],
+        "other": part(counts["unclear"] + counts["not_given"]),
+        "sign": None,
+    }
+    # The tile's headline: the largest owner type here.
+    row["top"] = max(row["types"], key=lambda kind: counts[kind["key"]]) if n else None
+    row["rest"] = ", ".join(
+        f"{k['label']} {k['share']}" for k in row["types"] if k is not row["top"]
+    )
+    if "for_profit_with_sign" in counts:
+        signed, for_profit = counts["for_profit_with_sign"], counts["for_profit"]
+        of_for_profit = 100 * signed / for_profit if for_profit else 0
+        row["sign"] = {
+            **part(signed),
+            "of_for_profit": (
+                "0%"
+                if not signed
+                else "under 1%" if of_for_profit < 1 else f"{of_for_profit:.0f}%"
+            ),
+            "elsewhere": f"{counts['other_with_sign']:,}",
+            # The hatched part's width inside the for-profit segment.
+            "part": f"{of_for_profit:.2f}",
+        }
+    return row
+
+
+@functools.lru_cache(maxsize=1)
+def owner_types_numbers() -> dict[str, typing.Any]:
+    """Government, nonprofit and for-profit providers by kind of care, for the
+    country and each state, from static/owner_types.json, ready to print."""
+    from fighthealthinsurance.state_help import get_state_help_by_abbreviation
+
+    text = read_static_text("owner_types.json")
+    if text is None:
+        raise ImproperlyConfigured("static/owner_types.json is missing")
+    settings_ = json.loads(text)["settings"]
+    names = {}
+    for abbreviation in settings_[0]["by_state"]:
+        state = get_state_help_by_abbreviation(abbreviation)
+        names[abbreviation] = state.name if state else abbreviation
+    states = sorted(names.items(), key=lambda kv: kv[1])
+    kinds = []
+    for s in settings_:
+        read = s["government_read"]
+        kinds.append(
+            {
+                "key": s["key"],
+                "label": s["label"],
+                "as_of": date.fromisoformat(s["as_of"]).strftime("%B %Y"),
+                "us": _owner_type_row(s["us"]),
+                "government_from_field": f"{read['from_field']:,}",
+                "government_from_text": f"{read['from_text']:,}",
+            }
+        )
+    return {
+        "kinds": kinds,
+        "states": [{"abbreviation": a, "name": n} for a, n in states],
+        # Changes when the files do, so a browser fetches the new lookup files.
+        "lookup_version": json.loads(
+            read_static_text("owner_lookup/version.json") or "{}"
+        ).get("version", ""),
+        # What the state picker redraws from: the same rows, one per state.
+        "by_place": {
+            "US": {s["key"]: _owner_type_row(s["us"]) for s in settings_},
+            **{
+                a: {s["key"]: _owner_type_row(s["by_state"][a]) for s in settings_}
+                for a, _ in states
+            },
+        },
+    }
+
+
+class WhoOwnsCareView(StaticIshView):
+    """Who owns care: government, nonprofit and for-profit providers by kind
+    of care and state, what research found, and what to check."""
+
+    template_name = "who_owns_care.html"
+
+    def get_context_data(self, **kwargs: typing.Any) -> dict[str, typing.Any]:
+        context = super().get_context_data(**kwargs)
+        context["oc"] = owner_types_numbers()
+        context["pe_lookup"] = private_equity_lookup_summary()
+        return context
 
 
 class StagedPageView(StaticIshView):

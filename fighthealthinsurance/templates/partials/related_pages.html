@@ -1,7 +1,7 @@
 {% comment %}
 The number pages (Denial Watch, open enrollment, what coverage costs) and the
 share page, each linked from the others with one line. "here" is the page it
-sits on: "dw", "oe", "costs" or "share", which it leaves out. Denial Watch and
+sits on: "dw", "oe", "costs", "owners", "pe" or "share", which it leaves out. Denial Watch and
 open enrollment show only while DENIAL_WATCH_PAGE_ENABLED is on, as in the
 menu. Number pages put it just before Sources and method, the share page last.
 {% endcomment %}
@@ -17,6 +17,9 @@ menu. Number pages put it just before Sources and method, the share page last.
         {% endif %}
         {% if here != "costs" %}
         <div class="fhi-card" id="related-coverage-costs"><h3 class="fhi-card-title"><a href="{% url 'coverage-costs' %}">What health coverage costs in 2027</a></h3><p>Premiums and price changes for marketplace, job-based, federal and Medicare coverage.</p></div>
+        {% endif %}
+        {% if here != "owners" %}
+        <div class="fhi-card" id="related-who-owns-care"><h3 class="fhi-card-title"><a href="{% url 'who-owns-care' %}">Who owns your care</a></h3><p>Government, nonprofit and for-profit owners by kind of care, with a lookup for your provider.</p></div>
         {% endif %}
         {% if here != "share" %}
         <div class="fhi-card" id="related-share"><h3 class="fhi-card-title"><a href="{% url 'share_plan_documents' %}">Share your plan documents</a></h3><p>Send the documents your plan gives everyone, so we can show what plans cost and cover.</p></div>

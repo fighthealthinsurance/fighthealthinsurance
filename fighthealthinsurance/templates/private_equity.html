@@ -1,0 +1,645 @@
+{% extends 'base.html' %}
+{% load bundles %}
+
+{% block title %}Private Equity in Health Care: What's Known and How Sure We Are{% endblock title %}
+{% block metatitle %}Private Equity in Health Care - Fight Health Insurance{% endblock metatitle %}
+{% block metadescription %}How much of U.S. health care private equity firms own, by kind of care, with where each number comes from and how sure it is, what research found, and what you can check yourself.{% endblock metadescription %}
+
+{% block extra_style %}
+{# Denial Watch's tiles, tables and notes, then this page's bars. #}
+{% include "partials/denial_watch_style.html" %}
+<style>
+  /* Horizontal bars, as on Denial Watch: name and value above a track. */
+  .dw-bars { display: grid; gap: var(--fhi-space-2); }
+  .dw-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nm val" "tr tr"; gap: 3px var(--fhi-space-3); align-items: baseline; }
+  .dw-bar-name { grid-area: nm; min-width: 0; overflow-wrap: anywhere; }
+  .dw-bar-track { grid-area: tr; height: 12px; border-radius: 2px; overflow: hidden; background-color: var(--dw-track); }
+  .dw-bar-fill { height: 100%; border-radius: 2px; background-color: var(--dw-deny); }
+  .dw-bar-value { grid-area: val; min-width: 3rem; text-align: right; font-weight: 700; }
+  .dw-bar-tag { display: block; font-size: var(--fhi-text-small); color: var(--fhi-muted); }
+  /* Hatched: a low how-sure rating. Outline: a second share drawn over the first. */
+  .pe-low .dw-bar-fill, i.pe-low { background: repeating-linear-gradient(135deg, var(--dw-deny) 0 3px, var(--dw-deny-1) 3px 6px); }
+  .pe-pale .dw-bar-fill, i.pe-pale { background-color: var(--dw-deny-1); }
+  .pe-key { display: flex; flex-wrap: wrap; gap: var(--fhi-space-1) var(--fhi-space-4); margin: 0; padding: 0; list-style: none; font-size: var(--fhi-text-small); color: var(--fhi-ink-2); }
+  .pe-key li { display: flex; align-items: center; gap: var(--fhi-space-2); }
+  .pe-key i { flex: none; width: 2rem; height: 12px; border-radius: 2px; background-color: var(--dw-deny); }
+  .pe-panel { display: grid; gap: var(--fhi-space-2); }
+  .pe-panel + .pe-panel { padding-top: var(--fhi-space-3); border-top: 1px solid var(--fhi-line); }
+  .pe-panel h4 { margin: 0; }
+  /* One bar in two parts: the dark part is a share of the whole track. */
+  .pe-split { display: flex; height: 100%; }
+  .pe-split i { display: block; height: 100%; }
+  .pe-split i + i { margin-left: 2px; }
+  /* The lookup: fields in a row, results as a plain list. */
+  .pe-lookup { display: flex; flex-wrap: wrap; gap: var(--fhi-space-3) var(--fhi-space-4); align-items: end; }
+  .pe-lookup .fhi-field-group { flex: 1 1 12rem; min-width: 0; margin: 0; }
+  .pe-hits { display: grid; gap: var(--fhi-space-3); margin: 0; padding: 0; list-style: none; }
+  .pe-hit { display: grid; gap: var(--fhi-space-1); padding-top: var(--fhi-space-3); border-top: 1px solid var(--fhi-line); }
+  .pe-hit h4, .pe-hit p { margin: 0; }
+  /* Columns by year: a value above the tallest, a year under some. */
+  .pe-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: 12rem; }
+  .pe-col { display: grid; grid-template-rows: minmax(0, 1fr) 1.4rem; min-width: 0; text-align: center; font-size: var(--fhi-text-small); }
+  .pe-col-plot { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: 0; border-bottom: 1px solid var(--fhi-line); }
+  /* Zero width, so a wide value can't push its column wider than the rest. */
+  .pe-col-plot b { display: flex; justify-content: center; width: 0; line-height: 1.3; white-space: nowrap; }
+  .pe-col-plot i { display: block; width: 100%; min-height: 1px; border-radius: 4px 4px 0 0; background-color: var(--dw-deny); }
+  .pe-col span { display: flex; justify-content: center; width: 0; margin: 0 auto; color: var(--fhi-muted); white-space: nowrap; }
+  @media (min-width: 48em) {
+    .dw-bars.pe-wide .dw-bar { grid-template-columns: minmax(11rem, 19rem) minmax(0, 1fr) 4.5rem; grid-template-areas: "nm tr val"; align-items: center; }
+  }
+</style>
+{% endblock extra_style %}
+
+{% block content %}
+{# Every figure sits beside its label, source and year; Sources and method links each source. #}
+<div class="fhi-page-wide dw">
+    {% include "partials/page_title.html" with title="Private equity in health care" %}
+
+    <div class="fhi-stack fhi-stack-loose">
+        <div class="fhi-stack" id="pe-top">
+            <p class="dw-answer" id="pe-answer">Private equity firms own a small share of hospitals and nursing homes, and a larger share of some services. No complete public record shows who owns what.</p>
+            <p>A private equity firm pools investors' money to buy companies, often with borrowed money, and usually aims to sell them within several years.</p>
+            <p class="dw-note" id="pe-checked">Ownership changes, so this is a picture of one point in time. Owners researched December 25, 2026. Other numbers and links checked December 21, 2026.</p>
+            <div class="dw-stats" id="pe-numbers">
+                <div class="dw-stat" id="stat-hospitals"><p class="dw-kicker">General hospitals</p><p class="dw-stat-head"><b class="dw-num">3.5%</b> <strong>were private equity-owned in 2024</strong></p><span>A wider count, with other kinds of hospital and part-owners, finds 11.9%.</span><p class="dw-note">Study, 2026. How sure: medium</p></div>
+                <div class="dw-stat" id="stat-nursing-homes"><p class="dw-kicker">Nursing homes</p><p class="dw-stat-head"><b class="dw-num">5%</b> <strong>had private equity owners in 2022</strong></p><span>An older estimate put it at 11%.</span><p class="dw-note">Government estimate, GAO, 2023. How sure: medium</p></div>
+                <div class="dw-stat" id="stat-er"><p class="dw-kicker">Emergency rooms</p><p class="dw-stat-head"><b class="dw-num">24.7%</b> <strong>of visits staffed by private equity-owned doctor groups</strong></p><span>Owners in 2024, visit counts from 2021. The hospital itself often has a different owner.</span><p class="dw-note">Study, 2026. How sure: medium</p></div>
+                <div class="dw-stat" id="stat-doctors"><p class="dw-kicker">Doctors</p><p class="dw-stat-head"><b class="dw-num">6.5%</b> <strong>say they work in a private equity-owned practice</strong></p><span>In 2024, up from 4.5% in 2022.</span><p class="dw-note">Survey, AMA, 2025. How sure: medium</p></div>
+            </div>
+        </div>
+
+        <section class="fhi-stack" id="key-points" aria-labelledby="key-points-title">
+            <h2 id="key-points-title">Five things to know</h2>
+            <div class="dw-two">
+                <div class="fhi-card">
+                    <ol class="dw-list" id="key-points-list">
+                        <li><b>The owner is often not the name on the door.</b> A private equity firm can sit several companies above the one that runs the care. No complete public list shows it.</li>
+                        <li><b>The share differs a lot by kind of care.</b> About 1 in 20 nursing homes. More than 1 in 4 opioid treatment programs.</li>
+                        <li><b>Studies most often find higher prices after a sale.</b> Several find fewer nurse hours. Findings on patients' health differ by study and kind of care.</li>
+                        <li><b>An average isn't your provider.</b> Studies show what happened on average. A provider's own staffing, inspections and ratings tell you more.</li>
+                        <li><b>Key protections apply whoever the owner is.</b> That covers surprise bills, estimates when you pay yourself, and complaints. Financial help can differ.</li>
+                    </ol>
+                </div>
+                <div class="fhi-card" id="key-points-next">
+                    <h3 class="fhi-card-title">Choosing care now?</h3>
+                    <ul class="dw-list">
+                        <li><a href="#act">What to check, by kind of care</a></li>
+                        <li><a href="#lookup">Look up a hospital, hospice or home health agency</a></li>
+                        <li><a href="#by-state">See your state</a></li>
+                        <li><a href="#act-ask">Three questions to ask after a sale</a></li>
+                        <li><a href="#act-bills">Your rights on bills</a></li>
+                    </ul>
+                    <p class="dw-note">In an emergency, go to the nearest emergency room. Don't stop to look up who owns it.</p>
+                </div>
+            </div>
+            <p class="dw-note" id="pe-labels-link">Each number names its kind of source and how sure we are. <a href="#pe-labels">What the labels mean</a>.</p>
+        </section>
+
+        <section class="fhi-stack" id="how-much" aria-labelledby="how-much-title">
+            <h2 id="how-much-title">How much, by kind of care</h2>
+            <p class="dw-answer">The share is small in hospitals and nursing homes. It is larger in emergency rooms, addiction treatment and dental care.</p>
+            <p>Every number here is an estimate, and each has its own gaps.</p>
+            <p class="dw-how"><a href="#method-how-much">How we got these numbers<span class="fhi-visually-hidden">: How much, by kind of care</span></a></p>
+            <div class="fhi-card" id="how-much-chart">
+                <h3 class="fhi-card-title">Private equity's share, by what is counted</h3>
+                <ul class="pe-key" id="how-much-key"><li><i></i>How sure: medium</li><li><i class="pe-low"></i>How sure: low</li></ul>
+                <p class="dw-note" id="how-much-scale">Every bar uses one scale, from 0% to 30%. Under each name: the kind of source and the year it was published, then the year it measures.</p>
+                <div class="pe-panel" id="chart-places">
+                    <h4>Places of care: share of facilities</h4>
+                    <div class="dw-bars pe-wide">
+                            <div class="dw-bar" data-row="row-otp"><div class="dw-bar-name">Opioid treatment programs<span class="dw-bar-tag">Study, 2025. January 2024</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:97.0%"></div></div><div class="dw-bar-value dw-num">29.1%</div></div>
+                            <div class="dw-bar pe-low" data-row="row-urgent-care"><div class="dw-bar-name">Urgent care centers<span class="dw-bar-tag">Industry, 2024. March 2024</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:56.7%"></div></div><div class="dw-bar-value dw-num">About 17%</div></div>
+                            <div class="dw-bar pe-low" data-row="row-hospice"><div class="dw-bar-name">Hospices, with publicly traded companies<span class="dw-bar-tag">Study, 2023. About 2020</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:53.3%"></div></div><div class="dw-bar-value dw-num">16%</div></div>
+                            <div class="dw-bar pe-low" data-row="row-fertility"><div class="dw-bar-name">Fertility clinics<span class="dw-bar-tag">Study, 2022. 2018</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:49.0%"></div></div><div class="dw-bar-value dw-num">14.7%</div></div>
+                            <div class="dw-bar" data-row="row-hospitals-tracker"><div class="dw-bar-name">Hospitals, wider count<span class="dw-bar-tag">Tracker, 2026. June 2026</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:39.7%"></div></div><div class="dw-bar-value dw-num">11.9%</div></div>
+                            <div class="dw-bar pe-low" data-row="row-nursing-medpac"><div class="dw-bar-name">Nursing homes, older estimate<span class="dw-bar-tag">Government estimate, 2021</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:36.7%"></div></div><div class="dw-bar-value dw-num">11%</div></div>
+                            <div class="dw-bar" data-row="row-substance-use"><div class="dw-bar-name">Addiction treatment facilities<span class="dw-bar-tag">Study, 2024. July 2023</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:23.7%"></div></div><div class="dw-bar-value dw-num">7.1%</div></div>
+                            <div class="dw-bar" data-row="row-mental-health"><div class="dw-bar-name">Mental health facilities<span class="dw-bar-tag">Study, 2024. July 2023</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:20.7%"></div></div><div class="dw-bar-value dw-num">6.2%</div></div>
+                            <div class="dw-bar" data-row="row-home-health"><div class="dw-bar-name">Home health agencies<span class="dw-bar-tag">Study, 2026</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:20.0%"></div></div><div class="dw-bar-value dw-num">6%</div></div>
+                            <div class="dw-bar" data-row="row-nursing-gao"><div class="dw-bar-name">Nursing homes<span class="dw-bar-tag">Government estimate, 2023. 2022</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:16.7%"></div></div><div class="dw-bar-value dw-num">5%</div></div>
+                            <div class="dw-bar" data-row="row-hospitals-study"><div class="dw-bar-name">General hospitals<span class="dw-bar-tag">Study, 2026. 2024</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:11.7%"></div></div><div class="dw-bar-value dw-num">3.5%</div></div>
+                    </div>
+                </div>
+                <div class="pe-panel" id="chart-clinicians">
+                    <h4>Clinicians: share of people</h4>
+                    <div class="dw-bars pe-wide">
+                            <div class="dw-bar" data-row="row-dental"><div class="dw-bar-name">Dentists<span class="dw-bar-tag">Study, 2024. 2021</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:42.7%"></div></div><div class="dw-bar-value dw-num">12.8%</div></div>
+                            <div class="dw-bar" data-row="row-doctors"><div class="dw-bar-name">Doctors<span class="dw-bar-tag">Survey, 2025. 2024</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:21.7%"></div></div><div class="dw-bar-value dw-num">6.5%</div></div>
+                    </div>
+                </div>
+                <div class="pe-panel" id="chart-visits">
+                    <h4>Visits: share of visits</h4>
+                    <div class="dw-bars pe-wide">
+                            <div class="dw-bar" data-row="row-er"><div class="dw-bar-name">Emergency room visits<span class="dw-bar-tag">Study, 2026. 2024 owners, 2021 visits</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:82.3%"></div></div><div class="dw-bar-value dw-num">24.7%</div></div>
+                    </div>
+                </div>
+                <p class="dw-note">Bars use different years and definitions. Compare a bar with its own source in the table below, not with other bars.</p>
+            </div>
+            <div class="fhi-card">
+                <h3 class="fhi-card-title">The same numbers, with what each counts</h3>
+                <div class="dw-table-wrap">
+                    <table class="dw-table" id="how-much-table">
+                        <caption class="fhi-visually-hidden">Published estimates of private equity's share of health care, by kind of care, with each one's source and how sure it is</caption>
+                        <thead><tr><th scope="col">Kind of care</th><th scope="col">Estimate</th><th scope="col">What it counts</th><th scope="col">Source</th><th scope="col">How sure, and why</th></tr></thead>
+                        <tbody>
+                            <tr id="row-hospitals-study"><th scope="row">General hospitals</th><td class="dw-num"><b>3.5%</b></td><td>General hospitals for short stays that a private equity firm bought a majority of and still held in 2024. They hold 2.5% of beds.</td><td><span class="dw-note">Study, Naslund and others, 2026</span></td><td><b>Medium.</b> Leaves out part-owners and hospitals whose owner now trades on the stock market.</td></tr>
+                            <tr id="row-hospitals-tracker"><th scope="row">Hospitals, wider count</th><td class="dw-num"><b>561</b> hospitals, <b>11.9%</b></td><td>All kinds of non-government hospitals, June 2026: general, rehabilitation, long-term and psychiatric. Includes part-owners and hospitals shared with another owner.</td><td><span class="dw-note">Tracker, Private Equity Stakeholder Project, 2026</span></td><td><b>Medium.</b> A named list anyone can check. The group calls its count approximate.</td></tr>
+                            <tr id="row-nursing-gao"><th scope="row">Nursing homes</th><td class="dw-num"><b>5%</b></td><td>Medicare nursing homes with private equity owners, 2022.</td><td><span class="dw-note">Government estimate, GAO, 2023</span></td><td><b>Medium.</b> Two agencies got about 5%. Four years old.</td></tr>
+                            <tr id="row-nursing-medpac"><th scope="row">Nursing homes, older estimate</th><td class="dw-num"><b>11%</b></td><td>Nursing homes owned by private equity firms, in a 2021 report.</td><td><span class="dw-note">Government estimate, MedPAC, 2021</span></td><td><b>Low.</b> Older, and it doesn't match the two later estimates.</td></tr>
+                            <tr id="row-home-health"><th scope="row">Home health agencies</th><td class="dw-num"><b>6%</b></td><td>Medicare home health agencies owned by private equity firms when the study was written.</td><td><span class="dw-note">Study, Bhaumik and others, 2026</span></td><td><b>Medium.</b> Recent. Rests on sales the researchers could find.</td></tr>
+                            <tr id="row-hospice"><th scope="row">Hospices</th><td class="dw-num"><b>16%</b></td><td>Hospices owned by private equity firms <em>or</em> publicly traded companies, about 2020.</td><td><span class="dw-note">Study, Braun and others, 2023</span></td><td><b>Low.</b> Not private equity alone, so the private equity share is smaller.</td></tr>
+                            <tr id="row-er"><th scope="row">Emergency rooms</th><td class="dw-num"><b>24.7%</b></td><td>Emergency visits staffed by doctor groups that private equity firms own a majority of. Owners as of 2024, visit counts from 2021.</td><td><span class="dw-note">Study, Cai and others, 2026</span></td><td><b>Medium.</b> Counts the doctor group, not the hospital. Three groups staff most of these visits.</td></tr>
+                            <tr id="row-doctors"><th scope="row">Doctors</th><td class="dw-num"><b>6.5%</b></td><td>Doctors who say they work in a private equity-owned practice, 2024.</td><td><span class="dw-note">Survey, AMA, 2025</span></td><td><b>Medium.</b> About 5,000 doctors answered. A doctor may not know who owns the practice.</td></tr>
+                            <tr id="row-dental"><th scope="row">Dentists</th><td class="dw-num"><b>12.8%</b></td><td>Dentists tied to private equity, 2021. It was 6.6% in 2015.</td><td><span class="dw-note">Study, Nasseh and others, 2024</span></td><td><b>Medium.</b> Five years old, and the share was rising.</td></tr>
+                            <tr id="row-mental-health"><th scope="row">Mental health facilities</th><td class="dw-num"><b>6.2%</b></td><td>Outpatient and residential mental health facilities, July 2023.</td><td><span class="dw-note">Study, Zhu and others, 2024</span></td><td><b>Medium.</b> Rests on sales the researchers could find.</td></tr>
+                            <tr id="row-substance-use"><th scope="row">Addiction treatment facilities</th><td class="dw-num"><b>7.1%</b></td><td>Outpatient and residential substance use facilities, July 2023. Across both kinds, states ranged from 0% to 26.5%.</td><td><span class="dw-note">Study, Zhu and others, 2024</span></td><td><b>Medium.</b> Rests on sales the researchers could find.</td></tr>
+                            <tr id="row-otp"><th scope="row">Opioid treatment programs</th><td class="dw-num"><b>29.1%</b></td><td>562 of 1,932 programs, January 2024.</td><td><span class="dw-note">Study, Zhu and others, 2025</span></td><td><b>Medium.</b> Recent. Rests on sales the researchers could find.</td></tr>
+                            <tr id="row-fertility"><th scope="row">Fertility clinics</th><td class="dw-num"><b>14.7%</b></td><td>Clinics in CDC's report, 2018. They did 29.3% of treatment cycles.</td><td><span class="dw-note">Study, Borsa and Bruch, 2022</span></td><td><b>Low.</b> Eight years old.</td></tr>
+                            <tr id="row-urgent-care"><th scope="row">Urgent care centers</th><td class="dw-num">About <b>17%</b></td><td>2,359 centers, March 2024, from a list an industry consultant built.</td><td><span class="dw-note">Industry, Journal of Urgent Care Medicine, 2024</span></td><td><b>Low.</b> Not peer reviewed, and the list isn't published.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="fhi-card" id="why-two-hospital-numbers">
+                <h3 class="fhi-card-title">Why hospitals have two numbers</h3>
+                <p>They answer different questions, so they aren't a low and a high guess at one number.</p>
+                <ul class="dw-list">
+                    <li><b>They count different hospitals.</b> The study counts general hospitals for short stays. Fewer than 3 in 10 hospitals on the tracker's list are that kind. Most are rehabilitation, long-term or psychiatric hospitals.</li>
+                    <li><b>They count different kinds of ownership.</b> The study counts a hospital when a firm bought most of it, and stops when its owner's shares start trading on the stock market. The tracker also counts smaller stakes and hospitals a firm co-owns.</li>
+                    <li><b>They divide by different totals.</b> The study divides by all general hospitals. The tracker leaves government hospitals out.</li>
+                    <li><b>Who made them.</b> The tracker's maker is an advocacy group critical of private equity. A private equity trade group partly funded the study. Both say they likely miss some hospitals.</li>
+                </ul>
+            </div>
+            <div class="fhi-card" id="hospital-deals-chart">
+                <h3 class="fhi-card-title" id="hospital-deals-title">Hospital buyouts came in waves</h3>
+                <p>The study's list has {{ pe_lookup.history.buyout_hospitals }} general hospitals bought in private equity buyouts from {{ pe_lookup.history.first_year }} to {{ pe_lookup.history.last_year }}. That makes {{ pe_lookup.history.buyout_rows }} records, one for each hospital in each buyout. The list marks {{ pe_lookup.history.still_held_rows }} as ongoing and gives no outcome for {{ pe_lookup.history.no_next_rows }}. For most of the rest it records a sale, stock listing, bankruptcy or closure. That is the deal ending, not proof a firm's influence ended.</p>
+                <div class="pe-cols" role="img" aria-label="Hospitals bought in private equity buyouts, by year of the deal, {{ pe_lookup.history.first_year }} to {{ pe_lookup.history.last_year }}. The most were {{ pe_lookup.history.top_years.0.value }} in {{ pe_lookup.history.top_years.0.year }} and {{ pe_lookup.history.top_years.1.value }} in {{ pe_lookup.history.top_years.1.year }}. The table below has every year.">
+                    {% for c in pe_lookup.history.years %}<div class="pe-col" title="{{ c.year }}: {{ c.value }}"><div class="pe-col-plot">{% if c.show %}<b class="dw-num">{{ c.value }}</b>{% endif %}<i style="height:{{ c.height }}%"></i></div><span>{{ c.tick }}</span></div>
+                    {% endfor %}
+                </div>
+                <p class="dw-note">Each column counts hospitals bought in buyouts that year. A hospital bought twice is counted in both years. One sale of a large hospital chain makes a tall column. The list also has {{ pe_lookup.history.other_rows }} records of other investments, such as a firm buying shares in a hospital company. This page leaves those out. <span id="hospital-deals-sure">(Study, Kim and others, 2026. How sure: medium. It counts sales, not who owns a hospital now)</span></p>
+<div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="hospital-deals-details">
+                    <summary><h4 class="fhi-accordion-question">The count for each year</h4></summary>
+                    <div class="fhi-accordion-body">
+                        <div class="dw-table-wrap">
+                            <table class="dw-table" id="hospital-deals-table">
+                                <caption class="fhi-visually-hidden">Hospitals bought in private equity buyouts, by year of the deal</caption>
+                                <thead><tr><th scope="col">Year</th><th scope="col">Hospitals bought in buyouts</th></tr></thead>
+                                <tbody>
+                                    {% for c in pe_lookup.history.years %}<tr><th scope="row">{{ c.year }}</th><td class="dw-num">{{ c.value }}</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </details>
+                </div>
+                <p class="dw-note">To see one hospital's deals, <a href="#lookup">look it up</a>.</p>
+            </div>
+        </section>
+
+        <section class="fhi-stack" id="medicare-files" aria-labelledby="medicare-files-title">
+            <h2 id="medicare-files-title">What Medicare's own files show</h2>
+            <p class="dw-answer">Medicare's public files show which providers are for-profit. They show few of the private equity owners.</p>
+            <p>Medicare's enrollment form asks each provider whether an owner is a private equity company or a real estate investment trust, a company that owns buildings and rents them out. Many leave it blank. The firm often sits several companies above the one filling in the form.</p>
+            <p class="dw-how"><a href="#method-medicare-files">How we got these numbers<span class="fhi-visually-hidden">: What Medicare's own files show</span></a></p>
+            <div class="dw-two">
+                <div class="fhi-card" id="for-profit-chart">
+                    <h3 class="fhi-card-title">Recorded as for-profit</h3>
+                    <p class="dw-note">Share of Medicare providers of each kind. Private equity is one kind of for-profit owner among many. <span>(Official, high)</span></p>
+                    <div class="dw-bars">
+                        {% for s in pe.settings %}<div class="dw-bar" data-s="{{ s.key }}"><div class="dw-bar-name">{{ s.label }}</div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:{{ s.for_profit_w }}%"></div></div><div class="dw-bar-value dw-num">{{ s.for_profit }}</div></div>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="fhi-card" id="answered-chart">
+                    <h3 class="fhi-card-title">Answered Medicare's private equity question</h3>
+                    <p class="dw-note">Share of providers that answered yes or no for at least one owner. The answers are the providers' own. <a href="#medicare-files-read">What we found when we traced them</a>. <span>(Self-reported, low)</span></p>
+                    <div class="dw-bars">
+                        {% for s in pe.settings %}<div class="dw-bar pe-pale" data-s="{{ s.key }}"><div class="dw-bar-name">{{ s.label }}<span class="dw-bar-tag">{{ s.pe_reported }} said yes</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:{{ s.answered_w }}%"></div></div><div class="dw-bar-value dw-num">{{ s.answered }}</div></div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <div class="fhi-card">
+                <div class="dw-table-wrap">
+                    <table class="dw-table" id="medicare-files-table">
+                        <caption class="fhi-visually-hidden">What Medicare providers reported about their owners, by kind of provider</caption>
+                        <thead><tr><th scope="col">Kind of provider</th><th scope="col">Providers</th><th scope="col">Recorded as for-profit</th><th scope="col">Type unclear or not recorded</th><th scope="col">Answered the private equity question</th><th scope="col">Said yes: private equity owner</th><th scope="col">Said yes: real estate trust owner</th></tr></thead>
+                        <tbody>
+                            {% for s in pe.settings %}
+                            <tr id="files-{{ s.key }}"><th scope="row">{{ s.label }}<br><span class="dw-note">CMS file of {{ s.as_of }}</span></th><td class="dw-num"><b>{{ s.providers }}</b></td><td class="dw-num"><b>{{ s.for_profit }}</b></td><td class="dw-num">{{ s.kind_not_given }}</td><td class="dw-num">{{ s.answered }}</td><td class="dw-num"><b>{{ s.pe_reported }}</b></td><td class="dw-num"><b>{{ s.reit_reported }}</b></td></tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot><tr><th scope="row">Label and how sure</th><td><span class="dw-note">Official, high</span></td><td><span class="dw-note">Official, high</span></td><td><span class="dw-note">Official, high</span></td><td><span class="dw-note">Self-reported, low</span></td><td><span class="dw-note">Self-reported, low</span></td><td><span class="dw-note">Self-reported, low</span></td></tr></tfoot>
+                    </table>
+                </div>
+                <p class="dw-note" id="medicare-files-read">The "said yes" columns count providers that reported such an owner. They are incomplete. <span id="said-yes-traced">We traced the {{ pe_lookup.said_yes.total }} hospitals, hospices and home health agencies that said yes. {{ pe_lookup.said_yes.named }} lead to a firm we name with a source. {{ pe_lookup.said_yes.estimated }} lead to a private equity fund, with no clear source for today's owner. For {{ pe_lookup.said_yes.other }} we found no private equity fund among the owners, or the firm has sold.</span> A 2024 study found Medicare's nursing home files held one-third of the private equity investments found in sales records. The share recorded as for-profit is out of all providers, and matches <a href="{% url 'who-owns-care' %}">Who owns your care</a>. All counts cover the 50 states and D.C.</p>
+            </div>
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="by-state-details">
+                    <summary><h3 class="fhi-accordion-question" id="by-state-title">The same counts for each state</h3></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <p>For each kind of provider: the number in the state, the share recorded as for-profit, and how many said yes to a private equity owner. A zero means no provider said yes, not that there are none.</p>
+                        <div class="dw-table-wrap">
+                            <table class="dw-table" id="by-state-table">
+                                <caption class="fhi-visually-hidden">What Medicare providers reported about their owners, by state</caption>
+                                <colgroup></colgroup>{% for s in pe.settings %}<colgroup span="3"></colgroup>{% endfor %}
+                                <thead>
+                                    <tr><th scope="col" rowspan="2" id="bs-state">State</th>{% for s in pe.settings %}<th scope="colgroup" colspan="3" id="bs-{{ s.key }}">{{ s.label }}</th>{% endfor %}</tr>
+                                    <tr>{% for s in pe.settings %}<th scope="col" id="bs-{{ s.key }}-all" headers="bs-{{ s.key }}">All</th><th scope="col" id="bs-{{ s.key }}-fp" headers="bs-{{ s.key }}">For-profit</th><th scope="col" id="bs-{{ s.key }}-pe" headers="bs-{{ s.key }}">Said yes: private equity</th>{% endfor %}</tr>
+                                </thead>
+                                <tbody>
+                                    {% for st in pe.states %}
+                                    <tr id="state-{{ st.abbr }}"><th scope="row" id="bs-r-{{ st.abbr }}" headers="bs-state">{{ st.name }}</th>{% for c in st.cells %}<td class="dw-num" headers="bs-r-{{ st.abbr }} bs-{{ c.key }} bs-{{ c.key }}-all">{{ c.providers }}</td><td class="dw-num" headers="bs-r-{{ st.abbr }} bs-{{ c.key }} bs-{{ c.key }}-fp">{{ c.for_profit }}</td><td class="dw-num" headers="bs-r-{{ st.abbr }} bs-{{ c.key }} bs-{{ c.key }}-pe">{{ c.pe_reported }}</td>{% endfor %}</tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="dw-note">All and For-profit: Official, high. Said yes: Self-reported, low.</p>
+                    </div>
+                </details>
+            </div>
+        </section>
+
+        <section class="fhi-stack" id="practices" aria-labelledby="practices-title">
+            <h2 id="practices-title">Doctors' offices: where private equity has bought</h2>
+            <p class="dw-answer">Brown University researchers found {{ pe_practices.records }} practice locations bought through private equity deals from {{ pe_practices.first_year }} to {{ pe_practices.last_year }}. The most were in {{ pe_practices.top_states.0.name }}, {{ pe_practices.top_states.1.name }} and {{ pe_practices.top_states.2.name }}.</p>
+            <p>The data covers nine kinds of care. It has no practice names, so it can't tell you about one office. It doesn't show whether an office was later sold or closed.</p>
+            <p class="dw-how"><a href="#method-practices">Where this comes from<span class="fhi-visually-hidden">: Doctors' offices by state</span></a></p>
+            <div class="fhi-card" id="practices-chart" role="group" aria-labelledby="practices-chart-title">
+                <h3 class="fhi-card-title" id="practices-chart-title">Practice locations by kind of care, bought {{ pe_practices.first_year }} to {{ pe_practices.last_year }}</h3>
+                <div class="dw-bars pe-wide">
+                    {% for s in pe_practices.specialties %}<div class="dw-bar"><div class="dw-bar-name">{{ s.name }}</div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:{{ s.width }}%"></div></div><div class="dw-bar-value dw-num">{{ s.records }}</div></div>
+                    {% endfor %}
+                </div>
+                <p class="dw-note">Each count is a practice location for one kind of care. Bigger states have more offices, so a higher count doesn't mean a higher share. <span id="practices-sure">(Tracker, Brown University, 2026. How sure: medium. Deal databases miss small sales)</span></p>
+            </div>
+            <div class="dw-two">
+                <div class="fhi-card" id="practices-years">
+                    <h3 class="fhi-card-title" id="practices-years-title">Practice locations by year of the deal</h3>
+                    <div class="pe-cols" role="img" aria-label="Practice locations bought through private equity deals, by year: {% for c in pe_practices.years %}{{ c.year }}, {{ c.value }}{% if not forloop.last %}; {% endif %}{% endfor %}.">
+                        {% for c in pe_practices.years %}<div class="pe-col"><div class="pe-col-plot"><b class="dw-num">{{ c.value }}</b><i style="height:{{ c.height }}%"></i></div><span>{{ c.tick }}</span></div>
+                        {% endfor %}
+                    </div>
+                    <p class="dw-note">The most were in {{ pe_practices.peak_year }}. These are locations in the year of each deal, not a running total of what private equity owns. <span>(Tracker, Brown University, 2026. How sure: medium)</span></p>
+                </div>
+                <div class="fhi-accordion" id="practices-zip">
+                    <details class="fhi-accordion-item" id="practices-zip-details">
+                        <summary><h3 class="fhi-accordion-question">Check a ZIP code</h3></summary>
+                        <div class="fhi-accordion-body fhi-stack">
+                    <p>See how many records Brown's data has for a ZIP code. It can't tell you which office, and it isn't a list of who owns an office today.</p>
+                    <form class="pe-lookup" id="zip-form" data-src="{% versioned 'private_equity_practice_zips.json' %}">
+                        <div class="fhi-field-group"><label class="fhi-label" for="zip-code">ZIP code</label>
+                            <input class="fhi-field" type="text" id="zip-code" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+                        <button class="fhi-button fhi-button-primary" type="submit">Check</button>
+                    </form>
+                    <p class="dw-note" id="zip-status" role="status" aria-live="polite">Type a five-digit ZIP code.</p>
+                    <ul class="dw-list" id="zip-results"></ul>
+                    <p class="dw-note" id="zip-source"><span>(Tracker, Brown University, 2026. How sure: low for one ZIP code. A record is one location for one kind of care in the year of a deal)</span></p>
+                    <noscript><p class="dw-note">The check needs JavaScript. The state table below works without it.</p></noscript>
+                        </div>
+                    </details>
+                </div>
+            </div>
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="practices-details">
+                    <summary><h3 class="fhi-accordion-question" id="practices-table-title">The counts for each state</h3></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <p>A state that isn't listed has no locations in the data. That doesn't mean it has none.</p>
+                        <div class="dw-table-wrap">
+                            <table class="dw-table" id="practices-table">
+                                <caption class="fhi-visually-hidden">Practice locations bought through private equity deals, by state and kind of care, {{ pe_practices.first_year }} to {{ pe_practices.last_year }}</caption>
+                                <thead><tr><th scope="col">State</th><th scope="col">All</th>{% for s in pe_practices.specialties %}<th scope="col">{{ s.name }}</th>{% endfor %}</tr></thead>
+                                <tbody>
+                                    {% for st in pe_practices.states %}<tr><th scope="row">{{ st.name }}</th><td class="dw-num"><b>{{ st.records }}</b></td>{% for n in st.by_specialty %}<td class="dw-num">{{ n }}</td>{% endfor %}</tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </details>
+            </div>
+        </section>
+
+        <section class="fhi-stack" id="lookup" aria-labelledby="lookup-title">
+            <h2 id="lookup-title">Look up a hospital, hospice or home health agency</h2>
+            <p class="dw-answer">This list has the providers where public records show a sign of private equity. A provider that isn't on it may still be private equity-owned.</p>
+            <p>We name a firm only when we read a source that confirms it. Where a record only looks like private equity, we say "estimated" and name no firm.</p>
+            <p class="dw-how"><a href="#method-lookup">How we built this list<span class="fhi-visually-hidden">: Look up a provider</span></a></p>
+            <div class="fhi-card">
+                <form class="pe-lookup" id="lookup-form" data-src="{% versioned 'private_equity_lookup.json' %}" data-none="No match on our list. We found no sign of private equity for it in these sources. That is not a no.">
+                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-state">State</label>
+                        <select class="fhi-field" id="lookup-state" name="state"><option value="">Pick a state</option>{% for st in pe.states %}<option value="{{ st.abbr }}">{{ st.name }}</option>{% endfor %}</select></div>
+                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-kind">Kind of provider</label>
+                        <select class="fhi-field" id="lookup-kind" name="kind"><option value="">All three kinds</option><option value="H">Hospitals</option><option value="C">Hospices</option><option value="A">Home health agencies</option></select></div>
+                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-name">Name or city (optional)</label>
+                        <input class="fhi-field" type="search" id="lookup-name" name="name" autocomplete="off"></div>
+                    <button class="fhi-button fhi-button-primary" type="submit">Search</button>
+                </form>
+                <p class="dw-note" id="lookup-status" role="status" aria-live="polite">Pick a state to search.</p>
+                <ul class="pe-hits" id="lookup-results"></ul>
+                <noscript><p class="dw-note">The search needs JavaScript. The table below shows what the list holds.</p></noscript>
+            </div>
+            <div class="dw-two">
+                <div class="fhi-card" id="lookup-meaning">
+                    <h3 class="fhi-card-title">What each line means, and how sure</h3>
+                    <ul class="dw-list">
+                        <li id="lookup-named"><b>Owned or part-owned through a named firm.</b> An owner on the provider's Medicare record is a fund of that firm, and we read a source showing the firm owns the company today. The result says if it is a joint owner, holds a minority stake, or holds shares in a publicly traded company. <span class="dw-note">(FHI's match from Official records. How sure: medium. Ownership changes; sources read December 21 to 25, 2026)</span></li>
+                        <li id="lookup-estimated"><b>Estimated private equity-owned.</b> An owner on the record has a private equity fund's name. We researched it and found no clear source for who owns the company today. No firm is named. <span class="dw-note">(FHI's match from Official records. How sure: low)</span></li>
+                        <li id="lookup-said-yes"><b>Told Medicare it has a private equity owner.</b> The provider marked an owner that way on its enrollment form. <span class="dw-note">(Self-reported. How sure: low)</span></li>
+                        <li id="lookup-research-list"><b>On a research list.</b> For general hospitals: a published list of private equity purchases shows this hospital was bought and shows no later sale. <span class="dw-note">(Study, Kim and others, 2026. How sure: medium)</span></li>
+                        <li id="lookup-history"><b>Bought in a private equity buyout in the past.</b> For general hospitals: the same list records each buyout it found for the hospital since {{ pe_lookup.history.first_year }}, and what came next. A past buyout doesn't show who owns it today. <span id="lookup-checked">We read sources for {{ pe_lookup.history.checked_deals }} of the buyouts. For {{ pe_lookup.history.checked_hospital_rows }} records the source names the hospital. For the others it covers the buyout as a whole, and the hospital's place in it is from the list. Each line says which. We left out {{ pe_lookup.history.left_out_rows }} records a source didn't support, and what came next on {{ pe_lookup.history.next_differs_rows }} where a source differed.</span> <span class="dw-note">(Study, Kim and others, 2026. How sure: medium for the deal, none for today's owner)</span></li>
+                        <li id="lookup-none"><b>Not on the list.</b> We found no sign of private equity in these sources. Most private equity owners don't show up in them, so that is not a no.</li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="lookup-holds">
+                    <h3 class="fhi-card-title">What the list holds</h3>
+                    <div class="dw-table-wrap">
+                        <table class="dw-table" id="lookup-table">
+                            <caption class="fhi-visually-hidden">Providers on the lookup list, by kind of provider and kind of sign</caption>
+                            <thead><tr><th scope="col">Kind of provider</th><th scope="col">On the list</th><th scope="col">Firm named</th><th scope="col">Estimated</th><th scope="col">Told Medicare yes</th><th scope="col">On the research list</th><th scope="col">Past buyouts only</th></tr></thead>
+                            <tbody>
+                                {% for c in pe_lookup.counts %}<tr id="lookup-{{ c.key }}"><th scope="row">{{ c.label }}</th><td class="dw-num"><b>{{ c.listed }}</b></td><td class="dw-num">{{ c.named }}</td><td class="dw-num">{{ c.estimated }}</td><td class="dw-num">{{ c.said_yes }}</td><td class="dw-num">{{ c.on_list }}</td><td class="dw-num">{{ c.history_only|default:"Not tracked" }}</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="dw-note">A provider can have more than one sign. "Past buyouts only" are hospitals with a past buyout on the research list and no sign of private equity today. Nursing homes aren't in the list, because fund names rarely appear on their records. For a nursing home, <a href="#act-nursing-home">see its owners on Care Compare</a>.</p>
+                    <p class="dw-note" id="lookup-correct">See a mistake? <a href="{% url 'contact' %}">Tell us</a> and we'll check it.</p>
+                </div>
+            </div>
+            {% if pe_lookup.firms %}
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="lookup-firms-details">
+                    <summary><h3 class="fhi-accordion-question" id="lookup-firms-title">The firms we name, and the source for each</h3></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <ul class="dw-list" id="lookup-firms">
+                            {% for f in pe_lookup.firms %}<li><b>{{ f.name }}</b>, {{ f.how }} {{ f.company }}{% if f.with %}, with {{ f.with }}{% endif %}: <a href="{{ f.url }}">source</a>.</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </details>
+            </div>
+            {% endif %}
+        </section>
+
+        <section class="fhi-stack" id="by-state" aria-labelledby="by-state-section-title">
+            <h2 id="by-state-section-title">State by state</h2>
+            <p class="dw-answer">Across the country, {{ pe_lookup.by_state.us.share }} of Medicare's hospitals, hospices and home health agencies show a sign of private equity ownership. The table below has every state.</p>
+            <p>These count signs, not owners. A sign is any line from <a href="#lookup-meaning">our lookup</a> about today's owner. Most private equity owners leave no sign in these records, so the real shares are likely higher. Some signs rest on a fund's name with no source for today's owner, and may be out of date.</p>
+            <p class="dw-how"><a href="#method-by-state">How we got these numbers<span class="fhi-visually-hidden">: State by state</span></a></p>
+            <p class="dw-note" id="by-state-sure">We don't rank states. A state can look high because its providers report owners more fully, not only because more are private equity-owned. A small state's share moves a lot with a few providers. <span>(FHI's count from Official records and a research list. How sure: low)</span></p>
+            <div class="fhi-card" id="by-state-add">
+                <h3 class="fhi-card-title">What can be added together, and what can't</h3>
+                <ul class="dw-list">
+                    <li><b>The three Medicare columns can.</b> They come from the same kind of Medicare file and count the same thing. So the table adds them into one share for each state. The hospital file is from November 2026 and the other two from September 2026.</li>
+                    <li><b>The doctors' office column can't.</b> It counts locations in deals over nine years, not who owns an office today. Nobody publishes a count of all offices to divide by, so it has no share.</li>
+                    <li><b>Hospital deals in the past aren't counted.</b> Only hospitals with a sign of private equity today are.</li>
+                </ul>
+            </div>
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="by-state-all-details">
+                    <summary><h3 class="fhi-accordion-question" id="by-state-all-title">Every state</h3></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <p>For each kind of provider: how many show a sign of private equity today, out of all in the state. The last column is Brown's count of practice locations in deals from {{ pe_practices.first_year }} to {{ pe_practices.last_year }}.</p>
+                        <div class="dw-table-wrap">
+                            <table class="dw-table" id="by-state-all-table">
+                                <caption class="fhi-visually-hidden">Providers showing a sign of private equity ownership, by state, beside practice locations in private equity deals</caption>
+                                <thead><tr><th scope="col">State</th>{% for label in pe_lookup.by_state.labels %}<th scope="col">{{ label }}</th>{% endfor %}<th scope="col">All three</th><th scope="col">Doctors' office locations in deals</th></tr></thead>
+                                <tbody>
+                                    {% for st in pe_lookup.by_state.rows %}<tr id="sign-{{ st.abbr }}"><th scope="row">{{ st.name }}</th>{% for c in st.cells %}<td class="dw-num">{{ c.n }} of {{ c.of }}</td>{% endfor %}<td class="dw-num"><b>{{ st.all.share }}</b> ({{ st.all.n }} of {{ st.all.of }})</td><td class="dw-num">{{ st.practices }}</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                                <tfoot>
+                                    <tr id="sign-us"><th scope="row">United States</th>{% for c in pe_lookup.by_state.us_kinds %}<td class="dw-num">{{ c.n }} of {{ c.of }} ({{ c.share }})</td>{% endfor %}<td class="dw-num"><b>{{ pe_lookup.by_state.us.share }}</b> ({{ pe_lookup.by_state.us.n }} of {{ pe_lookup.by_state.us.of }})</td><td class="dw-num">{{ pe_practices.records }}</td></tr>
+                                    <tr><th scope="row">Label and how sure</th><td colspan="4"><span class="dw-note">FHI's count from Official records and a research list. Low: signs, not owners</span></td><td><span class="dw-note">Tracker. Medium</span></td></tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                        <p class="dw-note">The United States row covers the 50 states and D.C. A zero for doctors' offices means none in Brown's data, not none at all.</p>
+                    </div>
+                </details>
+            </div>
+        </section>
+
+        <section class="fhi-stack" id="research" aria-labelledby="research-title">
+            <h2 id="research-title">What research found</h2>
+            <p class="dw-answer">Higher prices show up most consistently. Several studies find fewer nurse hours. Effects on patients' health differ by study.</p>
+            <p>Most of these studies compare providers before and after a sale with similar providers that weren't sold. They show what happened on average, not what any one provider does.</p>
+            <p class="dw-how"><a href="#method-research">How we got these findings<span class="fhi-visually-hidden">: What research found</span></a></p>
+            <div class="fhi-card" id="research-chart">
+                <h3 class="fhi-card-title">Changes that studies measured under private equity</h3>
+                <p class="dw-note" id="research-scale">Each bar is one study's average change, against similar providers without private equity. We don't rate how sure each one is: it is a single study's result, and the notes and limits below say what to watch for. One scale for every bar, from 0% to 30%. These are the findings given in percent; the lists below have the rest.</p>
+                <div class="pe-panel" id="chart-up">
+                    <h4>Went up</h4>
+                    <div class="dw-bars pe-wide">
+                        <div class="dw-bar" data-row="find-prices"><div class="dw-bar-name">Anesthesia prices, under private equity-backed management companies<span class="dw-bar-tag">Study, 2022</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:86.7%"></div></div><div class="dw-bar-value dw-num">+26%</div></div>
+                        <div class="dw-bar" data-row="find-hospital-safety"><div class="dw-bar-name">Harms caught in the hospital, including falls and infections<span class="dw-bar-tag">Study, 2023</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:83.3%"></div></div><div class="dw-bar-value dw-num">+25%</div></div>
+                        <div class="dw-bar" data-row="find-prices"><div class="dw-bar-name">Amount paid per claim at skin, digestive and eye care practices<span class="dw-bar-tag">Study, 2022</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:36.7%"></div></div><div class="dw-bar-value dw-num">+11%</div></div>
+                    </div>
+                </div>
+                <div class="pe-panel" id="chart-down">
+                    <h4>Went down</h4>
+                    <div class="dw-bars pe-wide">
+                        <div class="dw-bar pe-pale" data-row="find-staffing"><div class="dw-bar-name">Registered nurse hours per nursing home resident<span class="dw-bar-tag">Government estimate, 2023. Against other for-profit homes</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:40.0%"></div></div><div class="dw-bar-value dw-num">−12%</div></div>
+                        <div class="dw-bar pe-pale" data-row="find-home-health"><div class="dw-bar-name">Home health visits per round of care<span class="dw-bar-tag">Study, 2026. One large sale drove it</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:26.7%"></div></div><div class="dw-bar-value dw-num">−8%</div></div>
+                        <div class="dw-bar pe-pale" data-row="find-staffing"><div class="dw-bar-name">Hospice nurse visit time<span class="dw-bar-tag">Study, 2026. Four large buyers drove it</span></div><div class="dw-bar-track"><div class="dw-bar-fill" style="width:16.7%"></div></div><div class="dw-bar-value dw-num">−5%</div></div>
+                    </div>
+                </div>
+            </div>
+            <div class="fhi-cards">
+                <div class="fhi-card" id="research-consistent">
+                    <h3 class="fhi-card-title">Found by more than one study</h3>
+                    <ul class="dw-list">
+                        <li id="find-prices"><b>Prices rose at doctors' practices.</b> In skin, digestive and eye care practices, the amount insurers paid per claim rose 11% after a sale. Anesthesia prices rose 26% under private equity-backed management companies. <span class="dw-note">(<a href="https://pubmed.ncbi.nlm.nih.gov/36218927/">Study, 2022</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/35226052/">Study, 2022</a>)</span></li>
+                        <li id="find-staffing"><b>Nurse hours fell in nursing homes and hospices.</b> Registered nurse hours per nursing home resident fell 12%, measured against other for-profit homes. Hospice nurse visit time fell 5%, and four large buyers drove that drop. <span class="dw-note">(<a href="https://aspe.hhs.gov/sites/default/files/documents/29b280bc8ec7632e5742ab466f5429d2/ownership-structures-nh-facility-traits.pdf">Government estimate, ASPE, 2023</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/42546235/">Study, 2026</a>)</span></li>
+                        <li id="find-experience"><b>Patients rated hospitals and hospices lower.</b> The share of patients giving a hospital a 9 or 10 fell 2.4 points after a sale, in a study of 73 hospitals. Hospice family ratings fell too. <span class="dw-note">(<a href="https://pubmed.ncbi.nlm.nih.gov/39786740/">Study, 2025</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/41791343/">Study, 2026</a>)</span></li>
+                        <li id="find-review"><b>A review of 55 studies</b> found costs to patients or insurers rose most consistently, quality effects were mixed to harmful, and no effect was consistently good. <span class="dw-note">(<a href="https://pubmed.ncbi.nlm.nih.gov/37468157/">Study, BMJ, 2023</a>)</span></li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="research-mixed">
+                    <h3 class="fhi-card-title">Differs by study and by what was measured</h3>
+                    <ul class="dw-list">
+                        <li id="find-hospital-safety"><b>Hospital safety and deaths.</b> These studies measure different things, so one doesn't cancel another. One found harms caught in the hospital, including falls and infections, rose 25%. One found deaths within 30 days of four common surgeries rose 2.7 percentage points. The rise was sharpest for emergency surgery, with no significant change for planned surgery. One, of 21 million stays, found heart attack deaths fell and other conditions didn't change. <span class="dw-note">(<a href="https://pubmed.ncbi.nlm.nih.gov/38147093/">Study, 2023</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/40324137/">Study, 2025</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/35486398/">Study, 2022</a>)</span></li>
+                        <li id="find-nursing-homes"><b>Nursing homes.</b> One study found deaths of short-stay Medicare patients rose 11%. Another found more avoidable hospital trips. Others found no difference for long-stay residents. <span class="dw-note">(<a href="https://econpapers.repec.org/RePEc:oup:rfinst:v:37:y:2024:i:4:p:1029-1077">Study, 2024</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/35977267/">Study, 2021</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/30357589/">Study, 2019</a>)</span></li>
+                        <li id="find-primary-care"><b>Primary care.</b> Practices saw 11% more patients and added clinicians, with no change in hospital stays. <span class="dw-note">(<a href="https://pubmed.ncbi.nlm.nih.gov/42160674/">Study, 2026</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/42101854/">Study, 2026</a>)</span></li>
+                        <li id="find-home-health"><b>Home health.</b> Visits per round of care fell 8%, with no measured change in return hospital trips. One large sale drove the result. <span class="dw-note">(<a href="https://pubmed.ncbi.nlm.nih.gov/43024249/">Study, 2026</a>)</span></li>
+                    </ul>
+                </div>
+                <div class="fhi-card" id="research-limits">
+                    <h3 class="fhi-card-title">What the studies can't tell you</h3>
+                    <ul class="dw-list">
+                        <li><b>Most follow two or three years</b> after a sale, and most use Medicare patients only.</li>
+                        <li><b>A few big sales drive some results.</b> The main hospital studies cover 49 to 73 hospitals.</li>
+                        <li><b>Firms don't buy at random,</b> so providers that were sold may differ from those that weren't.</li>
+                        <li><b>Some effects may come with other for-profit chains too.</b> Several studies can't separate them.</li>
+                        <li><b>Little is known</b> about health results in dental, fertility, urgent care and mental health care.</li>
+                    </ul>
+                </div>
+            </div>
+            <p id="federal-report"><b>What federal agencies heard.</b> In January 2025 the federal health department, with the Justice Department and the Federal Trade Commission, summed up more than 2,000 public comments and the research. It said studies show prices rise after private equity purchases and give "nuanced results" on quality. Patients told the agencies they want to know when private equity owns their provider. <span class="dw-note">(<a href="https://www.hhs.gov/sites/default/files/hhs-consolidation-health-care-markets-rfi-response-report.pdf">Government report, HHS, 2025</a>)</span></p>
+            <p id="industry-view"><b>The industry's view.</b> The American Investment Council, the private equity trade group, says these firms bring money and better management, and points to studies that found no consistent difference in quality. <span class="dw-note">(<a href="https://www.investmentcouncil.org/nursinghomes/">Industry</a>)</span></p>
+        </section>
+
+        <section class="fhi-stack" id="act" aria-labelledby="act-title">
+            <p class="dw-kicker">What you can do</p>
+            <h2 id="act-title">What to check, whoever the owner is</h2>
+            <p class="dw-answer">You often can't find out if private equity owns a provider. You can check how it staffs, how it scores and what it will cost you.</p>
+            {% include "partials/care_checklist.html" with after_sale=True %}
+        </section>
+
+        <section class="fhi-stack" id="states" aria-labelledby="states-title">
+            <h2 id="states-title">Laws that name private equity</h2>
+            <p class="dw-answer">Nine states have laws that name private equity and act on it, all among fourteen with recent sale-review laws. Most make buyers tell the state before a sale. Some limit what the firms may control.</p>
+            <div class="fhi-card">
+                <ul class="dw-list">
+                    <li id="states-name-pe"><b>Nine of the fourteen name private equity:</b> California, Connecticut, Illinois (from 2027), Indiana, Maine, Massachusetts, Oregon, Rhode Island and Vermont. <span class="dw-note">(Official. How sure: high)</span></li>
+                    <li id="states-others"><b>In the other 36 states and D.C. we found none that does.</b> Maryland's 2024 law names private equity only to order a <a href="https://mgaleg.maryland.gov/2024RS/chapters_noln/Ch_378_hb1388E.pdf">study</a>. Delaware's 2026 pause on for-profit takeovers of nonprofit hospitals names it only in its opening lines. Bills that would name it are pending or stalled in several states, including Pennsylvania. <span class="dw-note">(Our research, December 25, 2026. How sure: medium)</span></li>
+                    <li id="states-maine"><b>Maine can refuse a private equity purchase</b> from 2027. Its law covers private equity and hedge fund buyers taking control of a health care provider. <span class="dw-note">(Official. How sure: high)</span></li>
+                    <li id="states-control"><b>Vermont and California, for example, limit control.</b> Vermont bars private equity firms and hedge funds from controlling clinical decisions, and owners must be reported by March 2027. California has a similar bar for doctors and dentists. <span class="dw-note">(Official. How sure: high)</span></li>
+                    <li id="states-federal"><b>In Congress, bills aimed at private equity owners are in committee.</b> A wider bill, on hospital owners of every kind, reached the President in December 2026. <span class="dw-note">(Official)</span></li>
+                </ul>
+            </div>
+            <p id="states-more">Sale-review laws for every kind of buyer, and the states that post pending sales, are on <a href="{% url 'who-owns-care' %}#states">Who owns your care</a>.</p>
+            <p class="dw-how"><a href="#method-states">How we got this<span class="fhi-visually-hidden">: Laws that name private equity</span></a></p>
+        </section>
+
+        <section class="fhi-stack" id="more-data" aria-labelledby="more-data-title">
+            <p class="dw-kicker">Beyond this page</p>
+            <h2 id="more-data-title">Where to find more data like this</h2>
+            <ul class="fhi-list">
+                <li><h3 class="fhi-card-title"><a href="https://pestakeholder.org/pesp-private-equity-hospital-tracker/">Private Equity Hospital Tracker</a></h3><p>A named list and map of hospitals the Private Equity Stakeholder Project counts as private equity-owned. An advocacy group's count, updated twice in 2026.</p></li>
+                <li><h3 class="fhi-card-title"><a href="https://cahpr.sph.brown.edu/private-equity-state-tracker">Brown University's Private Equity State Tracker</a></h3><p>Private equity deals for doctors' practices and hospitals by state, 2015 to 2023. It doesn't track later sales, and says its counts are underestimates. <a href="#practices">Our state counts and ZIP code check from it</a>.</p></li>
+                <li><h3 class="fhi-card-title"><a href="https://github.com/sungilkim94/Kim-PE-Data">Hospital deal list from Kim and others</a></h3><p>Each short-term acute care hospital bought by private equity from 2000 to 2023, with sale dates. The data behind the 3.5% figure, <a href="#hospital-deals-chart">our chart of buyouts by year</a> and the past buyouts in <a href="#lookup">our lookup</a>.</p></li>
+                <li><h3 class="fhi-card-title"><a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/skilled-nursing-facility-all-owners">CMS ownership files</a></h3><p>Every owner each Medicare nursing home, hospital, hospice and home health agency reported. Free to download. No ads.</p></li>
+            </ul>
+            <div class="fhi-card" id="not-public-yet">
+                <h3 class="fhi-card-title">Not in any public source yet</h3>
+                <ul class="dw-list">
+                    <li><b>Who owns a doctor's practice.</b> No public list names practice owners. Researchers buy sales data and match it by hand.</li>
+                    <li><b>A full count for today.</b> Most estimates miss some sales and are a year or more old.</li>
+                    <li><b>What happens years later.</b> Few studies follow providers past three years, or after the firm sells.</li>
+                </ul>
+                <p class="dw-note">We update this page when Medicare's files and the outside counts change.</p>
+            </div>
+            <p class="fhi-notice fhi-notice-info" id="join-forces-pe">Know a public data source we should include? Send it our way. <a href="{% url 'contact' %}">Get in touch</a>.</p>
+            <p class="dw-note">Checked December 21, 2026.</p>
+        </section>
+
+        {% include "partials/related_pages.html" with here="pe" %}
+
+        <section class="fhi-stack" id="sources" aria-labelledby="sources-title">
+            <p class="dw-kicker">Where the numbers come from</p>
+            {# Closed until opened; js/denial_watch_charts.js opens it for a link to anything inside. #}
+            <div class="fhi-accordion">
+                <details class="fhi-accordion-item" id="sources-details">
+                    <summary><h2 class="fhi-accordion-question" id="sources-title">Sources and method</h2></summary>
+                    <div class="fhi-accordion-body fhi-stack">
+                        <p>Each estimate is as its source published it. The Medicare file counts are our math from CMS's files. Each year is when the source was published; the table says which year it measures.</p>
+                        <div class="dw-method" id="method-labels">
+                            <h3 class="fhi-card-title">What the labels mean</h3>
+                            <p class="dw-key" id="pe-labels"><b>Labels on each number:</b> <span><b>Official:</b> a government file of every Medicare provider;</span> <span><b>Self-reported:</b> what providers told Medicare about their owners;</span> <span><b>Government estimate:</b> an agency's own analysis;</span> <span><b>Government report:</b> an agency's summary of research and public comments;</span> <span><b>Study:</b> peer-reviewed research;</span> <span><b>Survey:</b> what a sample of people answered;</span> <span><b>Tracker:</b> an outside group's own list, by its own definition;</span> <span><b>Industry:</b> a trade source, not peer reviewed.</span></p>
+                            <p class="dw-key" id="pe-sure"><b>How sure</b> rates how well a number answers "what share is private equity-owned now": <span><b>High:</b> a full count from official records;</span> <span><b>Medium:</b> a recent, careful estimate with a known gap;</span> <span><b>Low:</b> old, self-reported, mixed with other owners, or from a method we can't check.</span> Each row below gives its reason.</p>
+                        </div>
+                        <div class="dw-method" id="method-how-much">
+                            <h3 class="fhi-card-title">How much, by kind of care</h3>
+                            <ol class="dw-sources">
+                                <li><b>Hospitals, 3.5%:</b> Naslund and others, <a href="https://pubmed.ncbi.nlm.nih.gov/42799202/">"Three facts about private equity in the US hospital sector"</a>, Health Affairs Scholar, 2026. 3.5% of hospitals, 2.5% of beds and 1.8% of inpatient stays in 2024. Majority buyouts of short-term acute care hospitals, net of sales. The authors disclose partial support from the American Investment Council, which advocates for private equity firms.</li>
+                                <li><b>Hospitals, 561 and 11.9%:</b> Private Equity Stakeholder Project, <a href="https://pestakeholder.org/pesp-private-equity-hospital-tracker/">Private Equity Hospital Tracker</a>, October 2026. 561 of 4,714 non-government hospitals as of June 2026. Of the 561, it lists 162 as acute care, 193 rehabilitation, 153 long-term acute care and 109 psychiatric; some fall in two groups. 129 are joint ventures. It calls its numbers an approximation.</li>
+                                <li><b>Nursing homes, 5%:</b> GAO, <a href="https://www.gao.gov/products/gao-23-106163">"Nursing Homes: Limitations of Using CMS Data to Identify Private Equity and Other Ownership"</a>, September 2023. HHS's research office also found about 5% for 2022, and 9% with real estate trust investment: ASPE, <a href="https://aspe.hhs.gov/sites/default/files/documents/29b280bc8ec7632e5742ab466f5429d2/ownership-structures-nh-facility-traits.pdf">"Trends in Ownership Structures of U.S. Nursing Homes"</a>, November 2023.</li>
+                                <li><b>Nursing homes, 11%, and hospitals, about 4%:</b> MedPAC, <a href="https://www.medpac.gov/wp-content/uploads/import_data/scrape_files/docs/default-source/default-document-library/jun21_ch3_medpac_report_to_congress_sec.pdf">June 2021 Report to the Congress, chapter 3</a>.</li>
+                                <li><b>Home health agencies:</b> Bhaumik and others, <a href="https://pubmed.ncbi.nlm.nih.gov/43024249/">JAMA Health Forum</a>, 2026.</li>
+                                <li><b>Hospices:</b> Braun and others, <a href="https://pubmed.ncbi.nlm.nih.gov/37747735/">JAMA Network Open</a>, 2023. A separate count found 124 hospices bought by 47 private equity firms from 2015 to 2022: Aldridge and others, <a href="https://pubmed.ncbi.nlm.nih.gov/39226494/">Health Affairs</a>, 2024.</li>
+                                <li><b>Emergency rooms:</b> Cai and others, <a href="https://pubmed.ncbi.nlm.nih.gov/40758080/">Annals of Emergency Medicine</a>, 2026. Ownership in 2024 applied to 2021 visit counts.</li>
+                                <li><b>Doctors:</b> American Medical Association, <a href="https://www.ama-assn.org/practice-management/private-practices/smaller-share-doctors-private-practice-ever">Physician Practice Benchmark Survey</a>, reported June 24, 2025. About 5,000 doctors answered.</li>
+                                <li><b>Dentists:</b> Nasseh and others, <a href="https://pubmed.ncbi.nlm.nih.gov/39102603/">Health Affairs</a>, 2024.</li>
+                                <li><b>Mental health and addiction treatment:</b> Zhu and others, <a href="https://pubmed.ncbi.nlm.nih.gov/38691384/">JAMA Psychiatry</a>, 2024. Opioid treatment programs: Zhu and others, <a href="https://pubmed.ncbi.nlm.nih.gov/39661342/">JAMA Psychiatry</a>, 2025.</li>
+                                <li><b>Fertility clinics:</b> Borsa and Bruch, <a href="https://pubmed.ncbi.nlm.nih.gov/34538462/">Fertility and Sterility</a>, 2022.</li>
+                                <li><b>Urgent care:</b> <a href="https://www.jucm.com/private-equity-ownership-in-urgent-care-by-number-of-centers-2024/">Journal of Urgent Care Medicine</a>, 2024. A trade article, not peer reviewed.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#how-much">Back to How much, by kind of care</a></p>
+                        </div>
+                        <div class="dw-method" id="method-medicare-files">
+                            <h3 class="fhi-card-title">What Medicare's own files show</h3>
+                            <ol class="dw-sources">
+                                <li><b>The files:</b> CMS's All Owners and Enrollments files for <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/skilled-nursing-facility-all-owners">nursing homes</a>, <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/hospital-all-owners">hospitals</a>, <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/hospice-all-owners">hospices</a> and <a href="https://data.cms.gov/provider-characteristics/hospitals-and-other-facilities/home-health-agency-all-owners">home health agencies</a>. Nursing home and hospital files update monthly, the others each quarter.</li>
+                                <li><b>What we counted:</b> each Medicare enrollment once. For hospitals we left out psychiatric, rehabilitation and swing-bed units, which enroll separately. Owner type is read as on Who owns your care: a government body first, then for-profit or nonprofit as the provider told Medicare. A provider said yes to a private equity owner when any owner on its record is marked as a private equity company. It answered the question when any owner on its record is marked yes or no. Shares are out of all providers, including those with no type recorded. Every count covers the 50 states and D.C., by where the provider is.</li>
+                                <li><b>Self-reported:</b> CMS says the files are "self-reported by the provider" on its enrollment form. CMS's rule defines a private equity company as one that collects investments and buys an ownership share of a provider: <a href="https://www.ecfr.gov/current/title-42/chapter-IV/subchapter-B/part-424/subpart-P/section-424.502">42 CFR 424.502</a>.</li>
+                                <li><b>How much they miss:</b> Chen and others, <a href="https://pubmed.ncbi.nlm.nih.gov/38437601/">"New CMS Nursing Home Ownership Data: Major Gaps And Discrepancies"</a>, Health Affairs, 2024. One-third of private equity investments and fewer than one-fifth of real estate trust investments in deal records appeared in CMS's files. That study used an earlier version of the files.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#medicare-files">Back to What Medicare's own files show</a></p>
+                        </div>
+                        <div class="dw-method" id="method-practices">
+                            <h3 class="fhi-card-title">Doctors' offices by state</h3>
+                            <ol class="dw-sources">
+                                <li><b>Source:</b> Singh and others, <a href="https://doi.org/10.26300/xfj4-s836">Private Equity State Tracker</a>, Brown University School of Public Health, 2026. We downloaded its data on December 21, 2026.</li>
+                                <li><b>How they built it:</b> from the PitchBook deal database and Medicare's records of where clinicians practice, checked by hand against industry reports, press releases and company sites.</li>
+                                <li><b>What we count:</b> each row of their data, which they describe as a private equity-affiliated practice location: a state, a kind of care, a ZIP code and the year of the deal. We add the rows up by state. We leave out their hospital rows, which come from the list our lookup already uses.</li>
+                                <li><b>ZIP codes:</b> the check counts their rows for a ZIP code, by kind of care and year. We keep every row as they have it, so two rows that look alike count as two. One row can't be tied to a named office.</li>
+                                <li><b>Limits:</b> nine kinds of care only. Deals from {{ pe_practices.first_year }} to {{ pe_practices.last_year }} only. No practice names, and nothing on later sales or closures.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#practices">Back to Doctors' offices</a></p>
+                        </div>
+                        <div class="dw-method" id="method-lookup">
+                            <h3 class="fhi-card-title">Look up a provider</h3>
+                            <ol class="dw-sources">
+                                <li><b>Owner records:</b> the same CMS All Owners files as above. We read only owners with an ownership or partnership stake, not managers, lenders or board members, and only organizations, never people.</li>
+                                <li><b>Matching fund names:</b> we reviewed owner names that look like private equity funds and tied each to a firm. Buyout and growth funds count. Lenders, real estate trusts, pension funds and other co-investors don't.</li>
+                                <li><b>Naming a firm:</b> we name a firm only after reading a page that shows it owns the provider's parent company and finding no later sale: the firm's or company's own site, a securities filing, or a news report that the sale closed. Where the source says so, we show a joint owner or a minority stake as that. Where the company is publicly traded, we say so and say the firm holds shares.</li>
+                                <li><b>Estimated:</b> matches where our research found no source clear enough to name a firm: nothing more turned up, the company couldn't be identified, or the only source was old. We keep those firm names off this page.</li>
+                                <li id="method-research-round"><b>What the research found:</b> on December 25, 2026 we researched 60 more pairs of a firm and a company. 30 are now named, each with its source. The other 30 are not: the firm had sold, the company was unclear, or no clear source turned up. Where a source shows a firm has sold, we don't count its funds as a sign ({{ pe_lookup.exited_pairs }} pairs so far), though some Medicare records still list the firm years later.</li>
+                                <li><b>Research list:</b> Kim and others, <a href="https://doi.org/10.1093/haschl/qxag071">"A Practitioner's Guide to Using Data on Private Equity Hospital Acquisitions"</a>, Health Affairs Scholar, 2026, and its <a href="https://github.com/sungilkim94/Kim-PE-Data">public data</a>, version 1.4.1 of November 6, 2026. We list hospitals from buyouts the data marks as ongoing, matched by Medicare number. It covers general hospitals for short stays, with sales through 2023. The same data underlies the 3.5% estimate above, whose authors disclose partial support from the American Investment Council.</li>
+                                <li><b>Past buyouts:</b> from the same data, each buyout it records for a hospital that is in Medicare's enrollment file today, matched by Medicare number, and what came next. Its records of other investments aren't shown. We read sources for some buyouts ourselves. A line says so only where we did, says whether the source names the hospital or covers the buyout as a whole, and never covers what came next unless it says so. Records a source didn't support are left out, and so is what came next where a source differed. The links are the researchers' own sources. We name no firm from it. <span id="method-chains">We name a hospital chain for {{ pe_lookup.history.chain_named_deals }} buyouts, where a source we read shows the chain ran the hospitals or was the system sold. The name is the chain at the time of the buyout, not today's.</span> Hospitals on the list that aren't in today's file, such as ones that closed, aren't shown.</li>
+                                <li><b>Limits:</b> a match can be out of date, since Medicare's records lag sales. The list can't show owners that don't appear on a provider's record at all.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#lookup">Back to Look up a provider</a></p>
+                        </div>
+                        <div class="dw-method" id="method-by-state">
+                            <h3 class="fhi-card-title">State by state</h3>
+                            <ol class="dw-sources">
+                                <li><b>What is counted:</b> hospitals, hospices and home health agencies on our lookup with at least one sign about today's owner: a named firm, an estimated match, a yes to Medicare's private equity question, or a buyout the research list shows as ongoing. A provider with two signs counts once.</li>
+                                <li><b>Out of:</b> every provider of that kind in the state in the same CMS enrollment files.</li>
+                                <li><b>Why it's rough:</b> the signs miss owners that don't appear on a provider's Medicare record. They also include estimated matches, where we found no source for today's owner, so a state's count can hold some that have since been sold. The hospital file is dated November 12, 2026 and the hospice and home health files September 29, 2026.</li>
+                                <li><b>Doctors' offices:</b> Brown's count for the state, as in <a href="#practices">Doctors' offices</a>. It is shown beside the shares and never added to them.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#by-state">Back to State by state</a></p>
+                        </div>
+                        <div class="dw-method" id="method-research">
+                            <h3 class="fhi-card-title">What research found</h3>
+                            <ol class="dw-sources">
+                                <li><b>Practice prices:</b> Singh and others, <a href="https://pubmed.ncbi.nlm.nih.gov/36218927/">JAMA Health Forum</a>, 2022: 578 practices, amount paid per claim up 11.0%. Anesthesia: La Forgia and others, <a href="https://pubmed.ncbi.nlm.nih.gov/35226052/">JAMA Internal Medicine</a>, 2022.</li>
+                                <li><b>Staffing:</b> ASPE's November 2023 brief, linked above, for nursing homes, compared with other for-profit homes. Hospice: Wen and others, <a href="https://pubmed.ncbi.nlm.nih.gov/42546235/">Health Affairs</a>, 2026; four large buyers drove the drop.</li>
+                                <li><b>Patient ratings:</b> Bhatla and others, <a href="https://pubmed.ncbi.nlm.nih.gov/39786740/">JAMA</a>, 2025: 73 hospitals. Hospice: Watanabe and others, <a href="https://pubmed.ncbi.nlm.nih.gov/41791343/">Social Science &amp; Medicine</a>, 2026.</li>
+                                <li><b>Review:</b> Borsa and others, <a href="https://pubmed.ncbi.nlm.nih.gov/37468157/">BMJ</a>, 2023.</li>
+                                <li><b>Federal report:</b> U.S. Department of Health and Human Services, with the Justice Department and the Federal Trade Commission, <a href="https://www.hhs.gov/sites/default/files/hhs-consolidation-health-care-markets-rfi-response-report.pdf">"HHS Consolidation in Health Care Markets RFI Response"</a>, January 2025 (<a href="https://web.archive.org/web/20250218211538/https://www.hhs.gov/sites/default/files/hhs-consolidation-health-care-markets-rfi-response-report.pdf">archived copy</a>). It sums up public comments and published research; it is not a new study.</li>
+                                <li><b>Hospital safety and deaths:</b> Kannan and others, <a href="https://pubmed.ncbi.nlm.nih.gov/38147093/">JAMA</a>, 2023: 51 hospitals, conditions caught in the hospital up 25.4%. Diaz and others, <a href="https://pubmed.ncbi.nlm.nih.gov/40324137/">Health Affairs</a>, 2025: four common surgeries. Cerullo and others, <a href="https://pubmed.ncbi.nlm.nih.gov/35486398/">JAMA Network Open</a>, 2022.</li>
+                                <li><b>Nursing homes:</b> Gupta and others, <a href="https://econpapers.repec.org/RePEc:oup:rfinst:v:37:y:2024:i:4:p:1029-1077">Review of Financial Studies</a>, 2024. Braun and others, <a href="https://pubmed.ncbi.nlm.nih.gov/35977267/">JAMA Health Forum</a>, 2021. Huang and Bowblis, <a href="https://pubmed.ncbi.nlm.nih.gov/30357589/">International Journal of Health Economics and Management</a>, 2019: Ohio homes.</li>
+                                <li><b>Primary care:</b> Singh and others, <a href="https://pubmed.ncbi.nlm.nih.gov/42160674/">Health Affairs</a>, 2026, and Dixit and others, <a href="https://pubmed.ncbi.nlm.nih.gov/42101854/">JAMA Health Forum</a>, 2026.</li>
+                                <li><b>Home health:</b> Bhaumik and others, linked above: 165 agencies.</li>
+                                <li><b>The trade group's view:</b> American Investment Council, <a href="https://www.investmentcouncil.org/nursinghomes/">its page on nursing homes</a>.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#research">Back to What research found</a></p>
+                        </div>
+                        <div class="dw-method" id="method-states">
+                            <h3 class="fhi-card-title">Laws that name private equity</h3>
+                            <ol class="dw-sources">
+                                <li><b>The nine states:</b> nine of the fourteen states with recent sale-review laws. We also searched the other 36 states and D.C. and found no enacted law that restricts or reviews private equity by name; a search can miss one. On December 25, 2026 we read the law or agency page of each of fourteen states with recent laws on health care sales, and noted which name private equity. Massachusetts is from a law firm's review (<a href="https://www.lw.com/Offices/admin/upload/SiteAttachments/US-State-Regulatory-Spotlight-on-Healthcare-Transactions-Reflections-From-2026.pdf">Latham &amp; Watkins</a>). The full list and sources are on <a href="{% url 'who-owns-care' %}#method-states">Who owns your care</a>.</li>
+                                <li><b>Maine:</b> <a href="https://legislature.maine.gov/legis/bills/display_ps.asp?LD=2201&amp;snum=132">LD 2201</a>. <b>Vermont:</b> <a href="https://legislature.vermont.gov/Documents/2026/Docs/ACTS/ACT133/ACT133%20As%20Enacted.pdf">Act 133 of 2026</a>.</li>
+                                <li><b>Congress:</b> S. 5112 and H.R. 9910, both referred to committee in July 2026. The wider bill is H.R. 2290.</li>
+                            </ol>
+                            <p class="dw-back"><a href="#states">Back to Laws that name private equity</a></p>
+                        </div>
+                        <p class="dw-note"><b>Please note:</b> This is general information, not legal, medical or financial advice. Ownership changes often, and an owner's kind doesn't tell you how one provider will care for you.</p>
+                    </div>
+                </details>
+            </div>
+        </section>
+    </div>
+</div>
+<script src="{% versioned 'js/denial_watch_charts.js' %}" defer></script>
+{# The shared opener, so a link into the closed Sources and method opens it first. #}
+<script>document.addEventListener("DOMContentLoaded", () => { if (window.DWCharts) { window.DWCharts.foldLinks(); } });</script>
+<script src="{% versioned 'js/private_equity.js' %}" defer></script>
+{% endblock content %}

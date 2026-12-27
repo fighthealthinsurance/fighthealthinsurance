@@ -1,0 +1,2154 @@
+{
+ "settings": [
+  {
+   "as_of": "2026-11-12",
+   "by_state": {
+    "AK": {
+     "answered": 17,
+     "for_profit": 5,
+     "government": 4,
+     "kind_not_given": 0,
+     "nonprofit": 8,
+     "pe_reported": 0,
+     "providers": 17,
+     "reit_reported": 0
+    },
+    "AL": {
+     "answered": 205,
+     "for_profit": 167,
+     "government": 8,
+     "kind_not_given": 18,
+     "nonprofit": 29,
+     "pe_reported": 1,
+     "providers": 222,
+     "reit_reported": 4
+    },
+    "AR": {
+     "answered": 206,
+     "for_profit": 198,
+     "government": 9,
+     "kind_not_given": 0,
+     "nonprofit": 13,
+     "pe_reported": 2,
+     "providers": 220,
+     "reit_reported": 0
+    },
+    "AZ": {
+     "answered": 137,
+     "for_profit": 121,
+     "government": 3,
+     "kind_not_given": 2,
+     "nonprofit": 13,
+     "pe_reported": 0,
+     "providers": 139,
+     "reit_reported": 2
+    },
+    "CA": {
+     "answered": 1063,
+     "for_profit": 968,
+     "government": 34,
+     "kind_not_given": 9,
+     "nonprofit": 123,
+     "pe_reported": 11,
+     "providers": 1134,
+     "reit_reported": 18
+    },
+    "CO": {
+     "answered": 192,
+     "for_profit": 159,
+     "government": 10,
+     "kind_not_given": 12,
+     "nonprofit": 21,
+     "pe_reported": 0,
+     "providers": 202,
+     "reit_reported": 9
+    },
+    "CT": {
+     "answered": 124,
+     "for_profit": 152,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 35,
+     "pe_reported": 1,
+     "providers": 189,
+     "reit_reported": 3
+    },
+    "DC": {
+     "answered": 9,
+     "for_profit": 7,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 8,
+     "pe_reported": 0,
+     "providers": 15,
+     "reit_reported": 3
+    },
+    "DE": {
+     "answered": 34,
+     "for_profit": 30,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 8,
+     "pe_reported": 0,
+     "providers": 41,
+     "reit_reported": 5
+    },
+    "FL": {
+     "answered": 650,
+     "for_profit": 534,
+     "government": 13,
+     "kind_not_given": 10,
+     "nonprofit": 134,
+     "pe_reported": 0,
+     "providers": 691,
+     "reit_reported": 38
+    },
+    "GA": {
+     "answered": 326,
+     "for_profit": 244,
+     "government": 9,
+     "kind_not_given": 2,
+     "nonprofit": 97,
+     "pe_reported": 0,
+     "providers": 352,
+     "reit_reported": 13
+    },
+    "HI": {
+     "answered": 42,
+     "for_profit": 23,
+     "government": 5,
+     "kind_not_given": 3,
+     "nonprofit": 12,
+     "pe_reported": 0,
+     "providers": 43,
+     "reit_reported": 0
+    },
+    "IA": {
+     "answered": 358,
+     "for_profit": 202,
+     "government": 5,
+     "kind_not_given": 2,
+     "nonprofit": 165,
+     "pe_reported": 6,
+     "providers": 374,
+     "reit_reported": 2
+    },
+    "ID": {
+     "answered": 78,
+     "for_profit": 63,
+     "government": 10,
+     "kind_not_given": 0,
+     "nonprofit": 7,
+     "pe_reported": 0,
+     "providers": 80,
+     "reit_reported": 0
+    },
+    "IL": {
+     "answered": 569,
+     "for_profit": 520,
+     "government": 18,
+     "kind_not_given": 8,
+     "nonprofit": 100,
+     "pe_reported": 0,
+     "providers": 646,
+     "reit_reported": 25
+    },
+    "IN": {
+     "answered": 504,
+     "for_profit": 7,
+     "government": 481,
+     "kind_not_given": 1,
+     "nonprofit": 16,
+     "pe_reported": 3,
+     "providers": 505,
+     "reit_reported": 77
+    },
+    "KS": {
+     "answered": 246,
+     "for_profit": 168,
+     "government": 10,
+     "kind_not_given": 4,
+     "nonprofit": 88,
+     "pe_reported": 1,
+     "providers": 270,
+     "reit_reported": 0
+    },
+    "KY": {
+     "answered": 249,
+     "for_profit": 218,
+     "government": 6,
+     "kind_not_given": 1,
+     "nonprofit": 40,
+     "pe_reported": 0,
+     "providers": 265,
+     "reit_reported": 9
+    },
+    "LA": {
+     "answered": 239,
+     "for_profit": 213,
+     "government": 10,
+     "kind_not_given": 2,
+     "nonprofit": 40,
+     "pe_reported": 0,
+     "providers": 265,
+     "reit_reported": 8
+    },
+    "MA": {
+     "answered": 295,
+     "for_profit": 245,
+     "government": 4,
+     "kind_not_given": 5,
+     "nonprofit": 86,
+     "pe_reported": 0,
+     "providers": 340,
+     "reit_reported": 2
+    },
+    "MD": {
+     "answered": 194,
+     "for_profit": 172,
+     "government": 5,
+     "kind_not_given": 5,
+     "nonprofit": 37,
+     "pe_reported": 0,
+     "providers": 219,
+     "reit_reported": 10
+    },
+    "ME": {
+     "answered": 64,
+     "for_profit": 58,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 20,
+     "pe_reported": 0,
+     "providers": 79,
+     "reit_reported": 10
+    },
+    "MI": {
+     "answered": 389,
+     "for_profit": 317,
+     "government": 38,
+     "kind_not_given": 5,
+     "nonprofit": 61,
+     "pe_reported": 3,
+     "providers": 421,
+     "reit_reported": 4
+    },
+    "MN": {
+     "answered": 277,
+     "for_profit": 101,
+     "government": 29,
+     "kind_not_given": 10,
+     "nonprofit": 187,
+     "pe_reported": 2,
+     "providers": 327,
+     "reit_reported": 0
+    },
+    "MO": {
+     "answered": 439,
+     "for_profit": 371,
+     "government": 30,
+     "kind_not_given": 7,
+     "nonprofit": 65,
+     "pe_reported": 2,
+     "providers": 473,
+     "reit_reported": 5
+    },
+    "MS": {
+     "answered": 165,
+     "for_profit": 145,
+     "government": 16,
+     "kind_not_given": 5,
+     "nonprofit": 18,
+     "pe_reported": 0,
+     "providers": 184,
+     "reit_reported": 12
+    },
+    "MT": {
+     "answered": 52,
+     "for_profit": 32,
+     "government": 8,
+     "kind_not_given": 0,
+     "nonprofit": 21,
+     "pe_reported": 1,
+     "providers": 61,
+     "reit_reported": 3
+    },
+    "NC": {
+     "answered": 383,
+     "for_profit": 327,
+     "government": 7,
+     "kind_not_given": 22,
+     "nonprofit": 58,
+     "pe_reported": 1,
+     "providers": 414,
+     "reit_reported": 34
+    },
+    "ND": {
+     "answered": 61,
+     "for_profit": 3,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 67,
+     "pe_reported": 0,
+     "providers": 72,
+     "reit_reported": 0
+    },
+    "NE": {
+     "answered": 151,
+     "for_profit": 66,
+     "government": 31,
+     "kind_not_given": 2,
+     "nonprofit": 69,
+     "pe_reported": 6,
+     "providers": 168,
+     "reit_reported": 0
+    },
+    "NH": {
+     "answered": 64,
+     "for_profit": 44,
+     "government": 10,
+     "kind_not_given": 0,
+     "nonprofit": 16,
+     "pe_reported": 1,
+     "providers": 70,
+     "reit_reported": 1
+    },
+    "NJ": {
+     "answered": 276,
+     "for_profit": 284,
+     "government": 9,
+     "kind_not_given": 1,
+     "nonprofit": 50,
+     "pe_reported": 0,
+     "providers": 344,
+     "reit_reported": 12
+    },
+    "NM": {
+     "answered": 62,
+     "for_profit": 56,
+     "government": 5,
+     "kind_not_given": 0,
+     "nonprofit": 5,
+     "pe_reported": 0,
+     "providers": 66,
+     "reit_reported": 3
+    },
+    "NV": {
+     "answered": 63,
+     "for_profit": 53,
+     "government": 5,
+     "kind_not_given": 2,
+     "nonprofit": 3,
+     "pe_reported": 2,
+     "providers": 63,
+     "reit_reported": 3
+    },
+    "NY": {
+     "answered": 334,
+     "for_profit": 401,
+     "government": 28,
+     "kind_not_given": 0,
+     "nonprofit": 170,
+     "pe_reported": 1,
+     "providers": 599,
+     "reit_reported": 2
+    },
+    "OH": {
+     "answered": 824,
+     "for_profit": 765,
+     "government": 12,
+     "kind_not_given": 12,
+     "nonprofit": 128,
+     "pe_reported": 4,
+     "providers": 917,
+     "reit_reported": 27
+    },
+    "OK": {
+     "answered": 226,
+     "for_profit": 251,
+     "government": 3,
+     "kind_not_given": 1,
+     "nonprofit": 19,
+     "pe_reported": 0,
+     "providers": 274,
+     "reit_reported": 3
+    },
+    "OR": {
+     "answered": 119,
+     "for_profit": 105,
+     "government": 4,
+     "kind_not_given": 0,
+     "nonprofit": 11,
+     "pe_reported": 4,
+     "providers": 120,
+     "reit_reported": 20
+    },
+    "PA": {
+     "answered": 575,
+     "for_profit": 405,
+     "government": 13,
+     "kind_not_given": 22,
+     "nonprofit": 210,
+     "pe_reported": 26,
+     "providers": 650,
+     "reit_reported": 20
+    },
+    "RI": {
+     "answered": 47,
+     "for_profit": 59,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 0,
+     "providers": 69,
+     "reit_reported": 3
+    },
+    "SC": {
+     "answered": 178,
+     "for_profit": 146,
+     "government": 15,
+     "kind_not_given": 1,
+     "nonprofit": 25,
+     "pe_reported": 1,
+     "providers": 187,
+     "reit_reported": 10
+    },
+    "SD": {
+     "answered": 75,
+     "for_profit": 31,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 50,
+     "pe_reported": 6,
+     "providers": 83,
+     "reit_reported": 1
+    },
+    "TN": {
+     "answered": 278,
+     "for_profit": 233,
+     "government": 10,
+     "kind_not_given": 18,
+     "nonprofit": 38,
+     "pe_reported": 1,
+     "providers": 299,
+     "reit_reported": 16
+    },
+    "TX": {
+     "answered": 1135,
+     "for_profit": 212,
+     "government": 875,
+     "kind_not_given": 19,
+     "nonprofit": 54,
+     "pe_reported": 0,
+     "providers": 1160,
+     "reit_reported": 145
+    },
+    "UT": {
+     "answered": 90,
+     "for_profit": 23,
+     "government": 67,
+     "kind_not_given": 0,
+     "nonprofit": 1,
+     "pe_reported": 0,
+     "providers": 91,
+     "reit_reported": 0
+    },
+    "VA": {
+     "answered": 260,
+     "for_profit": 219,
+     "government": 7,
+     "kind_not_given": 11,
+     "nonprofit": 42,
+     "pe_reported": 0,
+     "providers": 279,
+     "reit_reported": 24
+    },
+    "VT": {
+     "answered": 29,
+     "for_profit": 22,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 0,
+     "providers": 33,
+     "reit_reported": 0
+    },
+    "WA": {
+     "answered": 181,
+     "for_profit": 148,
+     "government": 8,
+     "kind_not_given": 5,
+     "nonprofit": 30,
+     "pe_reported": 11,
+     "providers": 191,
+     "reit_reported": 10
+    },
+    "WI": {
+     "answered": 261,
+     "for_profit": 194,
+     "government": 35,
+     "kind_not_given": 1,
+     "nonprofit": 89,
+     "pe_reported": 0,
+     "providers": 319,
+     "reit_reported": 2
+    },
+    "WV": {
+     "answered": 112,
+     "for_profit": 95,
+     "government": 0,
+     "kind_not_given": 1,
+     "nonprofit": 19,
+     "pe_reported": 0,
+     "providers": 115,
+     "reit_reported": 15
+    },
+    "WY": {
+     "answered": 31,
+     "for_profit": 2,
+     "government": 25,
+     "kind_not_given": 2,
+     "nonprofit": 4,
+     "pe_reported": 0,
+     "providers": 33,
+     "reit_reported": 0
+    }
+   },
+   "key": "nursing_homes",
+   "label": "Nursing homes",
+   "us": {
+    "answered": 12938,
+    "for_profit": 9584,
+    "government": 1944,
+    "kind_not_given": 232,
+    "nonprofit": 2630,
+    "pe_reported": 97,
+    "providers": 14390,
+    "reit_reported": 613
+   }
+  },
+  {
+   "as_of": "2026-11-12",
+   "by_state": {
+    "AK": {
+     "answered": 20,
+     "for_profit": 5,
+     "government": 5,
+     "kind_not_given": 0,
+     "nonprofit": 13,
+     "pe_reported": 0,
+     "providers": 23,
+     "reit_reported": 0
+    },
+    "AL": {
+     "answered": 80,
+     "for_profit": 36,
+     "government": 26,
+     "kind_not_given": 5,
+     "nonprofit": 43,
+     "pe_reported": 0,
+     "providers": 110,
+     "reit_reported": 0
+    },
+    "AR": {
+     "answered": 92,
+     "for_profit": 34,
+     "government": 9,
+     "kind_not_given": 2,
+     "nonprofit": 63,
+     "pe_reported": 0,
+     "providers": 108,
+     "reit_reported": 0
+    },
+    "AZ": {
+     "answered": 111,
+     "for_profit": 54,
+     "government": 5,
+     "kind_not_given": 9,
+     "nonprofit": 55,
+     "pe_reported": 5,
+     "providers": 123,
+     "reit_reported": 0
+    },
+    "CA": {
+     "answered": 359,
+     "for_profit": 118,
+     "government": 58,
+     "kind_not_given": 9,
+     "nonprofit": 213,
+     "pe_reported": 7,
+     "providers": 398,
+     "reit_reported": 0
+    },
+    "CO": {
+     "answered": 94,
+     "for_profit": 27,
+     "government": 27,
+     "kind_not_given": 1,
+     "nonprofit": 53,
+     "pe_reported": 5,
+     "providers": 108,
+     "reit_reported": 0
+    },
+    "CT": {
+     "answered": 33,
+     "for_profit": 0,
+     "government": 3,
+     "kind_not_given": 4,
+     "nonprofit": 36,
+     "pe_reported": 0,
+     "providers": 43,
+     "reit_reported": 0
+    },
+    "DC": {
+     "answered": 12,
+     "for_profit": 4,
+     "government": 0,
+     "kind_not_given": 2,
+     "nonprofit": 6,
+     "pe_reported": 0,
+     "providers": 12,
+     "reit_reported": 0
+    },
+    "DE": {
+     "answered": 13,
+     "for_profit": 7,
+     "government": 0,
+     "kind_not_given": 1,
+     "nonprofit": 7,
+     "pe_reported": 0,
+     "providers": 15,
+     "reit_reported": 0
+    },
+    "FL": {
+     "answered": 259,
+     "for_profit": 130,
+     "government": 19,
+     "kind_not_given": 23,
+     "nonprofit": 114,
+     "pe_reported": 1,
+     "providers": 286,
+     "reit_reported": 0
+    },
+    "GA": {
+     "answered": 138,
+     "for_profit": 37,
+     "government": 21,
+     "kind_not_given": 8,
+     "nonprofit": 99,
+     "pe_reported": 0,
+     "providers": 165,
+     "reit_reported": 0
+    },
+    "HI": {
+     "answered": 23,
+     "for_profit": 0,
+     "government": 1,
+     "kind_not_given": 6,
+     "nonprofit": 17,
+     "pe_reported": 0,
+     "providers": 24,
+     "reit_reported": 0
+    },
+    "IA": {
+     "answered": 100,
+     "for_profit": 8,
+     "government": 52,
+     "kind_not_given": 1,
+     "nonprofit": 57,
+     "pe_reported": 1,
+     "providers": 118,
+     "reit_reported": 0
+    },
+    "ID": {
+     "answered": 44,
+     "for_profit": 14,
+     "government": 17,
+     "kind_not_given": 1,
+     "nonprofit": 20,
+     "pe_reported": 2,
+     "providers": 52,
+     "reit_reported": 0
+    },
+    "IL": {
+     "answered": 170,
+     "for_profit": 24,
+     "government": 23,
+     "kind_not_given": 1,
+     "nonprofit": 151,
+     "pe_reported": 0,
+     "providers": 199,
+     "reit_reported": 0
+    },
+    "IN": {
+     "answered": 146,
+     "for_profit": 54,
+     "government": 23,
+     "kind_not_given": 0,
+     "nonprofit": 84,
+     "pe_reported": 3,
+     "providers": 161,
+     "reit_reported": 0
+    },
+    "KS": {
+     "answered": 111,
+     "for_profit": 30,
+     "government": 57,
+     "kind_not_given": 2,
+     "nonprofit": 58,
+     "pe_reported": 0,
+     "providers": 147,
+     "reit_reported": 0
+    },
+    "KY": {
+     "answered": 82,
+     "for_profit": 28,
+     "government": 5,
+     "kind_not_given": 4,
+     "nonprofit": 81,
+     "pe_reported": 0,
+     "providers": 118,
+     "reit_reported": 0
+    },
+    "LA": {
+     "answered": 159,
+     "for_profit": 111,
+     "government": 41,
+     "kind_not_given": 6,
+     "nonprofit": 38,
+     "pe_reported": 0,
+     "providers": 196,
+     "reit_reported": 0
+    },
+    "MA": {
+     "answered": 83,
+     "for_profit": 25,
+     "government": 9,
+     "kind_not_given": 1,
+     "nonprofit": 62,
+     "pe_reported": 0,
+     "providers": 97,
+     "reit_reported": 0
+    },
+    "MD": {
+     "answered": 47,
+     "for_profit": 4,
+     "government": 6,
+     "kind_not_given": 1,
+     "nonprofit": 47,
+     "pe_reported": 0,
+     "providers": 58,
+     "reit_reported": 0
+    },
+    "ME": {
+     "answered": 24,
+     "for_profit": 1,
+     "government": 3,
+     "kind_not_given": 0,
+     "nonprofit": 30,
+     "pe_reported": 0,
+     "providers": 34,
+     "reit_reported": 0
+    },
+    "MI": {
+     "answered": 137,
+     "for_profit": 38,
+     "government": 6,
+     "kind_not_given": 0,
+     "nonprofit": 116,
+     "pe_reported": 0,
+     "providers": 160,
+     "reit_reported": 0
+    },
+    "MN": {
+     "answered": 91,
+     "for_profit": 4,
+     "government": 25,
+     "kind_not_given": 0,
+     "nonprofit": 101,
+     "pe_reported": 0,
+     "providers": 130,
+     "reit_reported": 0
+    },
+    "MO": {
+     "answered": 117,
+     "for_profit": 30,
+     "government": 34,
+     "kind_not_given": 2,
+     "nonprofit": 67,
+     "pe_reported": 2,
+     "providers": 133,
+     "reit_reported": 0
+    },
+    "MS": {
+     "answered": 89,
+     "for_profit": 32,
+     "government": 42,
+     "kind_not_given": 1,
+     "nonprofit": 35,
+     "pe_reported": 0,
+     "providers": 110,
+     "reit_reported": 0
+    },
+    "MT": {
+     "answered": 38,
+     "for_profit": 5,
+     "government": 3,
+     "kind_not_given": 0,
+     "nonprofit": 54,
+     "pe_reported": 1,
+     "providers": 62,
+     "reit_reported": 0
+    },
+    "NC": {
+     "answered": 111,
+     "for_profit": 34,
+     "government": 16,
+     "kind_not_given": 1,
+     "nonprofit": 74,
+     "pe_reported": 0,
+     "providers": 125,
+     "reit_reported": 0
+    },
+    "ND": {
+     "answered": 33,
+     "for_profit": 7,
+     "government": 3,
+     "kind_not_given": 0,
+     "nonprofit": 40,
+     "pe_reported": 0,
+     "providers": 50,
+     "reit_reported": 0
+    },
+    "NE": {
+     "answered": 48,
+     "for_profit": 5,
+     "government": 37,
+     "kind_not_given": 0,
+     "nonprofit": 54,
+     "pe_reported": 0,
+     "providers": 96,
+     "reit_reported": 0
+    },
+    "NH": {
+     "answered": 19,
+     "for_profit": 6,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 21,
+     "pe_reported": 0,
+     "providers": 28,
+     "reit_reported": 0
+    },
+    "NJ": {
+     "answered": 74,
+     "for_profit": 29,
+     "government": 7,
+     "kind_not_given": 2,
+     "nonprofit": 57,
+     "pe_reported": 0,
+     "providers": 95,
+     "reit_reported": 1
+    },
+    "NM": {
+     "answered": 42,
+     "for_profit": 23,
+     "government": 9,
+     "kind_not_given": 3,
+     "nonprofit": 15,
+     "pe_reported": 1,
+     "providers": 50,
+     "reit_reported": 0
+    },
+    "NV": {
+     "answered": 49,
+     "for_profit": 29,
+     "government": 9,
+     "kind_not_given": 5,
+     "nonprofit": 9,
+     "pe_reported": 0,
+     "providers": 52,
+     "reit_reported": 0
+    },
+    "NY": {
+     "answered": 114,
+     "for_profit": 4,
+     "government": 41,
+     "kind_not_given": 2,
+     "nonprofit": 143,
+     "pe_reported": 0,
+     "providers": 190,
+     "reit_reported": 0
+    },
+    "OH": {
+     "answered": 190,
+     "for_profit": 59,
+     "government": 16,
+     "kind_not_given": 2,
+     "nonprofit": 143,
+     "pe_reported": 4,
+     "providers": 220,
+     "reit_reported": 0
+    },
+    "OK": {
+     "answered": 127,
+     "for_profit": 50,
+     "government": 43,
+     "kind_not_given": 2,
+     "nonprofit": 48,
+     "pe_reported": 0,
+     "providers": 143,
+     "reit_reported": 0
+    },
+    "OR": {
+     "answered": 52,
+     "for_profit": 3,
+     "government": 10,
+     "kind_not_given": 0,
+     "nonprofit": 46,
+     "pe_reported": 0,
+     "providers": 59,
+     "reit_reported": 0
+    },
+    "PA": {
+     "answered": 206,
+     "for_profit": 61,
+     "government": 6,
+     "kind_not_given": 5,
+     "nonprofit": 142,
+     "pe_reported": 0,
+     "providers": 214,
+     "reit_reported": 0
+    },
+    "RI": {
+     "answered": 14,
+     "for_profit": 1,
+     "government": 1,
+     "kind_not_given": 1,
+     "nonprofit": 12,
+     "pe_reported": 0,
+     "providers": 15,
+     "reit_reported": 0
+    },
+    "SC": {
+     "answered": 76,
+     "for_profit": 24,
+     "government": 16,
+     "kind_not_given": 7,
+     "nonprofit": 35,
+     "pe_reported": 3,
+     "providers": 82,
+     "reit_reported": 0
+    },
+    "SD": {
+     "answered": 47,
+     "for_profit": 5,
+     "government": 5,
+     "kind_not_given": 1,
+     "nonprofit": 48,
+     "pe_reported": 0,
+     "providers": 59,
+     "reit_reported": 0
+    },
+    "TN": {
+     "answered": 127,
+     "for_profit": 69,
+     "government": 12,
+     "kind_not_given": 4,
+     "nonprofit": 57,
+     "pe_reported": 0,
+     "providers": 142,
+     "reit_reported": 0
+    },
+    "TX": {
+     "answered": 545,
+     "for_profit": 303,
+     "government": 104,
+     "kind_not_given": 19,
+     "nonprofit": 154,
+     "pe_reported": 9,
+     "providers": 580,
+     "reit_reported": 0
+    },
+    "UT": {
+     "answered": 53,
+     "for_profit": 19,
+     "government": 8,
+     "kind_not_given": 1,
+     "nonprofit": 28,
+     "pe_reported": 2,
+     "providers": 56,
+     "reit_reported": 0
+    },
+    "VA": {
+     "answered": 97,
+     "for_profit": 26,
+     "government": 11,
+     "kind_not_given": 7,
+     "nonprofit": 64,
+     "pe_reported": 1,
+     "providers": 108,
+     "reit_reported": 0
+    },
+    "VT": {
+     "answered": 7,
+     "for_profit": 0,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 15,
+     "pe_reported": 0,
+     "providers": 16,
+     "reit_reported": 0
+    },
+    "WA": {
+     "answered": 88,
+     "for_profit": 12,
+     "government": 35,
+     "kind_not_given": 0,
+     "nonprofit": 54,
+     "pe_reported": 0,
+     "providers": 101,
+     "reit_reported": 0
+    },
+    "WI": {
+     "answered": 132,
+     "for_profit": 22,
+     "government": 9,
+     "kind_not_given": 1,
+     "nonprofit": 125,
+     "pe_reported": 1,
+     "providers": 157,
+     "reit_reported": 0
+    },
+    "WV": {
+     "answered": 53,
+     "for_profit": 17,
+     "government": 4,
+     "kind_not_given": 2,
+     "nonprofit": 39,
+     "pe_reported": 0,
+     "providers": 62,
+     "reit_reported": 0
+    },
+    "WY": {
+     "answered": 27,
+     "for_profit": 5,
+     "government": 18,
+     "kind_not_given": 0,
+     "nonprofit": 9,
+     "pe_reported": 1,
+     "providers": 32,
+     "reit_reported": 0
+    }
+   },
+   "key": "hospitals",
+   "label": "Hospitals",
+   "us": {
+    "answered": 5003,
+    "for_profit": 1673,
+    "government": 942,
+    "kind_not_given": 155,
+    "nonprofit": 3152,
+    "pe_reported": 49,
+    "providers": 5922,
+    "reit_reported": 1
+   }
+  },
+  {
+   "as_of": "2026-09-29",
+   "by_state": {
+    "AK": {
+     "answered": 6,
+     "for_profit": 4,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 2,
+     "pe_reported": 2,
+     "providers": 7,
+     "reit_reported": 0
+    },
+    "AL": {
+     "answered": 76,
+     "for_profit": 73,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 18,
+     "providers": 85,
+     "reit_reported": 0
+    },
+    "AR": {
+     "answered": 34,
+     "for_profit": 29,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 16,
+     "pe_reported": 6,
+     "providers": 45,
+     "reit_reported": 0
+    },
+    "AZ": {
+     "answered": 98,
+     "for_profit": 173,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 14,
+     "pe_reported": 11,
+     "providers": 187,
+     "reit_reported": 0
+    },
+    "CA": {
+     "answered": 210,
+     "for_profit": 1048,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 85,
+     "pe_reported": 12,
+     "providers": 1136,
+     "reit_reported": 0
+    },
+    "CO": {
+     "answered": 60,
+     "for_profit": 58,
+     "government": 2,
+     "kind_not_given": 3,
+     "nonprofit": 21,
+     "pe_reported": 8,
+     "providers": 84,
+     "reit_reported": 0
+    },
+    "CT": {
+     "answered": 15,
+     "for_profit": 11,
+     "government": 0,
+     "kind_not_given": 1,
+     "nonprofit": 15,
+     "pe_reported": 1,
+     "providers": 27,
+     "reit_reported": 0
+    },
+    "DC": {
+     "answered": 4,
+     "for_profit": 4,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 1,
+     "pe_reported": 0,
+     "providers": 5,
+     "reit_reported": 0
+    },
+    "DE": {
+     "answered": 8,
+     "for_profit": 6,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 5,
+     "pe_reported": 0,
+     "providers": 11,
+     "reit_reported": 0
+    },
+    "FL": {
+     "answered": 56,
+     "for_profit": 36,
+     "government": 0,
+     "kind_not_given": 2,
+     "nonprofit": 27,
+     "pe_reported": 2,
+     "providers": 65,
+     "reit_reported": 0
+    },
+    "GA": {
+     "answered": 163,
+     "for_profit": 215,
+     "government": 1,
+     "kind_not_given": 3,
+     "nonprofit": 35,
+     "pe_reported": 22,
+     "providers": 254,
+     "reit_reported": 0
+    },
+    "HI": {
+     "answered": 4,
+     "for_profit": 4,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 8,
+     "pe_reported": 1,
+     "providers": 12,
+     "reit_reported": 0
+    },
+    "IA": {
+     "answered": 55,
+     "for_profit": 25,
+     "government": 11,
+     "kind_not_given": 0,
+     "nonprofit": 34,
+     "pe_reported": 7,
+     "providers": 70,
+     "reit_reported": 0
+    },
+    "ID": {
+     "answered": 41,
+     "for_profit": 47,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 6,
+     "pe_reported": 3,
+     "providers": 56,
+     "reit_reported": 0
+    },
+    "IL": {
+     "answered": 100,
+     "for_profit": 107,
+     "government": 6,
+     "kind_not_given": 1,
+     "nonprofit": 36,
+     "pe_reported": 10,
+     "providers": 150,
+     "reit_reported": 0
+    },
+    "IN": {
+     "answered": 84,
+     "for_profit": 82,
+     "government": 3,
+     "kind_not_given": 3,
+     "nonprofit": 20,
+     "pe_reported": 9,
+     "providers": 108,
+     "reit_reported": 0
+    },
+    "KS": {
+     "answered": 57,
+     "for_profit": 56,
+     "government": 5,
+     "kind_not_given": 1,
+     "nonprofit": 20,
+     "pe_reported": 4,
+     "providers": 82,
+     "reit_reported": 0
+    },
+    "KY": {
+     "answered": 16,
+     "for_profit": 3,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 20,
+     "pe_reported": 0,
+     "providers": 23,
+     "reit_reported": 0
+    },
+    "LA": {
+     "answered": 91,
+     "for_profit": 112,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 5,
+     "pe_reported": 7,
+     "providers": 119,
+     "reit_reported": 0
+    },
+    "MA": {
+     "answered": 48,
+     "for_profit": 45,
+     "government": 0,
+     "kind_not_given": 1,
+     "nonprofit": 28,
+     "pe_reported": 4,
+     "providers": 74,
+     "reit_reported": 0
+    },
+    "MD": {
+     "answered": 18,
+     "for_profit": 8,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 17,
+     "pe_reported": 0,
+     "providers": 25,
+     "reit_reported": 0
+    },
+    "ME": {
+     "answered": 13,
+     "for_profit": 9,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 7,
+     "pe_reported": 1,
+     "providers": 16,
+     "reit_reported": 0
+    },
+    "MI": {
+     "answered": 100,
+     "for_profit": 135,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 39,
+     "pe_reported": 6,
+     "providers": 175,
+     "reit_reported": 0
+    },
+    "MN": {
+     "answered": 47,
+     "for_profit": 34,
+     "government": 3,
+     "kind_not_given": 0,
+     "nonprofit": 40,
+     "pe_reported": 7,
+     "providers": 77,
+     "reit_reported": 0
+    },
+    "MO": {
+     "answered": 100,
+     "for_profit": 94,
+     "government": 4,
+     "kind_not_given": 2,
+     "nonprofit": 31,
+     "pe_reported": 14,
+     "providers": 131,
+     "reit_reported": 0
+    },
+    "MS": {
+     "answered": 72,
+     "for_profit": 73,
+     "government": 7,
+     "kind_not_given": 0,
+     "nonprofit": 3,
+     "pe_reported": 16,
+     "providers": 83,
+     "reit_reported": 0
+    },
+    "MT": {
+     "answered": 22,
+     "for_profit": 15,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 16,
+     "pe_reported": 1,
+     "providers": 32,
+     "reit_reported": 0
+    },
+    "NC": {
+     "answered": 57,
+     "for_profit": 38,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 36,
+     "pe_reported": 1,
+     "providers": 76,
+     "reit_reported": 0
+    },
+    "ND": {
+     "answered": 10,
+     "for_profit": 1,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 11,
+     "pe_reported": 0,
+     "providers": 12,
+     "reit_reported": 0
+    },
+    "NE": {
+     "answered": 31,
+     "for_profit": 26,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 15,
+     "pe_reported": 4,
+     "providers": 43,
+     "reit_reported": 0
+    },
+    "NH": {
+     "answered": 11,
+     "for_profit": 10,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 13,
+     "pe_reported": 1,
+     "providers": 23,
+     "reit_reported": 0
+    },
+    "NJ": {
+     "answered": 41,
+     "for_profit": 40,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 20,
+     "pe_reported": 3,
+     "providers": 60,
+     "reit_reported": 0
+    },
+    "NM": {
+     "answered": 23,
+     "for_profit": 42,
+     "government": 1,
+     "kind_not_given": 1,
+     "nonprofit": 7,
+     "pe_reported": 2,
+     "providers": 51,
+     "reit_reported": 0
+    },
+    "NV": {
+     "answered": 43,
+     "for_profit": 127,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 2,
+     "pe_reported": 3,
+     "providers": 129,
+     "reit_reported": 0
+    },
+    "NY": {
+     "answered": 15,
+     "for_profit": 2,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 35,
+     "pe_reported": 0,
+     "providers": 39,
+     "reit_reported": 0
+    },
+    "OH": {
+     "answered": 128,
+     "for_profit": 119,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 48,
+     "pe_reported": 11,
+     "providers": 170,
+     "reit_reported": 0
+    },
+    "OK": {
+     "answered": 95,
+     "for_profit": 112,
+     "government": 6,
+     "kind_not_given": 1,
+     "nonprofit": 18,
+     "pe_reported": 13,
+     "providers": 137,
+     "reit_reported": 0
+    },
+    "OR": {
+     "answered": 47,
+     "for_profit": 39,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 23,
+     "pe_reported": 7,
+     "providers": 65,
+     "reit_reported": 0
+    },
+    "PA": {
+     "answered": 127,
+     "for_profit": 115,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 59,
+     "pe_reported": 6,
+     "providers": 174,
+     "reit_reported": 0
+    },
+    "RI": {
+     "answered": 9,
+     "for_profit": 8,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 3,
+     "pe_reported": 1,
+     "providers": 11,
+     "reit_reported": 0
+    },
+    "SC": {
+     "answered": 60,
+     "for_profit": 68,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 16,
+     "pe_reported": 4,
+     "providers": 87,
+     "reit_reported": 0
+    },
+    "SD": {
+     "answered": 14,
+     "for_profit": 4,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 11,
+     "pe_reported": 1,
+     "providers": 16,
+     "reit_reported": 0
+    },
+    "TN": {
+     "answered": 53,
+     "for_profit": 50,
+     "government": 2,
+     "kind_not_given": 2,
+     "nonprofit": 7,
+     "pe_reported": 8,
+     "providers": 61,
+     "reit_reported": 0
+    },
+    "TX": {
+     "answered": 446,
+     "for_profit": 920,
+     "government": 11,
+     "kind_not_given": 5,
+     "nonprofit": 34,
+     "pe_reported": 47,
+     "providers": 970,
+     "reit_reported": 0
+    },
+    "UT": {
+     "answered": 49,
+     "for_profit": 68,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 3,
+     "providers": 80,
+     "reit_reported": 0
+    },
+    "VA": {
+     "answered": 85,
+     "for_profit": 75,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 34,
+     "pe_reported": 8,
+     "providers": 110,
+     "reit_reported": 0
+    },
+    "VT": {
+     "answered": 1,
+     "for_profit": 0,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 9,
+     "pe_reported": 0,
+     "providers": 9,
+     "reit_reported": 0
+    },
+    "WA": {
+     "answered": 44,
+     "for_profit": 32,
+     "government": 3,
+     "kind_not_given": 1,
+     "nonprofit": 16,
+     "pe_reported": 4,
+     "providers": 52,
+     "reit_reported": 0
+    },
+    "WI": {
+     "answered": 58,
+     "for_profit": 53,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 30,
+     "pe_reported": 11,
+     "providers": 86,
+     "reit_reported": 0
+    },
+    "WV": {
+     "answered": 9,
+     "for_profit": 8,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 0,
+     "providers": 18,
+     "reit_reported": 0
+    },
+    "WY": {
+     "answered": 16,
+     "for_profit": 11,
+     "government": 5,
+     "kind_not_given": 0,
+     "nonprofit": 6,
+     "pe_reported": 3,
+     "providers": 22,
+     "reit_reported": 0
+    }
+   },
+   "key": "hospices",
+   "label": "Hospices",
+   "us": {
+    "answered": 3070,
+    "for_profit": 4474,
+    "government": 99,
+    "kind_not_given": 33,
+    "nonprofit": 1034,
+    "pe_reported": 313,
+    "providers": 5640,
+    "reit_reported": 0
+   }
+  },
+  {
+   "as_of": "2026-09-29",
+   "by_state": {
+    "AK": {
+     "answered": 9,
+     "for_profit": 9,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 3,
+     "pe_reported": 1,
+     "providers": 14,
+     "reit_reported": 0
+    },
+    "AL": {
+     "answered": 104,
+     "for_profit": 101,
+     "government": 6,
+     "kind_not_given": 0,
+     "nonprofit": 6,
+     "pe_reported": 15,
+     "providers": 113,
+     "reit_reported": 0
+    },
+    "AR": {
+     "answered": 67,
+     "for_profit": 58,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 33,
+     "pe_reported": 3,
+     "providers": 91,
+     "reit_reported": 0
+    },
+    "AZ": {
+     "answered": 82,
+     "for_profit": 143,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 13,
+     "pe_reported": 10,
+     "providers": 156,
+     "reit_reported": 0
+    },
+    "CA": {
+     "answered": 445,
+     "for_profit": 2813,
+     "government": 4,
+     "kind_not_given": 2,
+     "nonprofit": 75,
+     "pe_reported": 21,
+     "providers": 2894,
+     "reit_reported": 0
+    },
+    "CO": {
+     "answered": 91,
+     "for_profit": 196,
+     "government": 7,
+     "kind_not_given": 2,
+     "nonprofit": 14,
+     "pe_reported": 11,
+     "providers": 219,
+     "reit_reported": 0
+    },
+    "CT": {
+     "answered": 33,
+     "for_profit": 45,
+     "government": 3,
+     "kind_not_given": 1,
+     "nonprofit": 18,
+     "pe_reported": 2,
+     "providers": 67,
+     "reit_reported": 0
+    },
+    "DC": {
+     "answered": 7,
+     "for_profit": 30,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 1,
+     "pe_reported": 0,
+     "providers": 31,
+     "reit_reported": 0
+    },
+    "DE": {
+     "answered": 13,
+     "for_profit": 16,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 5,
+     "pe_reported": 3,
+     "providers": 21,
+     "reit_reported": 0
+    },
+    "FL": {
+     "answered": 519,
+     "for_profit": 1031,
+     "government": 1,
+     "kind_not_given": 8,
+     "nonprofit": 58,
+     "pe_reported": 58,
+     "providers": 1098,
+     "reit_reported": 0
+    },
+    "GA": {
+     "answered": 96,
+     "for_profit": 85,
+     "government": 1,
+     "kind_not_given": 1,
+     "nonprofit": 17,
+     "pe_reported": 11,
+     "providers": 104,
+     "reit_reported": 0
+    },
+    "HI": {
+     "answered": 12,
+     "for_profit": 8,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 0,
+     "providers": 18,
+     "reit_reported": 0
+    },
+    "IA": {
+     "answered": 91,
+     "for_profit": 49,
+     "government": 37,
+     "kind_not_given": 0,
+     "nonprofit": 35,
+     "pe_reported": 9,
+     "providers": 121,
+     "reit_reported": 0
+    },
+    "ID": {
+     "answered": 38,
+     "for_profit": 43,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 3,
+     "pe_reported": 3,
+     "providers": 49,
+     "reit_reported": 0
+    },
+    "IL": {
+     "answered": 184,
+     "for_profit": 453,
+     "government": 19,
+     "kind_not_given": 2,
+     "nonprofit": 35,
+     "pe_reported": 6,
+     "providers": 509,
+     "reit_reported": 0
+    },
+    "IN": {
+     "answered": 99,
+     "for_profit": 172,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 18,
+     "pe_reported": 10,
+     "providers": 193,
+     "reit_reported": 0
+    },
+    "KS": {
+     "answered": 53,
+     "for_profit": 62,
+     "government": 9,
+     "kind_not_given": 2,
+     "nonprofit": 24,
+     "pe_reported": 2,
+     "providers": 97,
+     "reit_reported": 0
+    },
+    "KY": {
+     "answered": 70,
+     "for_profit": 57,
+     "government": 4,
+     "kind_not_given": 1,
+     "nonprofit": 22,
+     "pe_reported": 4,
+     "providers": 84,
+     "reit_reported": 0
+    },
+    "LA": {
+     "answered": 127,
+     "for_profit": 156,
+     "government": 8,
+     "kind_not_given": 0,
+     "nonprofit": 6,
+     "pe_reported": 7,
+     "providers": 170,
+     "reit_reported": 0
+    },
+    "MA": {
+     "answered": 61,
+     "for_profit": 206,
+     "government": 1,
+     "kind_not_given": 1,
+     "nonprofit": 39,
+     "pe_reported": 6,
+     "providers": 247,
+     "reit_reported": 0
+    },
+    "MD": {
+     "answered": 45,
+     "for_profit": 31,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 17,
+     "pe_reported": 1,
+     "providers": 49,
+     "reit_reported": 0
+    },
+    "ME": {
+     "answered": 12,
+     "for_profit": 8,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 11,
+     "pe_reported": 0,
+     "providers": 19,
+     "reit_reported": 0
+    },
+    "MI": {
+     "answered": 90,
+     "for_profit": 273,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 37,
+     "pe_reported": 2,
+     "providers": 310,
+     "reit_reported": 0
+    },
+    "MN": {
+     "answered": 69,
+     "for_profit": 68,
+     "government": 13,
+     "kind_not_given": 0,
+     "nonprofit": 51,
+     "pe_reported": 6,
+     "providers": 132,
+     "reit_reported": 0
+    },
+    "MO": {
+     "answered": 72,
+     "for_profit": 73,
+     "government": 11,
+     "kind_not_given": 3,
+     "nonprofit": 25,
+     "pe_reported": 4,
+     "providers": 112,
+     "reit_reported": 0
+    },
+    "MS": {
+     "answered": 39,
+     "for_profit": 32,
+     "government": 7,
+     "kind_not_given": 0,
+     "nonprofit": 2,
+     "pe_reported": 3,
+     "providers": 41,
+     "reit_reported": 0
+    },
+    "MT": {
+     "answered": 14,
+     "for_profit": 11,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 9,
+     "pe_reported": 1,
+     "providers": 21,
+     "reit_reported": 0
+    },
+    "NC": {
+     "answered": 151,
+     "for_profit": 117,
+     "government": 3,
+     "kind_not_given": 0,
+     "nonprofit": 39,
+     "pe_reported": 4,
+     "providers": 159,
+     "reit_reported": 0
+    },
+    "ND": {
+     "answered": 14,
+     "for_profit": 5,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 11,
+     "pe_reported": 0,
+     "providers": 18,
+     "reit_reported": 0
+    },
+    "NE": {
+     "answered": 39,
+     "for_profit": 31,
+     "government": 6,
+     "kind_not_given": 1,
+     "nonprofit": 23,
+     "pe_reported": 1,
+     "providers": 61,
+     "reit_reported": 0
+    },
+    "NH": {
+     "answered": 14,
+     "for_profit": 13,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 14,
+     "pe_reported": 1,
+     "providers": 27,
+     "reit_reported": 0
+    },
+    "NJ": {
+     "answered": 33,
+     "for_profit": 12,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 25,
+     "pe_reported": 0,
+     "providers": 38,
+     "reit_reported": 0
+    },
+    "NM": {
+     "answered": 30,
+     "for_profit": 54,
+     "government": 1,
+     "kind_not_given": 1,
+     "nonprofit": 12,
+     "pe_reported": 5,
+     "providers": 68,
+     "reit_reported": 0
+    },
+    "NV": {
+     "answered": 37,
+     "for_profit": 212,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 2,
+     "pe_reported": 4,
+     "providers": 214,
+     "reit_reported": 0
+    },
+    "NY": {
+     "answered": 51,
+     "for_profit": 44,
+     "government": 10,
+     "kind_not_given": 0,
+     "nonprofit": 42,
+     "pe_reported": 0,
+     "providers": 96,
+     "reit_reported": 0
+    },
+    "OH": {
+     "answered": 216,
+     "for_profit": 680,
+     "government": 4,
+     "kind_not_given": 2,
+     "nonprofit": 53,
+     "pe_reported": 11,
+     "providers": 739,
+     "reit_reported": 0
+    },
+    "OK": {
+     "answered": 123,
+     "for_profit": 181,
+     "government": 6,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 19,
+     "providers": 197,
+     "reit_reported": 0
+    },
+    "OR": {
+     "answered": 38,
+     "for_profit": 33,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 14,
+     "pe_reported": 1,
+     "providers": 50,
+     "reit_reported": 0
+    },
+    "PA": {
+     "answered": 193,
+     "for_profit": 290,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 99,
+     "pe_reported": 21,
+     "providers": 389,
+     "reit_reported": 0
+    },
+    "RI": {
+     "answered": 13,
+     "for_profit": 17,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 5,
+     "pe_reported": 2,
+     "providers": 22,
+     "reit_reported": 0
+    },
+    "SC": {
+     "answered": 59,
+     "for_profit": 56,
+     "government": 1,
+     "kind_not_given": 0,
+     "nonprofit": 9,
+     "pe_reported": 4,
+     "providers": 66,
+     "reit_reported": 0
+    },
+    "SD": {
+     "answered": 15,
+     "for_profit": 7,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 14,
+     "pe_reported": 1,
+     "providers": 23,
+     "reit_reported": 0
+    },
+    "TN": {
+     "answered": 112,
+     "for_profit": 108,
+     "government": 3,
+     "kind_not_given": 1,
+     "nonprofit": 11,
+     "pe_reported": 2,
+     "providers": 123,
+     "reit_reported": 0
+    },
+    "TX": {
+     "answered": 550,
+     "for_profit": 1620,
+     "government": 25,
+     "kind_not_given": 9,
+     "nonprofit": 25,
+     "pe_reported": 65,
+     "providers": 1679,
+     "reit_reported": 0
+    },
+    "UT": {
+     "answered": 39,
+     "for_profit": 61,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 9,
+     "pe_reported": 2,
+     "providers": 72,
+     "reit_reported": 0
+    },
+    "VA": {
+     "answered": 117,
+     "for_profit": 176,
+     "government": 2,
+     "kind_not_given": 0,
+     "nonprofit": 40,
+     "pe_reported": 8,
+     "providers": 218,
+     "reit_reported": 0
+    },
+    "VT": {
+     "answered": 2,
+     "for_profit": 0,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 9,
+     "pe_reported": 0,
+     "providers": 9,
+     "reit_reported": 0
+    },
+    "WA": {
+     "answered": 62,
+     "for_profit": 54,
+     "government": 4,
+     "kind_not_given": 0,
+     "nonprofit": 13,
+     "pe_reported": 6,
+     "providers": 71,
+     "reit_reported": 0
+    },
+    "WI": {
+     "answered": 53,
+     "for_profit": 55,
+     "government": 2,
+     "kind_not_given": 1,
+     "nonprofit": 26,
+     "pe_reported": 7,
+     "providers": 84,
+     "reit_reported": 0
+    },
+    "WV": {
+     "answered": 34,
+     "for_profit": 31,
+     "government": 0,
+     "kind_not_given": 0,
+     "nonprofit": 10,
+     "pe_reported": 0,
+     "providers": 41,
+     "reit_reported": 0
+    },
+    "WY": {
+     "answered": 17,
+     "for_profit": 21,
+     "government": 6,
+     "kind_not_given": 0,
+     "nonprofit": 3,
+     "pe_reported": 4,
+     "providers": 30,
+     "reit_reported": 0
+    }
+   },
+   "key": "home_health",
+   "label": "Home health agencies",
+   "us": {
+    "answered": 4554,
+    "for_profit": 10107,
+    "government": 221,
+    "kind_not_given": 41,
+    "nonprofit": 1105,
+    "pe_reported": 367,
+    "providers": 11474,
+    "reit_reported": 0
+   }
+  }
+ ],
+ "sources": [
+  {
+   "file": "SNF_All_Owners_2026.11.12.csv",
+   "setting": "nursing_homes",
+   "sha256": "538b02368085b57139619c643ef5bad19c1c855cc6643e4a7eb2e6f098f46657"
+  },
+  {
+   "file": "SNF_Enrollments_2026.11.12.csv",
+   "setting": "nursing_homes",
+   "sha256": "21f6b282b07017f2596d9c3cb84dac3eaa100bd2ec637e0d7f03510e0f0acf89"
+  },
+  {
+   "file": "Hospital_Owners_2026.11.12.csv",
+   "setting": "hospitals",
+   "sha256": "4886fc907dd67d56d2c45057a13288b5e74a220f11cd6ba32b908a81728038f0"
+  },
+  {
+   "file": "Hospital_Enrollments_2026.11.12.csv",
+   "setting": "hospitals",
+   "sha256": "d7ce302f73195b3ce6018291f3ee82af0ec026e51a3145bb9af41be8fbaa194e"
+  },
+  {
+   "file": "Hospice_All_Owners_2026.09.29.csv",
+   "setting": "hospices",
+   "sha256": "23de741ded45d49bb889fb2df3d8330d0884bf241c876d42cd47d93cf1ba208f"
+  },
+  {
+   "file": "Hospice_Enrollments_2026.09.29.csv",
+   "setting": "hospices",
+   "sha256": "cedea131bb00cc14ccc77440176574796bce5222817a301fe1c7cc00d121850b"
+  },
+  {
+   "file": "HHA_All_Owners_2026.09.29.csv",
+   "setting": "home_health",
+   "sha256": "75f6de0bde699b85de15f8b206b3c287afc05388400b78e7ee42284f15ebbf02"
+  },
+  {
+   "file": "HHA_Enrollments_2026.09.29.csv",
+   "setting": "home_health",
+   "sha256": "d76ecbb2b50a7047cf913ba819cd9187bc344aaa357ee2c3ea584e663303cbb4"
+  }
+ ]
+}

@@ -105,9 +105,39 @@ class TestHomeHighlights(TestCase):
     def _card(self, card_id: str, day: date = IN_SEASON):
         return _section(_home(day)).find(id=card_id)
 
-    def test_three_cards_render(self):
+    def test_four_cards_render(self):
         cards = _section(_home()).select(".fhi-card")
-        self.assertEqual([c["id"] for c in cards], ["denial-watch-home", "open-enrollment-home", "coverage-costs-home"])
+        self.assertEqual(
+            [c["id"] for c in cards],
+            ["denial-watch-home", "open-enrollment-home", "coverage-costs-home", "who-owns-care-home"],
+        )
+
+    def test_owners_number_is_the_bundles_nursing_home_share(self):
+        from fighthealthinsurance.views import owner_types_numbers
+
+        homes = next(k for k in owner_types_numbers()["kinds"] if k["key"] == "nursing_homes")
+        share = next(t["share"] for t in homes["us"]["types"] if t["key"] == "for_profit")
+        num = self._card("who-owns-care-home").select_one(".home-highlight-num").get_text(strip=True)
+        self.assertEqual(num, f"{share} for-profit")
+
+    def test_owners_number_follows_the_data(self):
+        from unittest import mock
+
+        from fighthealthinsurance import views
+
+        kinds = {"kinds": [{"key": "nursing_homes", "us": {"types": [{"key": "for_profit", "share": "41%"}]}}]}
+        with mock.patch.object(views, "owner_types_numbers", return_value=kinds):
+            num = self._card("who-owns-care-home").select_one(".home-highlight-num").get_text(strip=True)
+        self.assertEqual(num, "41% for-profit")
+
+    def test_owners_card_is_hidden_when_its_data_is_missing(self):
+        from unittest import mock
+
+        from fighthealthinsurance import views
+
+        with mock.patch.object(views, "owner_types_numbers", side_effect=ValueError("no file")):
+            self.assertIsNone(self._card("who-owns-care-home"))
+            self.assertEqual(len(_section(_home()).select(".fhi-card")), 3)
 
     def test_each_card_has_one_number_and_one_link(self):
         for card in _section(_home()).select(".fhi-card"):
@@ -166,6 +196,7 @@ class TestHomeHighlights(TestCase):
             ("denial-watch-home", "denial-watch"),
             ("open-enrollment-home", "open-enrollment"),
             ("coverage-costs-home", "coverage-costs"),
+            ("who-owns-care-home", "who-owns-care"),
         ):
             with self.subTest(card=card_id):
                 self.assertEqual(self._card(card_id).find("a")["href"], reverse(name))
@@ -192,7 +223,7 @@ class TestHomeHighlights(TestCase):
         soup = BeautifulSoup(_home(), "html.parser")
         self.assertEqual(len(soup.find_all("h1")), 1)
         levels = [h.name for h in _section(_home()).find_all(["h1", "h2", "h3", "h4", "h5", "h6"])]
-        self.assertEqual(levels, ["h2", "h3", "h3", "h3"])
+        self.assertEqual(levels, ["h2", "h3", "h3", "h3", "h3"])
 
     def test_no_dashes_in_the_copy(self):
         for day in (IN_SEASON, AFTER_SEASON):

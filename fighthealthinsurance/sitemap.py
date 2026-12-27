@@ -48,6 +48,8 @@ class StaticViewSitemap(Sitemap):
             "media-references",
             "coverage-changes",
             "coverage-costs",
+            "who-owns-care",
+            "private-equity",
             "turning-26",
             "other-resources",
             "faq",

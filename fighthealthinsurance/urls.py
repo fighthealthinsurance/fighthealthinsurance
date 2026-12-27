@@ -488,6 +488,17 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         views.CoverageCostsView.as_view(),
         name="coverage-costs",
     ),
+    # Who owns care: published estimates and Medicare's ownership files.
+    path(
+        "who-owns-your-care",
+        views.WhoOwnsCareView.as_view(),
+        name="who-owns-care",
+    ),
+    path(
+        "private-equity-in-health-care",
+        views.PrivateEquityView.as_view(),
+        name="private-equity",
+    ),
     # Insurance navigation (very early): staying in network before care, and
     # letters for when the network fails you. Always routed, but 404 unless
     # AVOIDING_THE_BILLS_PAGE_ENABLED is on (Dev/Test).

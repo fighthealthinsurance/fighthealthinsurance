@@ -52,7 +52,7 @@
 
 {% block after_hero %}
 {% if denial_watch_enabled %}
-{# Right after How It Works, so the appeal comes first; the enrollment card takes the open enrollment page's own title for the day, and the costs card one of its page's tiles. #}
+{# Right after How It Works, so the appeal comes first; the enrollment card takes the open enrollment page's own title for the day, the costs card one of its page's tiles, and the owners card its page's nursing home share. #}
 <section id="home-highlights" class="start-section" aria-labelledby="home-highlights-title">
     <div class="fhi-column fhi-column-wide fhi-stack">
         <h2 class="start-section-title" id="home-highlights-title">Denials, coverage and costs, by the numbers</h2>
@@ -79,6 +79,14 @@
                 <p class="home-highlight-stat"><b class="home-highlight-num">13% average rise</b> <span>in benchmark marketplace plan prices for 2027, before premium help</span></p>
                 <a class="fhi-button fhi-button-secondary fhi-card-action" href="{% url 'coverage-costs' %}">See 2027 prices by kind of coverage</a>
             </div>
+            {% if owners_home_share %}
+            <div class="fhi-card" id="who-owns-care-home">
+                <h3 class="fhi-card-title" id="who-owns-care-home-title">Who owns your care</h3>
+                <p>Government, nonprofit and for-profit owners by kind of care, what research found, and a lookup for your provider.</p>
+                <p class="home-highlight-stat"><b class="home-highlight-num">{{ owners_home_share }} for-profit</b> <span>of nursing homes in Medicare's files, by the owner type each one reported</span></p>
+                <a class="fhi-button fhi-button-secondary fhi-card-action" href="{% url 'who-owns-care' %}">See who owns care in your state</a>
+            </div>
+            {% endif %}
         </div>
     </div>
 </section>
