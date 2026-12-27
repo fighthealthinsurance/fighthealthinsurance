@@ -171,7 +171,7 @@ class OwnershipPagesAreFindableTest(TestCase):
     def test_each_page_links_the_other_number_pages_and_not_itself(self):
         owners = self.client.get(reverse("who-owns-care")).content.decode()
         pe = self.client.get(reverse("private-equity")).content.decode()
-        self.assertIn('id="related-private-equity"', owners)
+        self.assertIn('id="related-coverage-costs"', owners)
         self.assertNotIn('id="related-who-owns-care"', owners)
         self.assertIn('id="related-who-owns-care"', pe)
         self.assertIn('id="related-coverage-costs"', pe)
