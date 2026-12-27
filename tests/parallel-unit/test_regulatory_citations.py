@@ -17,7 +17,7 @@ from fighthealthinsurance.regulatory_citations import (
     get_regulatory_citation_context,
     self_insured_from,
 )
-from fighthealthinsurance.state_prior_auth_laws import STATE_PRIOR_AUTH_LAWS
+from fighthealthinsurance.state_laws import STATE_LAWS
 
 
 class TestGetRegulatoryCitationContext(unittest.TestCase):
@@ -67,7 +67,7 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         self.assertIn("June 11, 2026", block)
         self.assertIn("credentials", block)
         # AI-as-sole-basis framing is preserved.
-        self.assertIn("sole means", block)
+        self.assertIn("only means", block)
         # Federal hooks still ride along with the state hook.
         self.assertIn("CMS-0057-F", block)
         # No generic + explicit duplication: Washington appears exactly once.
@@ -78,7 +78,7 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
         # as HB 1563 of 2026.
         block = get_regulatory_citation_context("MD")
         assert block is not None
-        self.assertIn("may not deny, delay, or modify health care services", block)
+        self.assertIn("may not deny, delay or change health care services", block)
         self.assertNotIn("HB1563", block)
         # Listed exactly once (no generic + explicit duplication).
         self.assertEqual(block.count("Maryland"), 1)
@@ -195,13 +195,13 @@ class TestGetRegulatoryCitationContext(unittest.TestCase):
     def test_virginia_law_says_it_covers_prescription_drugs_only(self):
         block = get_regulatory_citation_context("VA", as_of=datetime.date(2027, 1, 1))
         assert block is not None
-        self.assertIn("For prescription drugs only", block)
+        self.assertIn("This law covers prescription drugs only", block)
 
     def test_virginia_law_is_in_force_before_its_2027_minimums(self):
         block = get_regulatory_citation_context("VA", as_of=datetime.date(2026, 12, 1))
         assert block is not None
-        self.assertIn("may not revoke or restrict the authorization", block)
-        self.assertIn("do not cite those minimums for anything earlier", block)
+        self.assertIn("may not take back or restrict the approval", block)
+        self.assertIn("From January 1, 2027, an approval must also last", block)
 
     def test_deemed_approval_waits_on_the_dates_in_the_record(self):
         for state in ("IN", "ND", "AK"):
@@ -443,13 +443,29 @@ class TestStatePriorAuthLaws(unittest.TestCase):
     IN_2027 = datetime.date(2027, 1, 2)
 
     def test_every_law_is_listed_for_an_insured_plan(self):
-        for law in STATE_PRIOR_AUTH_LAWS:
+        for law in STATE_LAWS:
             for state in (law.abbr, law.state):
                 with self.subTest(law=law.name, state=state):
                     block = get_regulatory_citation_context(
-                        state, as_of=self.IN_2027, programs=("marketplace",)
+                        state,
+                        as_of=self.IN_2027,
+                        programs=(
+                            (
+                                "government"
+                                if law.government_employer_only
+                                else "marketplace"
+                            ),
+                        ),
                     )
                     self.assertIn(law.name, block or "")
+
+    def test_every_law_links_the_sections_it_rests_on(self):
+        for law in STATE_LAWS:
+            with self.subTest(law=law.name):
+                self.assertTrue(law.sources)
+                for citation, url in law.sources.items():
+                    self.assertRegex(citation, r"\d")
+                    self.assertRegex(url, r"^https?://\S+$")
 
     def test_no_wrapped_line_splits_a_hyphenated_word(self):
         for hook in STATE_HOOKS:
@@ -459,7 +475,7 @@ class TestStatePriorAuthLaws(unittest.TestCase):
                 self.assertNotIn("  ", text)
 
     def test_no_law_is_listed_for_self_insured_or_medicare_plans(self):
-        for law in STATE_PRIOR_AUTH_LAWS:
+        for law in STATE_LAWS:
             for plan in (
                 {"self_insured": True},
                 {"programs": ("medicare_advantage",)},
@@ -471,7 +487,7 @@ class TestStatePriorAuthLaws(unittest.TestCase):
                     self.assertNotIn(law.name, block or "")
 
     def test_medicaid_gets_a_law_only_when_its_text_names_medicaid(self):
-        for law in STATE_PRIOR_AUTH_LAWS:
+        for law in STATE_LAWS:
             with self.subTest(law=law.name):
                 block = get_regulatory_citation_context(
                     law.abbr, as_of=self.IN_2027, programs=("medicaid",)
@@ -479,7 +495,7 @@ class TestStatePriorAuthLaws(unittest.TestCase):
                 assert block is not None
                 self.assertEqual(law.name in block, law.medicaid_managed_care)
                 if law.medicaid_managed_care:
-                    self.assertRegex(law.reach, "Medicaid( and CHIP)? managed care")
+                    self.assertRegex(law.text, "Medicaid.{0,20} managed care")
 
     def test_later_laws_wait_for_their_dates(self):
         before = datetime.date(2026, 12, 31)
@@ -505,15 +521,20 @@ class TestStatePriorAuthLaws(unittest.TestCase):
     def test_west_virginia_law_is_only_for_the_state_employee_plan(self):
         block = get_regulatory_citation_context("WV")
         assert block is not None
-        self.assertIn("do not cite it for any other plan", block)
+        self.assertIn("Only for coverage through West Virginia", block)
         self.assertIsNotNone(
             get_regulatory_citation_context("WV", programs=("government",))
         )
-        for programs in (("marketplace",), ("erisa",)):
+        for programs in (("marketplace",), ("erisa",), ("erisa_letter",)):
             with self.subTest(programs=programs):
-                self.assertIsNone(
-                    get_regulatory_citation_context("WV", programs=programs)
-                )
+                block = get_regulatory_citation_context("WV", programs=programs)
+                assert block is not None
+                self.assertNotIn("West Virginia", block)
+
+    def test_west_virginia_marketplace_plan_keeps_the_federal_rules(self):
+        block = get_regulatory_citation_context("WV", programs=("marketplace",))
+        assert block is not None
+        self.assertIn("CMS-0057-F", block)
 
     def test_new_york_step_therapy_override_is_granted_on_a_missed_deadline(self):
         block = get_regulatory_citation_context("NY")
@@ -521,7 +542,7 @@ class TestStatePriorAuthLaws(unittest.TestCase):
         self.assertIn("override step therapy is treated as granted", block)
 
     def test_missed_deadline_is_not_an_approval_in_new_york_or_arkansas(self):
-        texts = {law.abbr: law.text for law in reversed(STATE_PRIOR_AUTH_LAWS)}
+        texts = {law.abbr: law.text for law in reversed(STATE_LAWS)}
         self.assertIn("counts as a denial that can be appealed", texts["NY"])
         self.assertNotRegex(texts["AR"], "deemed|automatic")
 
