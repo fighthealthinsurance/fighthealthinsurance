@@ -3515,6 +3515,11 @@ summary.fhi-nav-link::after {
         border-radius: var(--fhi-radius);
         box-shadow: var(--fhi-shadow);
     }
+
+    /* The box is as wide as its longest link, so no link wraps. */
+    .fhi-nav-submenu a {
+        white-space: nowrap;
+    }
 }
 
 /* ---- Questions that open in place ----------------------------------------
