@@ -158,3 +158,24 @@ class WhoOwnsCarePageTest(TestCase):
     def test_no_owner_or_firm_is_named(self):
         for s in BUNDLE["settings"]:
             self.assertEqual(set(s) - {"key", "label", "as_of", "government_read", "us", "by_state"}, set())
+
+
+class OwnershipPagesAreFindableTest(TestCase):
+    def test_the_sitemap_lists_both_pages(self):
+        from fighthealthinsurance.sitemap import StaticViewSitemap
+
+        items = StaticViewSitemap().items()
+        self.assertIn("who-owns-care", items)
+        self.assertIn("private-equity", items)
+
+    def test_each_page_links_the_other_number_pages_and_not_itself(self):
+        owners = self.client.get(reverse("who-owns-care")).content.decode()
+        pe = self.client.get(reverse("private-equity")).content.decode()
+        self.assertIn('id="related-private-equity"', owners)
+        self.assertNotIn('id="related-who-owns-care"', owners)
+        self.assertIn('id="related-who-owns-care"', pe)
+        self.assertIn('id="related-coverage-costs"', pe)
+
+    def test_coverage_costs_links_who_owns_your_care(self):
+        page = self.client.get(reverse("coverage-costs")).content.decode()
+        self.assertIn('id="related-who-owns-care"', page)
