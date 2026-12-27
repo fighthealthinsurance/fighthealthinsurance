@@ -121,8 +121,9 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
     RegulatoryHook(
         name="CMS Interoperability and Prior Authorization Final Rule (CMS-0057-F)",
         summary=(
-            "Medicare Advantage, Medicaid, CHIP and HealthCare.gov plans only. They "
-            "must send a specific reason for every prior-authorization denial of an "
+            "Medicare Advantage, Medicaid, CHIP and HealthCare.gov plans only, and "
+            "not HealthCare.gov plans in a state that runs its own exchange on that "
+            "site. They must send a specific reason for every prior-authorization denial of an "
             "item or service (prescription drugs are outside this rule) and "
             "publicly report PA approval, denial, and appeal metrics. Use it to "
             "demand the specific denial rationale and the exact criteria applied."
@@ -141,7 +142,8 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
         federal_marketplace=True,
         plain_summary=(
             "Medicare Advantage plans, Medicaid and CHIP plans, and plans "
-            "sold on HealthCare.gov must give a specific reason for every "
+            "sold on HealthCare.gov (except in a state that runs its own "
+            "exchange on that site) must give a specific reason for every "
             "prior authorization denial of an item or service (prescription "
             "drugs are outside this rule), and publicly report their prior "
             "authorization approval, denial and appeal numbers. An appeal can "
@@ -463,10 +465,10 @@ def get_regulatory_citation_context(
         )
         if keys & (PUBLIC_PROGRAMS | PRIVATE_COVERAGE) - {MEDICAID}:
             caveat = (
-                "Note: Medicaid is one of the coverages given. Apply the "
-                "Medicaid rules only if the denial is from the Medicaid plan. "
-                f"{medicaid_terms} For a denial from the other "
-                "coverage, none of this limits the rules written for it."
+                "Note: Medicaid is one of the coverages given. If the denial is "
+                f"from the Medicaid plan: {medicaid_terms} If it is from the other "
+                "coverage, leave the Medicaid rules out and use the rules written "
+                "for that coverage."
             )
         else:
             caveat = f"Note: this is Medicaid coverage. {medicaid_terms}"

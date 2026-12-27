@@ -595,10 +595,10 @@ class TestMedicaidManagedCareRule(unittest.TestCase):
                 assert block is not None
                 self.assertIn(self.RULE, block)
                 self.assertNotIn("147.136", block)
-                self.assertIn("only if the denial is from the Medicaid plan", block)
+                self.assertIn("If the denial is from the Medicaid plan", block)
                 # The other coverage is not called Medicaid.
                 self.assertNotIn("this is Medicaid coverage", block)
-                self.assertIn("none of this limits the rules written for it", block)
+                self.assertIn("use the rules written for that coverage", block)
 
     def test_the_collector_adds_it_from_the_plan_source(self):
         denial = SimpleNamespace(

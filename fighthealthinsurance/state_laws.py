@@ -170,7 +170,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "consulting a clinical peer unless they are one."
         ),
         sources={
-            "C.R.S. 10-16-112.5(1), (3), (5), 10-16-113(3)(b)(III), 10-16-124.5(2)(a)": "https://leg.colorado.gov/sites/default/files/images/olls/crs2024-title-10.pdf",
+            "C.R.S. 10-16-112.5(1), (3), (5), 10-16-113(3)(b)(III), 10-16-124.5(2)(a), (6)": "https://leg.colorado.gov/sites/default/files/images/olls/crs2024-title-10.pdf",
             "HB24-1149 (one-year approvals)": "https://leg.colorado.gov/sites/default/files/documents/2024A/bills/sl/2024a_sl_333.pdf",
         },
         effective="in force, with one-year approvals for services from January 1, 2026",
@@ -266,9 +266,9 @@ STATE_LAWS: tuple[StateLaw, ...] = (
         sources={
             "D.C. Code 31-3875.03 (deadlines)": "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.03",
             "D.C. Code 31-3875.04 (length of approval)": "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.04",
-            "D.C. Code 31-3875.06 (who may deny)": "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.06",
+            "D.C. Code 31-3875.06 (who may deny or review an appeal)": "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.06",
             "D.C. Code 31-3875.07 (new plan)": "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.07",
-            "D.C. Code 31-3875.08 (appeals)": "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.08",
+            "D.C. Code 31-3875.08(a) (missed deadline)": "https://code.dccouncil.gov/us/dc/council/code/sections/31-3875.08",
         },
     ),
     StateLaw(
@@ -601,7 +601,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "90 days, subject to its coverage terms."
         ),
         sources={
-            "SB 2140 of 2024, sections 3, 7, 8, 10, 12-16": "https://billstatus.ls.state.ms.us/documents/2024/pdf/SB/2100-2199/SB2140SG.pdf",
+            "SB 2140 of 2024, sections 3, 7, 8, 10, 12-16; Miss. Code 83-9-6.3 brings in Medicaid": "https://billstatus.ls.state.ms.us/documents/2024/pdf/SB/2100-2199/SB2140SG.pdf",
         },
         medicaid_managed_care=True,
     ),
@@ -620,7 +620,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "the care is given."
         ),
         sources={
-            "RSMo 376.1363.2, .4 (deadlines)": "https://revisor.mo.gov/main/OneSection.aspx?section=376.1363",
+            "RSMo 376.1363.2, .4, .7 (deadlines, 45-day protection)": "https://revisor.mo.gov/main/OneSection.aspx?section=376.1363",
             "RSMo 376.1361.2, .13 (who may deny, revoking)": "https://revisor.mo.gov/main/OneSection.aspx?section=376.1361",
             "RSMo 376.1350(5) (clinical peer)": "https://revisor.mo.gov/main/OneSection.aspx?section=376.1350",
         },
