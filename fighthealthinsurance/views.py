@@ -623,7 +623,7 @@ def private_equity_numbers() -> dict[str, typing.Any]:
 
     def cell(counts: dict) -> dict:
         n = counts["providers"]
-        # Shares are of all providers, so a missing type or answer counts against them.
+        # Shares are of all providers, so a government, nonprofit or missing type counts against them.
         for_profit = 100 * counts["for_profit"] / n if n else 0
         answered = 100 * counts["answered"] / n if n else 0
         return {
@@ -734,7 +734,9 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
         }
         for f in bundle["firms"]
     ]
-    yes = [p for p in bundle["providers"] if p.get("y")]
+    # The 50 states and D.C., as every count on the page: the lookup itself also lists territories.
+    in_states = {st["abbr"] for st in private_equity_numbers()["states"]}
+    yes = [p for p in bundle["providers"] if p.get("y") and p["s"] in in_states]
     yes_named = sum(1 for p in yes if p.get("f"))
     yes_estimated = sum(1 for p in yes if p.get("e") and not p.get("f"))
     said_yes = {
@@ -825,8 +827,13 @@ def _private_equity_by_state(lookup: dict[str, typing.Any]) -> dict[str, typing.
             }
         )
     rows.sort(key=lambda r: r["name"])
+    # National rows add up the state rows, so territories on the lookup stay out.
+    us_signs = {
+        letter: sum(signs[(abbr, letter)] for abbr in s["by_state"])
+        for _, letter, s in kinds
+    }
     us = cell(
-        sum(lookup["counts"][key]["signs"] for key, _, _ in kinds),
+        sum(us_signs.values()),
         sum(s["us"]["providers"] for _, _, s in kinds),
     )
     return {
@@ -836,9 +843,9 @@ def _private_equity_by_state(lookup: dict[str, typing.Any]) -> dict[str, typing.
         "us_kinds": [
             {
                 "label": s["label"],
-                **cell(lookup["counts"][key]["signs"], s["us"]["providers"]),
+                **cell(us_signs[letter], s["us"]["providers"]),
             }
-            for key, _, s in kinds
+            for _, letter, s in kinds
         ],
     }
 

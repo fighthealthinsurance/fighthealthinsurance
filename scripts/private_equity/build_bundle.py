@@ -95,14 +95,20 @@ def owner_type(row: dict, government_text: dict[str, str]) -> str:
     return flag if flag in ("P", "N") else "D"
 
 
-def tally(key: str, owners: Path, enrollments: Path) -> dict:
+def tally(key: str, owners: Path, enrollments: Path, government_text: dict[str, str] | None = None) -> dict:
+    """Counts for the 50 states and D.C., by where the provider is, with the
+    owner type read as owner_type reads it: the same providers and types as
+    build_owner_types, so the two pages agree."""
+    if government_text is None:
+        government_text = load_government_text()
     providers = {}
     for r in read(enrollments):
         # Hospital units (psychiatric, rehabilitation, swing bed) have a letter in their number.
         if key == "hospitals" and not r["CCN"].isdigit():
             continue
-        kind = r.get("PROPRIETARY NONPROFIT") or r.get("PROPRIETARY_NONPROFIT") or ""
-        row = (r["ENROLLMENT STATE"], kind)
+        if r["STATE"] not in STATES:
+            continue
+        row = (r["STATE"], owner_type(r, government_text))
         # One enrollment listed twice with different facts would be counted by its last row.
         if providers.setdefault(r["ENROLLMENT ID"], row) != row:
             raise SystemExit(f"{enrollments.name}: {r['ENROLLMENT ID']} is listed twice with different state or type")
@@ -126,7 +132,8 @@ def tally(key: str, owners: Path, enrollments: Path) -> dict:
             "providers": len(ids),
             "for_profit": kinds["P"],
             "nonprofit": kinds["N"],
-            "kind_not_given": len(ids) - kinds["P"] - kinds["N"],
+            "government": kinds["G"],
+            "kind_not_given": kinds["U"] + kinds["D"],
             "answered": len(ids & answered),
             "pe_reported": len(ids & pe),
             "reit_reported": len(ids & reit),
@@ -135,12 +142,7 @@ def tally(key: str, owners: Path, enrollments: Path) -> dict:
     by_state = {}
     for st in STATES:
         by_state[st] = counts(e for e, (s, _) in providers.items() if s == st)
-    in_states = [e for e, (s, _) in providers.items() if s in by_state]
-    return {
-        "us": counts(providers),
-        "states_and_dc": counts(in_states),
-        "by_state": by_state,
-    }
+    return {"us": counts(providers), "by_state": by_state}
 
 
 def main(argv: list[str] | None = None) -> None:

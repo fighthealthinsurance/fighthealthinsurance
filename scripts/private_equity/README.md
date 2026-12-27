@@ -41,7 +41,9 @@ The counts live in `fighthealthinsurance/static/private_equity.json`, which
   labels them "Self-reported, low" and never calls them a full count.
 - Shares are out of all providers, so `kind_not_given` (no type recorded, or
   CMS's undefined `D`) counts against the for-profit share. The page shows it.
-- `us` includes territories; `states_and_dc` and `by_state` do not. An
+- Every count covers the 50 states and D.C., by where the provider is, with the
+  owner type read by `owner_type`: the same providers and types as
+  `owner_types.json`, so the two pages agree. `us` is the sum of `by_state`. An
   enrollment listed twice with different state or type stops the build.
 
 ## The provider lookup

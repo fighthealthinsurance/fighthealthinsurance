@@ -206,7 +206,8 @@ class PrivateEquityMedicareFilesTest(TestCase):
         self.assertNotIn("at least this many", section)
         self.assertIn("They are incomplete.", section)
         traced = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", _text(self.soup.find(id="said-yes-traced")))]
-        self.assertEqual(traced[0], sum(c["said_yes"] for c in LOOKUP["counts"].values()))
+        # The same providers as the table's said-yes column, less nursing homes, which the lookup leaves out.
+        self.assertEqual(traced[0], sum(s["us"]["pe_reported"] for s in BUNDLE["settings"] if s["key"] != "nursing_homes"))
         self.assertEqual(traced[0], sum(traced[1:]))
 
     def test_the_two_charts_draw_the_bundles_shares(self):
@@ -245,11 +246,28 @@ class PrivateEquityMedicareFilesTest(TestCase):
 
 
 class PrivateEquityBundleTest(TestCase):
-    def test_state_counts_add_up_to_the_states_and_dc_total(self):
+    def test_state_counts_add_up_to_the_national_count(self):
         for setting in BUNDLE["settings"]:
-            for field in ("providers", "for_profit", "pe_reported", "reit_reported"):
+            for field in ("providers", "for_profit", "government", "kind_not_given", "pe_reported", "reit_reported"):
                 total = sum(c[field] for c in setting["by_state"].values())
-                self.assertEqual(total, setting["states_and_dc"][field], (setting["key"], field))
+                self.assertEqual(total, setting["us"][field], (setting["key"], field))
+
+    def test_it_counts_the_same_providers_and_types_as_who_owns_your_care(self):
+        owners = {s["key"]: s["us"] for s in json.loads((ROOT / "fighthealthinsurance" / "static" / "owner_types.json").read_text())["settings"]}
+        for setting in BUNDLE["settings"]:
+            us, other = setting["us"], owners[setting["key"]]
+            with self.subTest(kind=setting["key"]):
+                self.assertEqual(
+                    [us["providers"], us["government"], us["nonprofit"], us["for_profit"], us["kind_not_given"]],
+                    [other["providers"], other["government"], other["nonprofit"], other["for_profit"], other["unclear"] + other["not_given"]],
+                )
+
+    def test_said_yes_matches_the_providers_we_traced(self):
+        for setting in BUNDLE["settings"]:
+            if setting["key"] in LOOKUP["counts"]:
+                letter = {"hospitals": "H", "hospices": "C", "home_health": "A"}[setting["key"]]
+                traced = sum(1 for p in LOOKUP["providers"] if p.get("y") and p["t"] == letter and p["s"] in setting["by_state"])
+                self.assertEqual(setting["us"]["pe_reported"], traced, setting["key"])
 
     def test_each_file_is_named_with_its_checksum(self):
         self.assertEqual(len(BUNDLE["sources"]), 8)
@@ -312,7 +330,7 @@ class PrivateEquityBuilderTest(TestCase):
     def _tally(self, key: str, enrollments: list[list[str]], owners: list[list[str]], kind_col: str = "PROPRIETARY NONPROFIT") -> dict:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            e = self._write(folder, "e.csv", ["ENROLLMENT ID", "ENROLLMENT STATE", "CCN", kind_col], enrollments)
+            e = self._write(folder, "e.csv", ["ENROLLMENT ID", "STATE", "CCN", kind_col], enrollments)
             o = self._write(folder, "o.csv", self.OWNER_COLS, owners)
             return _builder().tally(key, o, e)
 
@@ -331,10 +349,9 @@ class PrivateEquityBuilderTest(TestCase):
         )
         self.assertEqual(
             got["us"],
-            {"providers": 4, "for_profit": 2, "nonprofit": 1, "kind_not_given": 1, "answered": 2, "pe_reported": 1, "reit_reported": 2},
+            # E3 is in Puerto Rico: only the 50 states and D.C. are counted.
+            {"providers": 3, "for_profit": 1, "nonprofit": 1, "government": 0, "kind_not_given": 1, "answered": 2, "pe_reported": 1, "reit_reported": 1},
         )
-        self.assertEqual(got["states_and_dc"]["providers"], 3)
-        self.assertEqual(got["states_and_dc"]["reit_reported"], 1)
         self.assertEqual(got["by_state"]["TX"]["providers"], 2)
         self.assertEqual(got["by_state"]["TX"]["pe_reported"], 1)
         self.assertEqual(got["by_state"]["OH"]["kind_not_given"], 1)
@@ -369,7 +386,7 @@ class PrivateEquityBuilderTest(TestCase):
             folder = Path(tmp)
             for _, _, owners_prefix, enroll_prefix in build.SETTINGS:
                 self._write(folder, f"{owners_prefix}_2026.11.12.csv", self.OWNER_COLS, [])
-                self._write(folder, f"{enroll_prefix}_2026.10.12.csv", ["ENROLLMENT ID", "ENROLLMENT STATE", "CCN", "PROPRIETARY NONPROFIT"], [])
+                self._write(folder, f"{enroll_prefix}_2026.10.12.csv", ["ENROLLMENT ID", "STATE", "CCN", "PROPRIETARY NONPROFIT"], [])
             with self.assertRaises(SystemExit) as raised:
                 build.main(["--raw-dir", str(folder), "--out", str(folder / "out.json")])
             self.assertIn("different releases", str(raised.exception))
@@ -1048,6 +1065,9 @@ class PrivateEquityByStateTest(TestCase):
         self.assertIn("The doctors' office column can't", _text(self.soup.find(id="by-state-add")))
         self.assertIn("never added to them", _text(self.soup.find(id="method-by-state")))
         us = self.soup.find(id="sign-us").find_all("td")
-        total = sum(LOOKUP["counts"][key]["signs"] for key, _ in self.kinds)
-        self.assertIn(f"({total:,} of ", _text(us[3]))
+        # The lookup also lists a few providers in territories; the table covers the 50 states and D.C.
+        states = set(BUNDLE["settings"][0]["by_state"])
+        total = sum(1 for p in LOOKUP["providers"] if p["s"] in states and any(k in p for k in ("f", "e", "y", "k")))
+        providers = sum(s["us"]["providers"] for s in BUNDLE["settings"] if s["key"] != "nursing_homes")
+        self.assertIn(f"({total:,} of {providers:,})", _text(us[3]))
         self.assertEqual(_text(us[4]), f"{PRACTICES['records']:,}")
