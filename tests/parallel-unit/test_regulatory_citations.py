@@ -414,6 +414,8 @@ class TestPublicProgramFiltering(unittest.TestCase):
         block = get_regulatory_citation_context("NY")
         assert block is not None
         self.assertIn("CHIP and HealthCare.gov plans only", block)
+        for text in (block, FEDERAL_HOOKS[0].plain_summary):
+            self.assertIn("a state that runs its own exchange on that site", text)
 
     def test_cms_0057_f_says_it_excludes_drugs(self):
         block = get_regulatory_citation_context("MA", programs=("medicaid",))
