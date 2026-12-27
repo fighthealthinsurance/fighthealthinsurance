@@ -120,6 +120,25 @@ class TestHomeHighlights(TestCase):
         num = self._card("who-owns-care-home").select_one(".home-highlight-num").get_text(strip=True)
         self.assertEqual(num, f"{share} for-profit")
 
+    def test_owners_number_follows_the_data(self):
+        from unittest import mock
+
+        from fighthealthinsurance import views
+
+        kinds = {"kinds": [{"key": "nursing_homes", "us": {"types": [{"key": "for_profit", "share": "41%"}]}}]}
+        with mock.patch.object(views, "owner_types_numbers", return_value=kinds):
+            num = self._card("who-owns-care-home").select_one(".home-highlight-num").get_text(strip=True)
+        self.assertEqual(num, "41% for-profit")
+
+    def test_owners_card_is_hidden_when_its_data_is_missing(self):
+        from unittest import mock
+
+        from fighthealthinsurance import views
+
+        with mock.patch.object(views, "owner_types_numbers", side_effect=ValueError("no file")):
+            self.assertIsNone(self._card("who-owns-care-home"))
+            self.assertEqual(len(_section(_home()).select(".fhi-card")), 3)
+
     def test_each_card_has_one_number_and_one_link(self):
         for card in _section(_home()).select(".fhi-card"):
             with self.subTest(card=card["id"]):

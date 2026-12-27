@@ -438,8 +438,32 @@ class PrivateEquityLookupPageTest(TestCase):
         for phrase in ("haven't checked", "haven't confirmed", "haven't read", "didn't check", "could not verify"):
             self.assertNotIn(phrase, page, phrase)
 
+    def test_the_counts_table_leaves_out_territories(self):
+        # Same scope as the "we traced" sentence, so "Told Medicare yes" adds up to it.
+        from fighthealthinsurance.views import _lookup_counts, private_equity_lookup_summary, private_equity_numbers
+
+        in_states = {st["abbr"] for st in private_equity_numbers()["states"]}
+        self.assertTrue(any(p["s"] not in in_states for p in LOOKUP["providers"]))
+        counts = _lookup_counts(LOOKUP, in_states)
+        yes = sum(c["said_yes"] for c in counts.values())
+        self.assertEqual(f"{yes:,}", private_equity_lookup_summary()["said_yes"]["total"])
+        self.assertEqual(yes, sum(1 for p in LOOKUP["providers"] if p.get("y") and p["s"] in in_states))
+
+    def test_lookup_counts_for_every_place_match_the_builders(self):
+        from fighthealthinsurance.views import _lookup_counts
+
+        everywhere = {p["s"] for p in LOOKUP["providers"]}
+        self.assertEqual(_lookup_counts(LOOKUP, everywhere), LOOKUP["counts"])
+
+    def test_the_type_column_says_unclear_too(self):
+        heads = [_text(th) for th in self.soup.find(id="medicare-files-table").find_all("th", scope="col")]
+        self.assertIn("Type unclear or not recorded", heads)
+
     def test_the_counts_table_matches_the_bundle(self):
-        for key, c in LOOKUP["counts"].items():
+        from fighthealthinsurance.views import _lookup_counts, private_equity_numbers
+
+        in_states = {st["abbr"] for st in private_equity_numbers()["states"]}
+        for key, c in _lookup_counts(LOOKUP, in_states).items():
             row = self.soup.find(id=f"lookup-{key}")
             self.assertEqual(
                 [_text(cell) for cell in row.find_all("td")],

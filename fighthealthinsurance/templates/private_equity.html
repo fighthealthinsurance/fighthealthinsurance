@@ -226,7 +226,7 @@
                 <div class="dw-table-wrap">
                     <table class="dw-table" id="medicare-files-table">
                         <caption class="fhi-visually-hidden">What Medicare providers reported about their owners, by kind of provider</caption>
-                        <thead><tr><th scope="col">Kind of provider</th><th scope="col">Providers</th><th scope="col">Recorded as for-profit</th><th scope="col">Type not recorded</th><th scope="col">Answered the private equity question</th><th scope="col">Said yes: private equity owner</th><th scope="col">Said yes: real estate trust owner</th></tr></thead>
+                        <thead><tr><th scope="col">Kind of provider</th><th scope="col">Providers</th><th scope="col">Recorded as for-profit</th><th scope="col">Type unclear or not recorded</th><th scope="col">Answered the private equity question</th><th scope="col">Said yes: private equity owner</th><th scope="col">Said yes: real estate trust owner</th></tr></thead>
                         <tbody>
                             {% for s in pe.settings %}
                             <tr id="files-{{ s.key }}"><th scope="row">{{ s.label }}<br><span class="dw-note">CMS file of {{ s.as_of }}</span></th><td class="dw-num"><b>{{ s.providers }}</b></td><td class="dw-num"><b>{{ s.for_profit }}</b></td><td class="dw-num">{{ s.kind_not_given }}</td><td class="dw-num">{{ s.answered }}</td><td class="dw-num"><b>{{ s.pe_reported }}</b></td><td class="dw-num"><b>{{ s.reit_reported }}</b></td></tr>

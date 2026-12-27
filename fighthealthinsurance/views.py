@@ -569,6 +569,22 @@ class IndexView(StaticIshView):
 
     template_name = "index.html"
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        try:
+            homes = next(
+                k for k in owner_types_numbers()["kinds"] if k["key"] == "nursing_homes"
+            )
+            context["owners_home_share"] = next(
+                t["share"] for t in homes["us"]["types"] if t["key"] == "for_profit"
+            )
+        except Exception:
+            # A missing or broken data file hides the card, not the home page.
+            logger.opt(exception=True).error(
+                "Owner types data unavailable, so its home card is hidden"
+            )
+        return context
+
 
 class AboutView(StaticIshView):
     """About us page."""
@@ -706,6 +722,41 @@ def private_equity_practices() -> dict[str, typing.Any]:
     return bundle
 
 
+def _lookup_counts(
+    bundle: dict[str, typing.Any], in_states: set[str]
+) -> dict[str, dict[str, typing.Any]]:
+    """The lookup's counts by kind of provider, for providers in the given states only."""
+    letters = {
+        "hospitals": "H",
+        "nursing_homes": "N",
+        "hospices": "C",
+        "home_health": "A",
+    }
+    out = {}
+    for key, c in bundle["counts"].items():
+        rows = [
+            p
+            for p in bundle["providers"]
+            if p["t"] == letters[key] and p["s"] in in_states
+        ]
+        signs = [p for p in rows if "w" in p]
+        got = {
+            "label": c["label"],
+            "as_of": c["as_of"],
+            "listed": len(rows),
+            "named": sum(1 for p in rows if p.get("f")),
+            "estimated": sum(1 for p in rows if p.get("e") and not p.get("f")),
+            "said_yes": sum(1 for p in rows if p.get("y")),
+            "on_list": sum(1 for p in rows if "k" in p),
+            "signs": len(signs),
+        }
+        if "history" in c:
+            got["history"] = sum(1 for p in rows if "h" in p)
+            got["history_only"] = sum(1 for p in rows if "h" in p and "w" not in p)
+        out[key] = got
+    return out
+
+
 @functools.lru_cache(maxsize=1)
 def private_equity_lookup_summary() -> dict[str, typing.Any]:
     """What the provider lookup holds, from static/private_equity_lookup.json:
@@ -714,9 +765,11 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
     if text is None:
         raise ImproperlyConfigured("static/private_equity_lookup.json is missing")
     bundle = json.loads(text)
+    # The 50 states and D.C., as every count on the page: the lookup itself also lists territories.
+    in_states = {st["abbr"] for st in private_equity_numbers()["states"]}
     counts = [
         {"key": key, **{k: f"{v:,}" if isinstance(v, int) else v for k, v in c.items()}}
-        for key, c in bundle["counts"].items()
+        for key, c in _lookup_counts(bundle, in_states).items()
     ]
     how = {
         "majority": "through",
@@ -734,8 +787,6 @@ def private_equity_lookup_summary() -> dict[str, typing.Any]:
         }
         for f in bundle["firms"]
     ]
-    # The 50 states and D.C., as every count on the page: the lookup itself also lists territories.
-    in_states = {st["abbr"] for st in private_equity_numbers()["states"]}
     yes = [p for p in bundle["providers"] if p.get("y") and p["s"] in in_states]
     yes_named = sum(1 for p in yes if p.get("f"))
     yes_estimated = sum(1 for p in yes if p.get("e") and not p.get("f"))
