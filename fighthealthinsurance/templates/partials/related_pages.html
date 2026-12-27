@@ -21,6 +21,9 @@ menu. Number pages put it just before Sources and method, the share page last.
         {% if here != "owners" %}
         <div class="fhi-card" id="related-who-owns-care"><h3 class="fhi-card-title"><a href="{% url 'who-owns-care' %}">Who owns your care</a></h3><p>Government, nonprofit and for-profit owners by kind of care, with a lookup for your provider.</p></div>
         {% endif %}
+        {% if here != "pe" %}
+        <div class="fhi-card" id="related-private-equity"><h3 class="fhi-card-title"><a href="{% url 'private-equity' %}">Private equity in health care</a></h3><p>Where private equity owns hospitals, nursing homes, hospices and practices, and how sure the records are.</p></div>
+        {% endif %}
         {% if here != "share" %}
         <div class="fhi-card" id="related-share"><h3 class="fhi-card-title"><a href="{% url 'share_plan_documents' %}">Share your plan documents</a></h3><p>Send the documents your plan gives everyone, so we can show what plans cost and cover.</p></div>
         {% endif %}
