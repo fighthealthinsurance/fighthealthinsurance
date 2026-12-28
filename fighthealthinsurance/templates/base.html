@@ -240,8 +240,6 @@
                             </ul>
                         </details>
                     </li>
-
-                    <li class="fhi-nav-cta"><a href="{% url 'scan' %}">Generate Appeal</a></li>
                 </ul>
             </details>
             <script>
@@ -253,7 +251,7 @@
               (function () {
                 var menu = document.getElementById('navbar');
                 if (!menu) { return; }
-                var wide = window.matchMedia('(min-width: 992px)');
+                var wide = window.matchMedia('(min-width: 1150px)');
                 if (!wide.matches) { menu.open = false; }
                 // Crossing the breakpoint either way: a tablet turned to
                 // portrait gets a closed menu behind the toggle, turned back
@@ -265,6 +263,9 @@
                 // content, where it can see the page's own groups as well.
               })();
             </script>
+
+            {# Outside the menu, so it is on screen when the menu is closed. #}
+            <div class="fhi-nav-cta"><a href="{% url 'scan' %}">Generate Appeal</a></div>
 
         </div>
     </section>

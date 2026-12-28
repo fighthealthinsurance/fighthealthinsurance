@@ -3322,12 +3322,56 @@ textarea,
     }
 }
 
-/* The logo, then the menu. On a phone the menu is the whole width, so it
-   wraps under the logo; a desktop puts the two side by side (below). */
+/* The logo, the menu and Generate Appeal. Below the desktop row all three
+   share one grid cell: the menu is the whole width, its toggle sits at the
+   right on the logo's line with the button beside it, and the open list
+   drops below them. A desktop lays the three side by side (below). */
 .fhi-nav-bar {
+    --fhi-nav-row: 75px; /* the logo's height */
+    --fhi-nav-toggle-width: 6.25rem;
+    display: grid;
+    align-items: start;
+}
+
+.fhi-nav-bar > a,
+.fhi-nav,
+.fhi-nav-cta {
+    grid-area: 1 / 1;
+}
+
+/* Above the menu's box, which spans the row and would take their taps. */
+.fhi-nav-bar > a,
+.fhi-nav-cta {
+    z-index: 1;
+    justify-self: start;
+}
+
+.fhi-nav-cta {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    justify-self: end;
+    min-height: var(--fhi-nav-row);
+    margin-right: var(--fhi-nav-toggle-width);
+}
+
+/* A phone fits the logo, the button and the three bars, but not the word
+   too. The toggle's aria-label still says Menu. */
+@media (max-width: 419px) {
+    .fhi-nav-bar {
+        --fhi-nav-toggle-width: 3rem;
+    }
+
+    .fhi-nav-toggle-word {
+        display: none;
+    }
+}
+
+/* The smallest phones give up the row's own padding to fit the button. */
+@media (max-width: 359px) {
+    .fhi-nav-bar {
+        --fhi-nav-toggle-width: 2.75rem;
+        padding-inline: 0;
+    }
 }
 
 .fhi-nav {
@@ -3342,7 +3386,12 @@ textarea,
     cursor: pointer;
     /* The marker is the icon and the word, not a disclosure triangle. */
     list-style: none;
-    min-height: 44px;
+    /* At the right, and as tall as the logo, so the two centre on each
+       other and the open list clears the logo. */
+    justify-content: flex-end;
+    width: var(--fhi-nav-toggle-width);
+    margin-left: auto;
+    min-height: var(--fhi-nav-row);
 }
 
 .fhi-nav-toggle::-webkit-details-marker {
@@ -3393,7 +3442,7 @@ textarea,
     vertical-align: 0.1em;
 }
 /* Where the row is only just wide enough, the tag would push the last item onto a second line. */
-@media (min-width: 992px) and (max-width: 1149px) {
+@media (min-width: 1150px) and (max-width: 1199px) {
     .fhi-nav-new { display: none; }
 }
 
@@ -3449,6 +3498,7 @@ summary.fhi-nav-link::after {
     line-height: 1.5;
     min-height: var(--fhi-btn-height-sm);
     padding: var(--fhi-btn-pad-y-sm) var(--fhi-btn-pad-x-sm);
+    white-space: nowrap;
 }
 
 /* main.css turns every a:hover, a:active and a:focus the brand green, and on
@@ -3472,7 +3522,10 @@ summary.fhi-nav-link::after {
     outline-offset: 3px;
 }
 
-@media (min-width: 992px) {
+/* 1150px is where the links and the button fit beside the logo on one line,
+   scrollbar included. The script in base.html and the no-script rule in
+   main.css use the same number. */
+@media (min-width: 1150px) {
     /* Desktop: always open, laid out in a row, no toggle. */
     .fhi-nav-toggle {
         display: none;
@@ -3481,22 +3534,28 @@ summary.fhi-nav-link::after {
     /* The logo and the menu share one line. The menu gives way and wraps
        its own items; the logo keeps its 75px. */
     .fhi-nav-bar {
-        flex-wrap: nowrap;
+        display: flex;
+        align-items: center;
+    }
+
+    .fhi-nav-cta {
+        flex: none;
+        margin-right: 0;
+        margin-left: var(--fhi-space-2);
     }
 
     .fhi-nav-list {
         flex-direction: row;
-        /* Seven items and the button do not fit beside the logo on a small
-           laptop. Whole items move to a second row; a link never breaks
-           mid-word into "Explain" over "Denial". */
+        /* Larger text can still outgrow the line. Whole items move to a
+           second row; a link never breaks mid-word into "Explain" over
+           "Denial". */
         flex-wrap: wrap;
         align-items: center;
         justify-content: flex-end;
         gap: var(--fhi-space-2);
     }
 
-    .fhi-nav-link,
-    .fhi-nav-cta a {
+    .fhi-nav-link {
         white-space: nowrap;
     }
 

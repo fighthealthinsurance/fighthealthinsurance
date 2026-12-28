@@ -33,7 +33,7 @@ def _static(*parts):
 def _nav(html: str) -> str:
     """Just the header, so a footer link cannot satisfy a nav assertion."""
     start = html.index('<details class="fhi-nav"')
-    return html[start : html.index("</details>", html.index("fhi-nav-cta"))]
+    return html[start : html.index("</section>", start)]
 
 
 class TheNavIsSevenThingsTest(TestCase):
@@ -76,6 +76,16 @@ class TheNavIsSevenThingsTest(TestCase):
             nav.index("Generate Appeal"),
             nav.index("Professional"),
             "Generate Appeal should sit rightmost",
+        )
+
+    def test_generate_appeal_is_outside_the_menu_that_phones_close(self):
+        nav = _nav(self.html)
+        menu_end = nav.index("</ul>\n            </details>")
+
+        self.assertGreater(
+            nav.index("fhi-nav-cta"),
+            menu_end,
+            "a closed menu would hide Generate Appeal",
         )
 
     def test_each_dropdown_holds_what_it_was_given(self):
@@ -137,7 +147,16 @@ class NothingInTheHeaderNeedsJavaScriptTest(TestCase):
         html = self.client.get("/").content.decode()
         self.assertIn('<details class="fhi-nav" id="navbar" open>', html)
         self.assertIn("menu.open = false", html)
-        self.assertIn("(min-width: 992px)", html)
+        # The script, the desktop row and the no-script rule share a breakpoint.
+        self.assertIn("window.matchMedia('(min-width: 1150px)')", html)
+        self.assertIn(
+            "@media (min-width: 1150px) {\n    /* Desktop: always open",
+            _static("css", "custom.css").read_text(),
+        )
+        self.assertIn(
+            "@media (scripting: none) and (width < 1150px)",
+            _static("css", "main.css").read_text(),
+        )
         # And the fallback for browsers that ignore name= on <details>:
         # one group opening closes the others by hand.
         self.assertIn("other.open = false", html)
@@ -194,6 +213,11 @@ class TheStyleIsOursTest(SimpleTestCase):
         block = css[css.index("/* ---- The header") :]
         self.assertGreaterEqual(
             len(re.findall(r"min-height:\s*44px", block)),
-            4,
+            3,
             "the nav rows and the chat button need a 44px minimum",
+        )
+        # The Menu toggle is taller still: it fills the logo's line.
+        self.assertIn("--fhi-nav-row: 75px", block)
+        self.assertRegex(
+            block, r"\.fhi-nav-toggle \{[^}]*min-height: var\(--fhi-nav-row\)"
         )

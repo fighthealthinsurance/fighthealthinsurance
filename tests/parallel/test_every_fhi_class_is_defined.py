@@ -21,11 +21,7 @@ STYLESHEETS = [
 ]
 
 # Classes that are hooks rather than styles: each needs no rule of its own.
-HOOKS = {
-    # The word "Menu" inside the header's menu button. The button styles it;
-    # the class names the span for anyone reading the markup.
-    "fhi-nav-toggle-word",
-}
+HOOKS: set[str] = set()
 
 CLASS_ATTR = re.compile(r'class="([^"]*)"')
 STYLE_BLOCK = re.compile(r"<style\b[^>]*>(.*?)</style>", re.S)
