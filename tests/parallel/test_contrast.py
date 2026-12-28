@@ -2396,8 +2396,10 @@ def test_a_field_without_its_own_ring_has_one_round_its_box() -> None:
     drawn = {
         selector
         for rule in load_rules()
+        if not rule.media
         for prop, value, _ in rule.declarations
-        if prop == "outline" and value.strip().lower() not in ("none", "0")
+        # A width above zero: "0px solid ..." draws nothing.
+        if prop == "outline" and re.match(r"(?=[\d.]*[1-9])[\d.]+(px|r?em)\b", value)
         for selector in rule.selectors
     }
     for field, box in RING_DRAWN_BY_THE_BOX.items():

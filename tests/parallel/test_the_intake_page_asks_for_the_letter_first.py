@@ -194,9 +194,16 @@ class TheIntakePageAsksForTheLetterFirstTest(TestCase):
         self.assertIsNotNone(bar)
         self.assertEqual(bar.find_next_sibling().get("id"), "denial_text")
         css = (JS.parent / "css" / "custom.css").read_text()
-        for rule in re.findall(r"[^{}]*\{", css):
-            if "fhi-letter-box" in rule.rsplit("*/", 1)[-1]:
-                self.assertNotIn("placeholder-shown", rule.rsplit("*/", 1)[-1])
+        selectors = [
+            selector
+            for selector in (
+                rule.rsplit("*/", 1)[-1] for rule in re.findall(r"[^{}]*\{", css)
+            )
+            if re.search("fhi-letter-box|uploader|denial_text", selector)
+        ]
+        self.assertTrue(selectors, "no styles for the letter box were found")
+        for selector in selectors:
+            self.assertNotIn("placeholder-shown", selector)
 
     def test_the_file_button_is_inside_the_letter_box(self):
         """One box takes the letter every way: typed or pasted, or as a file
