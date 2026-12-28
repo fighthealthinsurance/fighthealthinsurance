@@ -407,7 +407,11 @@ _APPEAL_UPHELD_RE = re.compile(
     # "we denied your appeal". A later level named so is read by
     # _later_level_decided; "we denied your second-level appeal" has no
     # first-level word before "appeal", so it does not match here.
-    r"|\bappeals?\s+(?:was|were|has\s+been|have\s+been|is|are)\s+"
+    # The person's own appeal, and not a request to hurry it: "your request
+    # to expedite your appeal is denied" decides no appeal, nor does "late
+    # appeals are denied".
+    r"|(?<!expedite\s)\b(?:your|the|this)\s+(?:(?:first|1st|initial)[- ]level\s+"
+    r"|level[- ](?:1|one|i)\s+)?appeal\s+(?:was|has\s+been|is)\s+"
     r"(?:also\s+)?denied\b"
     r"|\bdenied\s+your\s+(?:(?:first|1st|initial)[- ]level\s+"
     r"|level[- ](?:1|one|i)\s+)?appeal\b"

@@ -330,7 +330,9 @@ async def _insurer_search(
 # What a site shows a search engine's crawler in place of the page. Phrases,
 # not words: "robot" alone is in every page about robotic surgery.
 _BOT_CHECK_TEXT_RE = re.compile(
-    r"(?:not|aren.?t) a (?:ro)?bot\b"
+    # Said to the reader ("verify that you're not a robot"): a page on
+    # robotic surgery says "the system is not a robot".
+    r"(?:you(?: are|.re)|i(?: am|.m)) not a (?:ro)?bot\b|you aren.?t a (?:ro)?bot\b"
     r"|(?:verify|confirm|prove|checking (?:if|that)|make sure) (?:that )?you(?: are|.re) "
     r"(?:a )?human"
     r"|are you (?:a )?(?:human|robot)\b"

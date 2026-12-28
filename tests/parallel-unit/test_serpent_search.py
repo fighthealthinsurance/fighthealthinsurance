@@ -279,6 +279,7 @@ class TestInsurerSearchCitations:
         ("Access Denied", "You don't have permission to access this page."),
         ("aetna.com", "Verify you are human by completing the action below."),
         ("Policy", "Please enable JavaScript to view this page."),
+        ("Untitled", "Tick the box: I'm not a robot."),
     ],
 )
 def test_bot_check_pages_are_recognized(title, excerpt):
@@ -293,6 +294,11 @@ def test_bot_check_pages_are_recognized(title, excerpt):
         ("Access Denied: How Insurers Block MRI", "Patients were refused care."),
         ("Security Check-in for Patients", "Bring your card."),
         ("Lumbar MRI", "A human study verified that the scan is accurate."),
+        (
+            "Robotic surgery FAQ",
+            "Despite its name, the da Vinci system is not a robot; "
+            "the surgeon controls every movement.",
+        ),
     ],
 )
 def test_real_pages_are_not_taken_for_bot_checks(title, excerpt):

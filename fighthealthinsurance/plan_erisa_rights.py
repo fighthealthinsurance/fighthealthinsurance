@@ -420,6 +420,12 @@ def _would_be(lead: str, names_plan: bool) -> bool:
     return False
 
 
+#: What opens an example of the plans just named.
+_EXAMPLE = re.compile(
+    r"\s*(?:such\s+as|including|like|e\.\s?g\.|for\s+example)\b", re.IGNORECASE
+)
+
+
 def _of_something_else(lead: str, rest: str) -> bool:
     """Whether the clause around words that deny ERISA speaks of a savings
     or spending account, or of plans in general, and not of this file's
@@ -430,7 +436,13 @@ def _of_something_else(lead: str, rest: str) -> bool:
     names the plan itself ("this plan is offered with an HSA and is") is
     about the plan."""
     before = lead.rpartition(",")[2]
-    for first, clause in ((True, before), (False, rest.partition(",")[0])):
+    after, _, more = rest.partition(",")
+    # An example set off by a comma names the plan too: "to governmental
+    # plans, such as this Plan".
+    example = more.partition(",")[0]
+    if _EXAMPLE.match(example) and _OWN_PLAN.search(example):
+        return False
+    for first, clause in ((True, before), (False, after)):
         if _OWN_PLAN.search(clause):
             return False
         if not first:
