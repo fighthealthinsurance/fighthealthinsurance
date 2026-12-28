@@ -1535,7 +1535,7 @@ UNRESOLVED: tuple[Exempt, ...] = (
     Exempt("custom.css", ".secondary-cta, .secondary-cta:focus", HERO_VEIL),
     Exempt("custom.css", ".how-step", HERO_VEIL),
     Exempt("custom.css", ".how-step:not(:last-child)::after", HERO_VEIL),
-    Exempt("custom.css", ".how-step h6", HERO_VEIL),
+    Exempt("custom.css", "#home .how-step h3", HERO_VEIL),
     Exempt("custom.css", ".how-step p", HERO_VEIL),
     Exempt("custom.css", ".how-it-works-intro", HERO_PHOTOGRAPH),
     Exempt("custom.css", ".trust-chip", HERO_VEIL),

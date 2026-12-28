@@ -147,12 +147,12 @@
         <div class="assistance-programs-list fhi-stack">
             {% for program in microsite.assistance_programs %}
             <div class="fhi-card assistance-card">
-                <h5>
+                <h3>
                     <a href="{{ program.url }}" target="_blank" rel="noopener noreferrer" class="assistance-link">
                         {{ program.name }}
                         <i class="fhi-hint icon-external-sm">&#8599;</i>
                     </a>
-                </h5>
+                </h3>
                 <p class="fhi-hint">{{ program.description }}</p>
             </div>
             {% endfor %}
@@ -173,12 +173,12 @@
         <div class="advocacy-resources-list fhi-stack">
             {% for resource in microsite.advocacy_resources %}
             <div class="fhi-card advocacy-card">
-                <h5>
+                <h3>
                     <a href="{{ resource.url }}" target="_blank" rel="noopener noreferrer" class="advocacy-link">
                         {{ resource.name }}
                         <i class="fhi-hint icon-external-sm">&#8599;</i>
                     </a>
-                </h5>
+                </h3>
                 <p class="fhi-hint">{{ resource.description }}</p>
             </div>
             {% endfor %}

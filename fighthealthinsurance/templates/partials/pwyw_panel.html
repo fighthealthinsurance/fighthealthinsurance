@@ -1,5 +1,11 @@
+{% comment %}
+The caller says how deep this panel sits, the same as share_buttons.html: it is
+a top-level section on the home page and sits under an h4 on appeal.html.
+Callers that say nothing keep the h5 they have always had.
+{% endcomment %}
+{% with heading=pwyw_heading_level|default:5 %}
 <div class="pwyw-panel" aria-labelledby="pwyw-heading">
-  <h5 id="pwyw-heading" class="pwyw-title">Pay what you want (optional)</h5>
+  <h{{ heading }} id="pwyw-heading" class="pwyw-title">Pay what you want (optional)</h{{ heading }}>
   <p class="pwyw-subcopy">Free for everyone and $0 totally fine. If we save you time or money and you want us to keep helping others then toss a few bucks our way.</p>
   <form class="pwyw-form" onsubmit="return false" data-stripe-link="https://buy.stripe.com/5kA03r2ZwbgebyE7ss">
     <div class="pwyw-options">
@@ -28,3 +34,4 @@
     </div>
   </form>
 </div>
+{% endwith %}

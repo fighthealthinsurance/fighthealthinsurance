@@ -40,6 +40,11 @@ class ArenaCaptchaPageTest(TestCase):
         )
         self.assertNotIn("test-private-key", body)
 
+    @override_settings(ARENA_RANKINGS_PAGE_ENABLED=False)
+    def test_with_the_rankings_off_the_page_says_so(self):
+        """The Arena asked for the rankings on every load and logged a 404."""
+        self.assertIn('<div id="chooser-root" data-rankings-off="1"></div>', self._page())
+
     @override_settings(RECAPTCHA_TESTING=False, RECAPTCHA_PUBLIC_KEY="pub", RECAPTCHA_PRIVATE_KEY="")
     def test_one_key_alone_does_not_enforce_it(self):
         body = self._page()

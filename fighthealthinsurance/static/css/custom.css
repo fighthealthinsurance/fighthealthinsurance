@@ -1244,7 +1244,8 @@ li > a.link {
 #home .hero-inner .payment-card-wrapper .pwyw-panel .pwyw-option .custom-wrapper {
     display: flex !important;
     align-items: center !important;
-    gap: 0.3rem !important;
+    /* Keeps the 12px radio a 24px target clear of the amount field. */
+    gap: 0.5rem !important;
     width: 100% !important;
     flex-wrap: nowrap !important;
 }
@@ -1287,9 +1288,11 @@ li > a.link {
     z-index: 1;
 }
 .how-step .icon {font-size:1.4rem; margin-bottom:.25rem;}
-.how-step h6 {font-weight:700; margin:.15rem 0 .35rem; color:#fff; text-shadow: 1px 1px 3px rgba(0,0,0,0.3); font-size: 1rem;}
+/* Named through #home because main.css sets every h3 there as the hero
+   tagline: small, spaced out and in capitals. */
+#home .how-step h3 {font-weight:700; margin:.15rem 0 .35rem; color:#fff; text-shadow: 1px 1px 3px rgba(0,0,0,0.3); font-size: 1rem; letter-spacing:normal; text-transform:none;}
 .how-step p {color: #fff; font-weight: 400; text-shadow: 1px 1px 3px rgba(0,0,0,0.2); font-size: 0.95rem; line-height: 1.4;}
-.how-it-works-intro {font-size:1.8rem; font-weight:600; margin-bottom:.4rem; padding-top: 2rem; color:#fff; letter-spacing:.5px; text-shadow: 1px 1px 3px rgba(0,0,0,0.3);}
+.how-it-works-intro {font-size:1.8rem; font-weight:600; margin-bottom:.4rem; padding: 2rem 0 0; color:#fff; letter-spacing:.5px; text-shadow: 1px 1px 3px rgba(0,0,0,0.3);}
 
 /* PWYW Panel */
 .pwyw-panel {background: rgba(255, 255, 255, 0.25); backdrop-filter: blur(8px); padding:1.3rem 1.5rem 1.5rem; border-radius:12px; color:#fff; margin:0 0 1.3rem; box-shadow:0 4px 14px rgba(0,0,0,.25); max-width:680px; border: 1px solid rgba(255, 255, 255, 0.3); border-top: 4px solid rgba(255, 255, 255, 0.9);}
@@ -2732,7 +2735,7 @@ main :where(table) {
     font-size: 0.85rem;
     margin-bottom: 0.5rem;
 }
-.about-step h6 {
+.about-step h3 {
     font-weight: 700;
     color: #333;
     margin-bottom: 0.3rem;
@@ -2743,6 +2746,35 @@ main :where(table) {
     line-height: 1.55;
     color: #555;
     margin: 0;
+}
+
+/* These titles are h2s and h3s for the page's outline. main.css and the page
+   column style those levels by element, so what they set is put back here and
+   the titles keep the size and spacing they were drawn with. */
+.featured-section .featured-title,
+.testimonials-section .testimonials-title {
+    font-size: 1.8rem;
+}
+.featured-section .featured-title,
+.testimonials-section .testimonials-title,
+.about-section-refreshed .about-section-title,
+#home .benefits-card .benefits-title,
+.pwyw-panel .pwyw-title {
+    letter-spacing: normal;
+    line-height: inherit;
+    padding-bottom: 0;
+}
+.start-card .start-card-title,
+.about-step h3 {
+    letter-spacing: normal;
+    line-height: inherit;
+}
+/* Beside the picture, not centred over it like a column's other sections. */
+@media (min-width: 769px) {
+    .about-section-refreshed .about-section-title,
+    .about-section-refreshed .about-section-title + .about-section-subtitle {
+        text-align: left;
+    }
 }
 
 /* ===== Section Title Underline Accent ===== */

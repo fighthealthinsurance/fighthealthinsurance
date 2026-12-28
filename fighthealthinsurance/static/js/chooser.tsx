@@ -15,6 +15,7 @@ import {
   Card,
   Checkbox,
   Container,
+  CSSVariablesResolver,
   Group,
   List,
   Loader,
@@ -240,6 +241,21 @@ const PENDING_GIVE_UP_MS = 15 * 60 * 1000;
 // that never returned left the page waiting past the give-up above.
 const NEXT_CASE_REQUEST_TIMEOUT_MS = 30 * 1000;
 const RANKINGS_URL = "/chooser/rankings/";
+
+// Mantine's stock grey, link blue and tinted lime are 1.8:1 to 3.6:1 on the
+// Arena's backgrounds. These are the darker shades that pass WCAG AA (4.5:1).
+const readableTextColors: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {
+    "--mantine-color-dimmed": "var(--mantine-color-gray-7)",
+    "--mantine-color-anchor": "var(--mantine-color-blue-9)",
+    "--mantine-color-blue-outline": "var(--mantine-color-blue-9)",
+    "--mantine-color-lime-light-color": "var(--fhi-green-ink)",
+  },
+  dark: {},
+});
+// Mantine's darkest orange is still under 4.5:1 on the page background.
+const ORANGE_TEXT = "#b03a00";
 const LABELS = ["A", "B", "C", "D", "E", "F"];
 
 const readScoreboard = (): Scoreboard => {
@@ -1149,7 +1165,7 @@ const ChatCase: React.FC<{ context: ChooserTaskContext }> = ({ context }) => {
           borderLeft: "3px solid #ffb74d",
         }}
       >
-        <Text size="xs" fw={600} c="orange" mb={4}>
+        <Text size="xs" fw={600} c={ORANGE_TEXT} mb={4}>
           👤 Person (the drafts answer this)
         </Text>
         <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
@@ -1781,11 +1797,15 @@ const ChooserInterface: React.FC<{
     practiceAreaRef.current = storedArea;
     setPracticeArea(storedArea);
     let cancelled = false;
-    fetchRankings().then((data) => {
-      if (!cancelled) {
-        setRankings(data);
-      }
-    });
+    if (rankingsOff) {
+      setRankings("hidden");
+    } else {
+      fetchRankings().then((data) => {
+        if (!cancelled) {
+          setRankings(data);
+        }
+      });
+    }
     return () => {
       cancelled = true;
     };
@@ -2329,12 +2349,12 @@ const ChooserInterface: React.FC<{
             </Paper>
           )}
           {!hasAcceptedTos && (
-            <Text size="sm" c="orange" ta="center">
+            <Text size="sm" c={ORANGE_TEXT} ta="center">
               Please accept the Terms of Service before stepping into the Arena.
             </Text>
           )}
           {hasAcceptedTos && !captchaReady && (
-            <Text size="sm" c="orange" ta="center">
+            <Text size="sm" c={ORANGE_TEXT} ta="center">
               Please tick the &ldquo;I&rsquo;m not a robot&rdquo; box before
               stepping into the Arena.
             </Text>
@@ -2760,7 +2780,7 @@ const ChooserInterface: React.FC<{
 // Main App Component with MantineProvider
 const App: React.FC = () => {
   return (
-    <MantineProvider>
+    <MantineProvider cssVariablesResolver={readableTextColors}>
       <ErrorBoundary componentName="Chooser">
         <Box
           style={{
@@ -2785,6 +2805,9 @@ const App: React.FC = () => {
 const container = document.getElementById("chooser-root");
 const captchaSiteKey = container?.dataset.recaptchaSiteKey ?? "";
 const captchaAlreadyPassed = container?.dataset.captchaPassed === "1";
+// Set while ARENA_RANKINGS_PAGE_ENABLED is off, so the Arena does not ask for
+// a page that can only answer 404.
+const rankingsOff = container?.dataset.rankingsOff === "1";
 const initialReviewCount =
   container?.dataset.reviewCount === undefined
     ? null
