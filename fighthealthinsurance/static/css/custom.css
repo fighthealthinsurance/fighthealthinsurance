@@ -4630,3 +4630,86 @@ summary.fhi-nav-link::after {
     tr:has(#id_other_plan_source, #id_other_insurance_company:placeholder-shown) {
     display: none;
 }
+
+/* ---- The intake page's submit bar -----------------------------------------
+   An ordinary button at the end of the form until it has been scrolled to
+   once (submit_bar.ts). From then on it sticks to the foot of the window
+   whenever its own place is further down. The fade over it shows against the
+   form passing under and not against the white page. */
+.fhi-submit-bar { padding-block: var(--fhi-space-3); }
+.fhi-submit-bar-follows {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    background: #fff;
+}
+.fhi-submit-bar-follows::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    height: var(--fhi-space-5);
+    background: linear-gradient(to top, #fff, transparent);
+    pointer-events: none;
+}
+/* A field reached with the keyboard stops above the bar, and the Chat button
+   sits above it too. */
+html:has(.fhi-submit-bar-follows) {
+    scroll-padding-bottom: calc(var(--fhi-btn-height-lg) + var(--fhi-space-9));
+}
+body:has(.fhi-submit-bar-follows) .fhi-chat-button {
+    bottom: calc(var(--fhi-btn-height-lg) + var(--fhi-space-9));
+}
+/* A phone on its side has no room to give it. */
+@media (max-height: 420px) {
+    .fhi-submit-bar-follows { position: static; }
+}
+
+/* ---- Personal details taken out of the letter -----------------------------
+   partials/personal_details_removed.html, filled in by personal_details.ts.
+   The line keeps a button's height before there is one, so nothing below it
+   moves when it comes. */
+.fhi-removed-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fhi-space-2) var(--fhi-space-4);
+    min-height: var(--fhi-btn-height-sm);
+    font-weight: 600;
+}
+.fhi-removed-panel {
+    padding: var(--fhi-space-5);
+    border: 1px solid var(--fhi-line);
+    border-radius: var(--fhi-radius);
+    background: #fff;
+    color: var(--fhi-ink);
+    box-shadow: var(--fhi-shadow);
+}
+.fhi-removed-panel[popover] {
+    width: min(40rem, calc(100vw - 2 * var(--fhi-space-4)));
+    max-height: calc(100vh - 2 * var(--fhi-space-7));
+    margin: auto;
+    overflow: auto;
+}
+.fhi-removed-panel::backdrop { background: rgba(0, 0, 0, 0.4); }
+.fhi-removed-heading { font-size: var(--fhi-text-subsection); }
+.fhi-removed-list {
+    margin: var(--fhi-space-3) 0;
+    padding: 0;
+    list-style: none;
+}
+.fhi-removed-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--fhi-space-2) var(--fhi-space-4);
+    padding-block: var(--fhi-space-3);
+    border-top: 1px solid var(--fhi-line);
+}
+.fhi-removed-said {
+    flex: 1 1 16rem;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.fhi-removed-title { margin: 0; }

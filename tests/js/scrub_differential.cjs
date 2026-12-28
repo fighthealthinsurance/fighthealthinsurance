@@ -45,7 +45,9 @@
 //    inside a longer one. A match with a word edge inside it ("283 24th St"
 //    in "283 24th Street", "Smith-Jones" in "Smith-Joneses") or with a
 //    letter of a script without capitals in it is held to it in full. That
-//    covers main's label rules too ("Dear Bob Roe" with nothing typed).
+//    covers main's label rules too ("Dear Bob Roe" with nothing typed), but
+//    for prose they took for a name: "patient" with no colon and a word in
+//    lower case after it ("the patient has", "inpatient stay").
 //    Matches from a value nobody typed (main also took the tick boxes'
 //    "checked" out) are not held to this.
 // 2. Nothing main kept is taken out, but the rest of a word a value of more
@@ -115,8 +117,15 @@ Module._load = function (request, ...rest) {
 };
 
 function scrubbersIn(dir) {
+  const {clean, scrubLetter} = require(path.join(dir, 'scrub_scrub.js'));
   return {
-    clean: require(path.join(dir, 'scrub_scrub.js')).clean,
+    // Main's reads and writes the letter box; the branch's is handed the
+    // letter and gives it back.
+    clean:
+      clean ||
+      (() => {
+        box.value = scrubLetter(box.value).text;
+      }),
     chat: require(path.join(dir, 'user_info_storage.js')).scrubPersonalInfo,
   };
 }
@@ -482,7 +491,9 @@ const MEDICAL = [
   'Mesalamine was denied.',
   'Christopher Roe, MD',
   "don't wait",
-  'the inpatient stay and outpatient services',
+  // Ends in a period: main's match on "outpatient services" would otherwise
+  // eat the start of a label run on after it, which the branch now reads.
+  'the inpatient stay and outpatient services.',
   'Smith-Jones Clinic',
   "O'Neill Hospital",
   'Day surgery',
@@ -798,6 +809,7 @@ function newCounts() {
     mainMatchesInsideAWord: 0,
     mainMatchesFromUntypedBoxes: 0,
     charactersChecked: 0,
+    mainMatchesInProse: 0,
     charactersMainKeptChecked: 0,
     // Characters main kept that the branch took out as the rest of a word
     // a value of more words runs on into.
@@ -834,6 +846,12 @@ function compare(counts, which, typed, typedValues, letter, mainRun, branchRun, 
       const taken = c.removed.filter((o) => held[o] && !inPlaceholder[o]);
       if (taken.length === 0) continue;
       counts.mainMatches++;
+      // Prose main's "patient" rules took for a label and a name: no colon,
+      // and a word in lower case ("inpatient stay", "the patient has").
+      if (label && /^[Pp][Aa][Tt][Ii]?[Ee][Nn][Tt][Ss]?\s+\p{Ll}/u.test(c.matched)) {
+        counts.mainMatchesInProse++;
+        continue;
+      }
       if (!fromTyped) {
         counts.mainMatchesFromUntypedBoxes++;
         continue;

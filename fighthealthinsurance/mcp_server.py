@@ -1377,7 +1377,8 @@ _SCAN_UPLOAD_STEP = (
     "Upload a photo or PDF of every page of the denial letter, or paste its text."
 )
 _SCAN_AFTER_LETTER_STEPS = (
-    "Press 'Remove personal details', then take out anything "
+    "The page takes the name, email, street address and ZIP code out of the "
+    "letter as they are filled in. Check the letter, then take out anything "
     "personal it missed, such as a name, address or member ID.",
     "Tick the boxes: it's their own appeal or one for someone they're "
     "helping who asked them to, they have read the privacy policy, they "
@@ -1661,7 +1662,7 @@ DRAFT_IN_CHAT_STEPS = (
     PREPARED_FORM_STEPS[0],
     "Press 'Open my appeal form'. The letter is there, as it was shared.",
     "Check the letter. Fill in a name, street address and ZIP code under "
-    "'About you' and press 'Remove personal details', then take out anything "
+    "'About you', and the page takes them out of the letter. Take out anything "
     "personal it missed, such as a member ID. The page tries to keep the "
     "name and street address in the browser.",
     "Say who the appeal is for: the person, or someone they're helping who "
@@ -2468,7 +2469,7 @@ def build_mcp_server(django_http_app: Optional[ASGIApp] = None) -> FastMCP:
                         "pastes it at the link. "
                     )
                 )
-                + "On the site, 'Remove personal details' takes out "
+                + "On the site, the page takes out "
                 "the personal details it can find before the letter is sent, "
                 "and the person checks for the rest. The site keeps the denial "
                 "text it receives to improve its AI, and people on its team "

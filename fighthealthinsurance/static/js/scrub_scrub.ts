@@ -2,7 +2,8 @@ import {
   setLocalStorageItemWithTTL,
   type ScrubberStorageKey,
 } from "./shared";
-import { takeOutTypedValues, typedValue, type TypedValue } from "./typed_value_pattern";
+import { type ChangedLetter, type Edit, followEdit, type Removal, spansOf } from "./letter_removals";
+import { takeOutRuns, typedValue, typedValueRuns, type TypedValue } from "./typed_value_pattern";
 
 // The middle column is the storage key, typed so a new rule cannot store
 // under a key that clearFormData does not clear.
@@ -108,8 +109,36 @@ function removedFromTheLetter(node: HTMLInputElement): boolean {
   return (node.id.startsWith("store_") || node.id === "email") && typedIn(node);
 }
 
-function scrubText(text: string): string {
+// "the patient has tried" and "your inpatient stay" are prose, not a name
+// after a label: no colon, and a word in lower case after it. The "patient"
+// rules took "has" for a name, which was bearable behind a button and is not
+// now that every letter goes through them. A name the person typed comes out
+// of such a sentence all the same, as a typed value.
+const PATIENT_IN_PROSE = new RegExp("^[Pp][Aa][Tt][Ii]?[Ee][Nn][Tt][Ss]?\\s+\\p{Ll}", "u");
+
+// The letter with the personal details that can be found in it taken out:
+// what follows a label ("Dear", "Patient:", "Group ID"), then what the
+// person typed in About you. Each one is added to `removals`, which says
+// where it now is in the text, so it can be shown and put back. Nothing that
+// lies in one of the `kept` texts, the ones the person put back, comes out.
+export function scrubLetter(
+  text: string,
+  earlier: Removal[] = [],
+  kept: string[] = [],
+): ChangedLetter {
+  let removals = earlier;
+  const moves: [number, number, number][] = [];
+  // Notes replacements made in one go. Last first, so the positions of the
+  // ones before stay as they were in the text.
+  const record = (before: string, edits: Edit[]): void => {
+    for (const edit of edits.slice().reverse()) {
+      [before, removals] = followEdit(before, removals, edit);
+      moves.push([edit.start, edit.end, edit.put.length]);
+    }
+  };
   var reservedTokens: [TypedValue, string][] = [];
+  // The id of the box, or boxes, each of those was typed in.
+  const sources: string[][] = [];
   var nodes = document.querySelectorAll("input");
   for (let i = 0; i < nodes.length; i++) {
     var node = nodes[i];
@@ -122,6 +151,7 @@ function scrubText(text: string): string {
     if (typed !== null) {
       const placeholder = storeIdToPlaceholder[node.id] || `{{${node.id}}}`;
       reservedTokens.push([typed, placeholder]);
+      sources.push([node.id]);
       // Each About you box is also looked for run together with every
       // other typed box ("AnnDoe"); the email box, which main did not read,
       // only on its own.
@@ -137,6 +167,7 @@ function scrubText(text: string): string {
         if (together !== null) {
           const secondPlaceholder = storeIdToPlaceholder[secondNode.id] || `{{${secondNode.id}}}`;
           reservedTokens.push([together, placeholder + " " + secondPlaceholder]);
+          sources.push([node.id, secondNode.id]);
         }
       }
     }
@@ -151,29 +182,54 @@ function scrubText(text: string): string {
     scrubRegex.length,
   );
   for (let i = 0; i < scrubRegex.length; i++) {
-    const match = scrubRegex[i][0].exec(text);
-    if (match !== null) {
-      // I want to use the groups syntax here but it is not working so just index in I guess.
+    const before = text;
+    const leaveIn = spansOf(before, kept);
+    const taken: { start: number; end: number }[] = [];
+    // The matches, each with its label rule's token.
+    const found: [string, string][] = [];
+    text = before.replace(scrubRegex[i][0], (matched: string, token: string, start: number) => {
+      const end = start + matched.length;
+      if (PATIENT_IN_PROSE.test(matched) || leaveIn.some(([from, to]) => from <= start && end <= to)) {
+        return matched;
+      }
+      found.push([matched, token]);
+      taken.push({ start, end });
+      return scrubRegex[i][2];
+    });
+    record(
+      before,
+      taken.map((span) => ({ ...span, put: scrubRegex[i][2], sources: [scrubRegex[i][1]] })),
+    );
+    const match = found[0];
+    if (match !== undefined) {
       // Don't log the match itself -- it is the patient name/ID being scrubbed.
       console.debug("scrub: rule matched, storing under", scrubRegex[i][1]);
       // Through the same helper as every other field on the page, so this
       // respects the "Remember form data" setting and carries the same
       // expiry. A bare setItem here wrote the name or the member id to the
       // browser whatever the person had chosen.
-      setLocalStorageItemWithTTL(scrubRegex[i][1], match[1]);
+      try {
+        setLocalStorageItemWithTTL(scrubRegex[i][1], match[1]);
+      } catch {
+        // Full storage: not remembered, but it still comes out of the letter.
+      }
     }
-    text = text.replace(scrubRegex[i][0], scrubRegex[i][2]);
   }
   // Each value is looked for in the letter as the labels left it, and a
   // match never ends inside a word, so a placeholder no longer needs a space
   // in front of it to keep it off the rest of a word it was cut out of.
-  text = takeOutTypedValues(text, reservedTokens);
-  return text;
-}
-
-export function clean(): void {
-  const denialText = document.getElementById(
-    "denial_text",
-  ) as HTMLTextAreaElement;
-  denialText.value = scrubText(denialText.value);
+  const leaveIn = spansOf(text, kept);
+  const runs = typedValueRuns(text, reservedTokens).filter(
+    (run) => !leaveIn.some(([from, to]) => from <= run.start && run.end <= to),
+  );
+  record(
+    text,
+    runs.map((run) => ({
+      start: run.start,
+      end: run.end,
+      put: run.placeholders.join(" "),
+      sources: run.values.flatMap((value) => sources[value]),
+    })),
+  );
+  return { text: takeOutRuns(text, runs), removals, moves };
 }

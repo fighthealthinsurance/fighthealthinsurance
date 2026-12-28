@@ -91,7 +91,13 @@ const INTAKE_MARKUP = `
       </div>
     </div>
     <div class="fhi-field-group">
-      <button type="button" id="scrub-2" class="fhi-button fhi-button-secondary">Remove personal details</button>
+      <span id="personal_details_status" role="status"></span>
+      <button type="button" id="personal_details_review">Review</button>
+      <div id="personal_details_panel">
+        <p id="personal_details_title"></p>
+        <ul id="personal_details_list"></ul>
+        <button type="button" id="personal_details_close">Done</button>
+      </div>
     </div>
   </section>
   <section>
@@ -202,7 +208,9 @@ function whatAboutYouShows() {
 //                once the page is set up
 //   persistenceClicks: [true or false, ...] the person ticks or unticks
 //                "Remember what I typed", in turn, once the page is set up
-//   removePersonalDetails: the person presses Remove personal details last
+// Personal details come out of the letter by themselves (personal_details.ts),
+// here as the page opens or once the file is read. "box" is what is left,
+// and "asRead" the same with all of them put back.
 // The document finishes loading (DOMContentLoaded) once the script has run.
 // Reports what the page wired up, what About you shows, what the box holds,
 // what was stored, and any promise the page let fail with no one to catch
@@ -318,32 +326,30 @@ async function runThePage() {
     }
   }
 
-  let removeError = null;
-  if (spec.removePersonalDetails) {
-    try {
-      doc.getElementById('scrub-2').onclick();
-    } catch (error) {
-      removeError = error.name + ': ' + error.message;
-    }
-  }
+  // The letter with every detail back in it, as the file was read.
+  const afterRemoval = box.value;
+  let asRead = afterRemoval;
+  require(path.join(built, 'personal_details.js')).withDetailsPutBack(() => {
+    asRead = box.value;
+  });
 
   const listeners = (element, name) => (element.listeners[name] || []).length;
   return Object.assign(
     {
       setupError,
       domReadyError,
-      removeError,
       rememberErrors,
       unhandled,
       remembering: persistenceBox.checked === true,
       wired: {
         upload: listeners(uploader, 'change'),
         paste: listeners(box, 'paste'),
-        removePersonalDetails: typeof doc.getElementById('scrub-2').onclick === 'function',
+        removal: listeners(box, 'change'),
         submitCheck: listeners(form, 'submit'),
       },
       fields: fieldsNow(),
-      box: box.value,
+      box: afterRemoval,
+      asRead,
       stored: Array.from(store.keys()),
       logs,
       network,

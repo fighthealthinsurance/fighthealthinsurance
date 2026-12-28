@@ -129,7 +129,7 @@ class TermsPageTest(TermsTestBase):
         body = page.content.decode()
         self.assertIn(LETTER, body)
         self.assertIn("only the person may agree", body)
-        self.assertIn('id="scrub-2"', body)
+        self.assertIn('id="personal_details_status"', body)
         self.assertIn("scrub.bundle.js", body)
         self.assertEqual(AssistantHandoff.objects.count(), 1)
 

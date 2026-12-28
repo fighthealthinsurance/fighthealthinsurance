@@ -320,7 +320,7 @@ class StartAppealTest(TestCase):
         zip_field = re.search(r'<input[^>]*id="store_zip"[^>]*>', page)
         self.assertIn('name="zip"', zip_field.group(0))
         # The name goes to the server only for the mailing list, and the
-        # Remove personal details button uses the stored fields.
+        # removal of personal details uses the stored fields.
         form_script = (STATIC_JS / "scrub_client_side_form.ts").read_text()
         self.assertIn("if (form.subscribe.checked)", form_script)
         scrub_script = (STATIC_JS / "scrub_scrub.ts").read_text()
@@ -1374,7 +1374,7 @@ class PrepareAppealListingTest(TestCase):
         self.assertEqual(schema["properties"]["letter_text"]["maxLength"], 20_000)
 
     def test_the_description_uses_fhis_own_placeholders(self):
-        """The site's Remove personal details writes these, and the finished
+        """The site's removal of personal details writes these, and the finished
         appeal page fills them in from its personal details panel."""
         scrubber = (STATIC_JS / "scrub_scrub.ts").read_text()
         # appeal.ts fills in the IDs itself and the names through

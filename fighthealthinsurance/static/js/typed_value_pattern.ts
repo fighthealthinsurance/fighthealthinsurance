@@ -248,19 +248,28 @@ export function typedValueMatches(
   return found;
 }
 
-// The text with every typed value taken out, each replaced by its
-// placeholder. Every value is looked for in the text as it is, before any
-// is taken out, so taking one out never hides another: a first name inside
-// the street ("77 Ann St") or the email ("ann.doe@example.com") no longer
-// breaks the street or the email up and leaves the rest of it. Neither a
-// placeholder of the site nor one these values are replaced by is matched
-// into. Where matches overlap, the whole run of them comes out, and in its
-// place go the placeholders of the matches in it that are not inside
-// another, in order: "Ann Doe", found as the full name and as each name,
-// becomes {{PATIENT_NAME}}, and a street that runs into a city starting
-// with the street's last word becomes "{{ADDRESS}} {{CITY}}". Of two
-// matches of the same text, the value listed first gives the placeholder.
-export function takeOutTypedValues(text: string, values: [TypedValue, string][]): string {
+// One stretch of the text that comes out, as [start, end), what goes in its
+// place, and which of the values it was found as (their places in the list).
+export interface TypedValueRun {
+  start: number;
+  end: number;
+  placeholders: string[];
+  values: number[];
+}
+
+// Every stretch of the text that comes out. Every value is looked for in
+// the text as it is, before any is taken out, so taking one out never hides
+// another: a first name inside the street ("77 Ann St") or the email
+// ("ann.doe@example.com") no longer breaks the street or the email up and
+// leaves the rest of it. Neither a placeholder of the site nor one these
+// values are replaced by is matched into. Where matches overlap, the whole
+// run of them comes out, and in its place go the placeholders of the matches
+// in it that are not inside another, in order: "Ann Doe", found as the full
+// name and as each name, becomes {{PATIENT_NAME}}, and a street that runs
+// into a city starting with the street's last word becomes
+// "{{ADDRESS}} {{CITY}}". Of two matches of the same text, the value listed
+// first gives the placeholder.
+export function typedValueRuns(text: string, values: [TypedValue, string][]): TypedValueRun[] {
   const putIn: string[] = [];
   for (let i = 0; i < values.length; i++) {
     const tokens = values[i][1].match(ANY_PLACEHOLDER) || [];
@@ -281,18 +290,25 @@ export function takeOutTypedValues(text: string, values: [TypedValue, string][])
   found.sort((a, b) => a.start - b.start || b.end - a.end || a.order - b.order);
   // Runs of overlapping matches, each with the placeholders of the matches
   // that start it or carry it further.
-  const runs: { start: number; end: number; placeholders: string[] }[] = [];
+  const runs: TypedValueRun[] = [];
   for (let i = 0; i < found.length; i++) {
     const last = runs[runs.length - 1];
     if (last !== undefined && found[i].start < last.end) {
       if (found[i].end > last.end) {
         last.end = found[i].end;
         last.placeholders.push(found[i].placeholder);
+        last.values.push(found[i].order);
       }
     } else {
-      runs.push({ start: found[i].start, end: found[i].end, placeholders: [found[i].placeholder] });
+      runs.push({ start: found[i].start, end: found[i].end, placeholders: [found[i].placeholder], values: [found[i].order] });
     }
   }
+  return runs;
+}
+
+// The text with those stretches taken out, each replaced by its
+// placeholders.
+export function takeOutRuns(text: string, runs: TypedValueRun[]): string {
   if (runs.length === 0) {
     return text;
   }
@@ -309,4 +325,9 @@ export function takeOutTypedValues(text: string, values: [TypedValue, string][])
     }
     return offset === run.start ? run.placeholders.join(" ") : "";
   });
+}
+
+// The text with every typed value taken out.
+export function takeOutTypedValues(text: string, values: [TypedValue, string][]): string {
+  return takeOutRuns(text, typedValueRuns(text, values));
 }
