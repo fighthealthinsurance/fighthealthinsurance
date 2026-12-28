@@ -2383,6 +2383,27 @@ def test_the_decorative_greens_keep_their_colour() -> None:
     assert variables["--fhi-olive"] == "#7B920A"
 
 
+# A field that hands its focus ring to the box around it: the rule that clears
+# the field's own ring, and the rule that must then draw one round the box.
+RING_DRAWN_BY_THE_BOX = {
+    ".fhi-letter-box:has(> .fhi-letter-box-bar) > textarea:focus-visible": (
+        ".fhi-letter-box:has(> .fhi-letter-box-bar):has(> textarea:focus-visible)"
+    ),
+}
+
+
+def test_a_field_without_its_own_ring_has_one_round_its_box() -> None:
+    drawn = {
+        selector
+        for rule in load_rules()
+        for prop, value, _ in rule.declarations
+        if prop == "outline" and value.strip().lower() not in ("none", "0")
+        for selector in rule.selectors
+    }
+    for field, box in RING_DRAWN_BY_THE_BOX.items():
+        assert box in drawn, "%s has no ring, and neither does its box" % field
+
+
 def test_the_site_has_a_focus_ring() -> None:
     rules = load_rules()
     variables = custom_properties(rules)
@@ -2391,6 +2412,7 @@ def test_the_site_has_a_focus_ring() -> None:
         for rule in rules
         if any(":focus-visible" in selector for selector in rule.selectors)
         and any(prop == "outline" for prop, _, _ in rule.declarations)
+        and rule.selector not in RING_DRAWN_BY_THE_BOX
     ]
     assert rings, "no :focus-visible outline anywhere in the stylesheets"
     for rule in rings:
@@ -2409,6 +2431,8 @@ def test_nothing_switches_the_focus_ring_off() -> None:
     offenders = []
     for rule in load_rules():
         if not any(":focus" in selector for selector in rule.selectors):
+            continue
+        if rule.selector in RING_DRAWN_BY_THE_BOX:
             continue
         for prop, value, _ in rule.declarations:
             if prop == "outline" and value.strip().lower() in ("none", "0"):

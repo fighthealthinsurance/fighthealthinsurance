@@ -237,7 +237,7 @@ def test_progress_box_sits_by_the_uploader():
     letter_box = html.index('class="fhi-letter-box"')
     textarea = html.index('id="denial_text"')
     picker = html.index('{% include "partials/letter_box_pick.html"')
-    assert box < letter_box < textarea < picker, (
+    assert box < letter_box < picker < textarea, (
         "the progress box is no longer just above the letter box"
     )
     between = html[box:letter_box]

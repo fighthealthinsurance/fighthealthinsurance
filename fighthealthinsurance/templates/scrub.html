@@ -136,12 +136,12 @@
 		  on our end. Clear photos and text PDFs read better than scans.
 		</div>
 		<div class="fhi-letter-box"{% if upload_more %} data-file-drop{% endif %}>
-		<textarea name="denial_text" id="denial_text" rows="10" form="fuck_health_insurance_form"
-		    placeholder="Paste the letter's text here"
-		    class="fhi-field"{% if form.denial_text.errors %} aria-invalid="true" aria-describedby="need_denial"{% endif %}{% if from_assistant %} data-from-assistant="true"{% endif %}>{{ocr_result}}</textarea>
 		{% if upload_more %}
 		{% include "partials/letter_box_pick.html" with note="Add every page. We read it on this device and put the text in this box." %}
 		{% endif %}
+		<textarea name="denial_text" id="denial_text" rows="10" form="fuck_health_insurance_form"
+		    placeholder="{% if upload_more %}Or paste{% else %}Paste{% endif %} the letter's text here"
+		    class="fhi-field"{% if form.denial_text.errors %} aria-invalid="true" aria-describedby="need_denial"{% endif %}{% if from_assistant %} data-from-assistant="true"{% endif %}>{{ocr_result}}</textarea>
 		</div>
 		{% include "partials/field_error.html" with id="need_denial" message="Paste your denial letter in the box above. No letter? Describe what was denied, for example: the pharmacy denied my PrEP." errors=form.denial_text.errors %}
 		<small class="fhi-hint">This version, with the personal details we could find removed, is sent to our server.</small>

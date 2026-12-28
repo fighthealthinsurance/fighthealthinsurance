@@ -69,14 +69,14 @@
                     </label>
                     <p id="ocr_status" class="fhi-note" role="status" aria-live="polite" hidden></p>
                     <div class="fhi-letter-box" data-file-drop>
+                        {% include "partials/letter_box_pick.html" with accept="image/*,.pdf" note="A photo or PDF, up to 20MB per file. We pull the text out for you." %}
                         <textarea
                             class="fhi-field"
                             id="denial_text"
                             name="denial_text"
                             rows="8"
-                            placeholder="Paste the letter's text here"
+                            placeholder="Or paste the letter's text here"
                             required>{{ denial_text|default:"" }}</textarea>
-                        {% include "partials/letter_box_pick.html" with accept="image/*,.pdf" note="A photo or PDF, up to 20MB per file. We pull the text out for you." %}
                     </div>
                     <div class="fhi-note">
                         Tip: include the whole letter, especially the parts that give the reason for the denial.
