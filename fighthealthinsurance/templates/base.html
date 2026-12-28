@@ -390,15 +390,14 @@
          used to open, the header and the questions on four pages, is
          <details> now, which the browser opens by itself, and custom.css
          starts every page from a short reset of its own. -->
-    <!-- jQuery loads first because the compressed block below needs it. -->
+    <!-- jQuery loads before any script that might use it. -->
     <script src="{% versioned 'js/jquery.js' %}"></script>
     <!-- Every box that takes a file takes it dropped too. -->
     <script src="{% versioned 'js/file_drop.js' %}"></script>
-    <!-- Smoothscroll needs jQuery, so it loads after it. The header stays
-         at the top of the window through position: sticky in main.css,
-         with no script. -->
+    <!-- The header stays at the top of the window, and #links glide to
+         just below it, through CSS alone: position: sticky and
+         scroll-padding-top in main.css, scroll-behavior in custom.css. -->
     {% compress js file %}
-    <script src="{% static 'js/smoothscroll.js' %}"></script>
     <script src="{% static 'js/source_note.js' %}"></script>
     {% endcompress %}
 </body>

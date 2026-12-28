@@ -62,10 +62,10 @@ phases land and the page has been reviewed.
                 <h1 class="hero-headline">Avoiding the Bills</h1>
                 <p class="hero-subcopy">Navigating your health insurance: how to check that your care is in network before you get it, the rules that protect you when a network fails you, and free letters to send your plan.</p>
                 <div class="hero-cta-group">
-                    <a href="#before-care" class="fhi-button fhi-button-primary fhi-button-large primary-cta smoothScroll">Before You Get Care</a>
+                    <a href="#before-care" class="fhi-button fhi-button-primary fhi-button-large primary-cta">Before You Get Care</a>
                 </div>
                 <div class="hero-cta-group hero-cta-secondary">
-                    <a href="#got-a-bill" class="fhi-button secondary-cta smoothScroll">Already Got a Bill?</a>
+                    <a href="#got-a-bill" class="fhi-button secondary-cta">Already Got a Bill?</a>
                     <a href="{% url 'chat' %}?microsite_slug={{ chat_slug|urlencode }}" class="fhi-button secondary-cta">Ask AI Assistant</a>
                 </div>
             </div>
@@ -437,9 +437,6 @@ phases land and the page has been reviewed.
     .fill-in-letter textarea {
         font-family: inherit;
         width: 100%;
-    }
-    section {
-        scroll-margin-top: 80px;
     }
     @media (max-width: 768px) {
         #avoiding-bills-hero .hero-inner {

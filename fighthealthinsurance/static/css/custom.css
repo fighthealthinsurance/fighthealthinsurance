@@ -276,6 +276,13 @@ pre code {
     --fhi-space-9: 3rem;
     --fhi-space-10: 4rem;
     --fhi-space-11: 5rem;
+
+    /* The header's height, from the parts that make it. The header is built
+       from these and scroll-padding-top in main.css clears it with them, so
+       changing one here moves both. */
+    --fhi-nav-row: 75px; /* the logo's height */
+    --fhi-nav-pad: var(--fhi-space-3); /* above and below the row */
+    --fhi-header-height: calc(var(--fhi-nav-row) + 2 * var(--fhi-nav-pad));
     --fhi-text-micro: 0.75rem;
     --fhi-text-small: 0.875rem;
     --fhi-text-body: 1rem;
@@ -975,7 +982,7 @@ li > a.link {
    the img carries width="150" height="150" so the browser can reserve its
    box before the file arrives, and without this the 150 would stand. */
 .logo {
-    width: 75px;
+    width: var(--fhi-nav-row);
     height: auto;
 }
 
@@ -2793,14 +2800,6 @@ main :where(table) {
 }
 
 
-/* ===== Scroll Margin for Sticky Nav ===== */
-.start-section,
-.about-section-refreshed,
-.testimonials-section,
-.featured-section {
-    scroll-margin-top: 80px;
-}
-
 /* ===== Testimonial Stars Enhancement ===== */
 .testimonial-card::before {
     content: "\2605\2605\2605\2605\2605";
@@ -3311,12 +3310,8 @@ textarea,
     background: var(--fhi-surface);
 }
 
-.letter-section {
-    scroll-margin-top: var(--fhi-space-10);
-}
-
-/* The index's letter jumps glide rather than snap, for anyone who has not
-   asked us not to animate. The original set this on html unconditionally. */
+/* Jumps within a page glide rather than snap, on every page, for anyone who
+   has not asked us not to animate. */
 @media (prefers-reduced-motion: no-preference) {
     html {
         scroll-behavior: smooth;
@@ -3360,7 +3355,6 @@ textarea,
    right on the logo's line with the button beside it, and the open list
    drops below them. A desktop lays the three side by side (below). */
 .fhi-nav-bar {
-    --fhi-nav-row: 75px; /* the logo's height */
     --fhi-nav-toggle-width: 6.25rem;
     display: grid;
     align-items: start;
@@ -4517,11 +4511,11 @@ summary.fhi-nav-link::after {
 }
 .fhi-form-errors a { color: inherit; }
 /* A link in that list lands its field, and the label over it, clear of the
-   header that stays at the top of the window: the header is up to 143px
-   tall with its menu closed, and the letter box's label and hint take 116px
-   on a phone. */
+   header that stays at the top of the window. scroll-padding-top in main.css
+   clears the header; this adds room for the label and hint, which take 116px
+   over the letter box on a phone. */
 .main-form :is(.fhi-field, .fhi-check) {
-    scroll-margin-top: calc(3 * var(--fhi-space-11) + var(--fhi-space-7));
+    scroll-margin-top: calc(var(--fhi-space-11) + var(--fhi-space-7));
 }
 /* A field the form cannot take as it is has its edge in the same colour. */
 .fhi-field[aria-invalid="true"] { border-color: var(--fhi-danger); }

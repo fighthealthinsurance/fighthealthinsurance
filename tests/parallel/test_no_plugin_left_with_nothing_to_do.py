@@ -1,6 +1,6 @@
 """No page ships a jQuery plugin for a job the page or the browser already does.
 
-Three plugins came in with the original theme and loaded on every page.
+Four plugins came in with the original theme and loaded on every page.
 Stellar.js, a parallax plugin from 2014, moved the background of each element
 marked data-stellar-background-ratio as the page scrolled. None of those
 elements had a background image (the hero photo sits on .slider .item), so
@@ -13,7 +13,12 @@ bottom of its own file and kept the header at the top of the window. The
 browser does that now from position: sticky in main.css, with no script and
 no wrapper div frozen at the closed height, so it went too.
 
-These keep all three gone, and keep the header sticking without them.
+smoothscroll.js animated the links marked .smoothScroll. It ignored the
+header, so the target stopped underneath it, and it ignored a reader's
+reduced-motion setting. scroll-padding-top and scroll-behavior do both jobs.
+
+These keep all four gone, and keep the header sticking, and jumps landing
+below it, without them.
 """
 
 import os
@@ -37,12 +42,15 @@ BASE_HTML = REPO_ROOT / "fighthealthinsurance" / "templates" / "base.html"
 # owl.theme.green.css, jquery-sticky.min.js) or one pulled from a CDN still
 # counts.
 REMOVED_PLUGIN = re.compile(
-    r"stellar|owl[.-]carousel|owl\.theme|jquery[.-]sticky", re.IGNORECASE
+    r"stellar|owl[.-]carousel|owl\.theme|jquery[.-]sticky|smooth-?scroll",
+    re.IGNORECASE,
 )
 
 # Calling a plugin once its file is gone throws and stops the script that
 # called it.
-PLUGIN_CALL = re.compile(r"\.stellar\s*\(|\.owlCarousel\s*\(|\.sticky\s*\(")
+PLUGIN_CALL = re.compile(
+    r"\.stellar\s*\(|\.owlCarousel\s*\(|\.sticky\s*\(|\.localScroll\s*\("
+)
 
 # The classes the plugins put on the page themselves. A rule written against
 # one of them styles an element nothing creates any more.
@@ -135,7 +143,7 @@ class NoPluginLeftWithNothingToDoTest(SimpleTestCase):
         ]
         # If the walk never reaches the site's own scripts, an empty list here
         # means nothing.
-        self.assertIn(STATIC / "js" / "smoothscroll.js", scripts)
+        self.assertIn(STATIC / "js" / "file_drop.js", scripts)
         self.assertEqual(
             calls,
             [],
@@ -223,6 +231,33 @@ class NoPluginLeftWithNothingToDoTest(SimpleTestCase):
             f".navbar-default has top: {declared.get('top')}; sticky needs "
             "top: 0 to hold the header at the top of the window",
         )
+
+    def test_every_jump_clears_the_stuck_header_without_a_script(self):
+        """scroll-padding-top on the page's own scroller is what keeps a #link
+        from stopping under the header, on every page. The browser tests
+        measure it; this catches the rule going missing without a browser. It
+        has to use the height the header is built from, or a taller header
+        covers the target again."""
+        offsets = [
+            value
+            for rule in load_rules()
+            if "html" in rule.selectors and not rule.media
+            for prop, value, _ in rule.declarations
+            if prop == "scroll-padding-top"
+        ]
+        self.assertEqual(len(offsets), 1, f"html sets scroll-padding-top to {offsets}")
+        self.assertIn("var(--fhi-header-height)", offsets[0])
+
+    def test_no_template_glides_past_a_reduced_motion_setting(self):
+        """custom.css turns smooth scrolling on for every page, only for
+        readers who have not asked for less motion. A page's own copy of the
+        rule would turn it on for everyone."""
+        own = [
+            str(path.relative_to(REPO_ROOT))
+            for path in templates()
+            if re.search(r"scroll-behavior\s*:", read(path))
+        ]
+        self.assertEqual(own, [], f"these set scroll-behavior themselves: {own}")
 
     def test_a_phone_without_scripts_lets_the_open_menu_scroll_away(self):
         """The menu is open in the markup, and only the script in base.html

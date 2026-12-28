@@ -42,8 +42,8 @@
                 <!-- Every term in one run down the columns, each letter a marker where its terms start -->
                 <div class="glossary-grid fhi-index fhi-index-roomy">
                     {% for letter, terms in letter_groups %}
-                    <div id="letter-{{ letter }}" class="letter-section">
-                        <h2 class="fhi-index-letter">{{ letter }}</h2>
+                    <div class="letter-section">
+                        <h2 id="letter-{{ letter }}" class="fhi-index-letter">{{ letter }}</h2>
                         {% for term in terms %}
                         <a href="{% url 'glossary_term' term.slug %}" class="term-card fhi-index-entry">
                             <div class="fhi-card">
