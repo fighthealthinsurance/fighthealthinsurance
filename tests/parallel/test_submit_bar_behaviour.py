@@ -25,21 +25,26 @@ const [module_, errors] = process.argv.slice(1);
 const page = buildPage((errors === 'yes' ? '<div class="fhi-form-errors"></div>' : '') +
   '<div id="submit_bar"><button id="submit">Submit</button></div>');
 install(page);
+// Heard only for what is being watched, as in a browser.
+let watched = [];
 let look = () => {};
 global.IntersectionObserver = function (heard) {
-  look = heard;
-  this.observe = () => {};
-  this.disconnect = () => {};
+  look = (isIntersecting) => {
+    if (watched.length > 0) heard(watched.map((target) => ({target, isIntersecting})));
+  };
+  this.observe = (target) => watched.push(target);
+  this.disconnect = () => { watched = []; };
 };
 require(module_).setupSubmitBar();
+const watching = watched.map((target) => target.id);
 const follows = () =>
   page.document.getElementById('submit_bar').classList.contains('fhi-submit-bar-follows');
 const seen = [follows()];
 for (const isIntersecting of [false, true, false]) {
-  look([{isIntersecting}]);
+  look(isIntersecting);
   seen.push(follows());
 }
-process.stdout.write(JSON.stringify(seen));
+process.stdout.write(JSON.stringify({seen, watching}));
 """
 
 
@@ -50,7 +55,7 @@ def compiled(tmp_path_factory):
     return out / "submit_bar.js"
 
 
-def follows(compiled, errors: str) -> list[bool]:
+def run(compiled, errors: str) -> dict:
     result = subprocess.run(
         [NODE, "-e", SCRIPT, str(compiled), errors],
         cwd=str(REPO_ROOT),
@@ -64,12 +69,15 @@ def follows(compiled, errors: str) -> list[bool]:
 
 @needs_node
 def test_it_follows_only_after_it_has_been_on_screen(compiled):
-    assert follows(compiled, "no") == [False, False, True, True]
+    assert run(compiled, "no") == {
+        "seen": [False, False, True, True],
+        "watching": ["submit"],
+    }
 
 
 @needs_node
 def test_it_follows_at_once_on_a_page_the_server_sent_back(compiled):
-    assert follows(compiled, "yes")[0] is True
+    assert run(compiled, "yes")["seen"][0] is True
 
 
 class TheScanPageTest(TestCase):

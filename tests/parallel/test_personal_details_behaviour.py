@@ -192,6 +192,89 @@ def test_the_on_device_pass_finds_the_text_as_it_was_read(compiled):
     assert "Ann" not in state["letter"]
 
 
+@pytest.mark.parametrize("now_typed", ["", "Joan"])
+@pytest.mark.parametrize(
+    "swap",
+    [
+        # The model's pass ends with a message only, and changes nothing.
+        ("denied", "denied"),
+        # Its reading of the page the name is on replaces the text.
+        ("To Ann Doe. The", "To: Ann  Doe. A"),
+        # Its reading is added below, with the name in it a second time.
+        ("denied.", "denied. To Ann Doe."),
+    ],
+)
+def test_the_on_device_pass_returns_no_name_the_field_no_longer_has(
+    compiled, now_typed, swap
+):
+    state = last(
+        compiled,
+        ["type", "store_fname", "Ann"],
+        ["type", "store_fname", now_typed],
+        ["swap", *swap],
+        ["submit"],
+    )
+    assert "Ann" not in state["letter"]
+    assert "Ann is now {{FIRST_NAME}}" in state["rows"][0]
+
+
+def test_undoing_a_reading_that_misread_the_name_does_not_return_it(compiled):
+    state = last(
+        compiled,
+        ["type", "store_fname", "Ann"],
+        ["type", "store_fname", ""],
+        ["swap", "Ann", "Arn"],
+        ["swap", "Arn", "Ann"],
+    )
+    assert "Ann" not in state["letter"]
+
+
+def test_the_on_device_pass_leaves_in_what_the_person_put_back(compiled):
+    state = last(
+        compiled,
+        ["type", "store_fname", "Ann"],
+        ["press", "Put back", "Ann"],
+        ["type", "store_fname", ""],
+        ["swap", "asthma", "eczema"],
+    )
+    assert state["letter"] == LETTER.replace("asthma", "eczema")
+
+
+def test_remove_again_works_after_the_field_is_emptied(compiled):
+    state = last(
+        compiled,
+        ["type", "store_fname", "Ann"],
+        ["press", "Put back", "Ann"],
+        ["type", "store_fname", ""],
+        ["press", "Remove again", "Ann"],
+    )
+    assert "Ann" not in state["letter"]
+
+
+def test_no_name_is_offered_where_it_may_have_been_another_ones(compiled):
+    """Both lines read the same once the names are out, so which of them was
+    deleted can't be told, and neither name can be put back."""
+    line = "Dear {{FIRST_NAME}} {{LAST_NAME}}"
+    state = last(
+        compiled,
+        ["edit", line],
+        ["submit"],
+        letter="Dear Ann Doe\nDear Bob Roe",
+    )
+    assert (state["letter"], state["rows"]) == (line, [])
+
+
+def test_deleting_one_line_leaves_the_others_to_be_put_back(compiled):
+    state = last(
+        compiled,
+        ["edit", "Dear {{FIRST_NAME}} {{LAST_NAME}}\nClaim denied."],
+        ["submit"],
+        ["press", "Put back", "Dear Ann Doe"],
+        letter="Dear Ann Doe\nPage 1\nClaim denied.",
+    )
+    assert state["letter"] == "Dear Ann Doe\nClaim denied."
+
+
 def test_each_change_is_reported_as_the_letter_stood(compiled):
     """scrub.ts moves the page it is following by these."""
     result = run(

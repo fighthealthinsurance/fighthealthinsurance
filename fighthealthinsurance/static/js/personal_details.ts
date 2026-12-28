@@ -13,9 +13,20 @@
 // Clearing or correcting an About you box puts nothing back, since that
 // could return a name to the letter unseen.
 
-import { type ChangedLetter, followTyping, putBack, type Removal, spansOf } from "./letter_removals";
+import {
+  changedPart,
+  type ChangedLetter,
+  type Edit,
+  followTyping,
+  putBack,
+  type Removal,
+  spansOf,
+  takeOut,
+  whereTheyStood,
+} from "./letter_removals";
 import { scrubLetter } from "./scrub_scrub";
 import { setLocalStorageItemWithTTL } from "./shared";
+import { type TypedValue, typedValue, typedValueRuns } from "./typed_value_pattern";
 
 // Called for each stretch of the letter this changes: where it was, how long
 // it is now, and the whole letter after.
@@ -45,6 +56,10 @@ let onEdit: EditListener = () => undefined;
 let removals: Removal[] = [];
 // Texts the person put back.
 let kept: string[] = [];
+// Each different text that was put back, by the person or for the on-device
+// model's pass, and what it came out as. The About you box it was typed in
+// may say something else by the time it has to come out again.
+let known: Removal[] = [];
 // The letter as this module last saw it.
 let lastSeen = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -57,8 +72,9 @@ function catchUp(box: HTMLTextAreaElement): void {
   }
   removals = followTyping(lastSeen, now, removals);
   // Another letter: what was put back in the last one says nothing of it.
-  if (kept.length > 0 && !sharesHalf(lastSeen, now)) {
+  if (!sharesHalf(lastSeen, now)) {
     kept = [];
+    known = [];
   }
   lastSeen = now;
 }
@@ -133,18 +149,78 @@ function takeOutSoon(): void {
   timer = setTimeout(takeOutDetails, AFTER_THE_PRESS_MS);
 }
 
+function remember(these: Removal[]): void {
+  for (const one of these) {
+    if (!known.some((other) => other.original === one.original && other.replacement === one.replacement)) {
+      known.push(one);
+    }
+  }
+}
+
+// Where these texts stand in the letter, to come out as they did before.
+function foundAgain(text: string, these: Removal[]): Edit[] {
+  const values: [TypedValue, string][] = [];
+  const sources: string[][] = [];
+  for (const one of these) {
+    const value = typedValue(one.original);
+    if (value !== null) {
+      values.push([value, one.replacement]);
+      sources.push(one.sources);
+    }
+  }
+  const leaveIn = spansOf(text, kept);
+  return typedValueRuns(text, values)
+    .filter((run) => !leaveIn.some(([from, to]) => from <= run.start && run.end <= to))
+    .map((run) => ({
+      start: run.start,
+      end: run.end,
+      put: run.placeholders.join(" "),
+      sources: run.values.flatMap((value) => sources[value]),
+    }));
+}
+
 // Does something to the letter as it was read, with every detail back in it
 // for that moment, and takes them out again after. For the on-device model's
 // pass, which looks for exactly the text it put there (scrub.ts).
+//
+// What was out goes out again whatever About you says now: where it stood,
+// and wherever it is in the text the work put in.
 export function withDetailsPutBack(work: () => void): void {
   const box = letter;
-  if (box !== null) {
-    catchUp(box);
-    apply(box, putBack(box.value, removals, () => true));
+  if (box === null) {
+    work();
+    return;
   }
+  catchUp(box);
+  const stood = whereTheyStood(removals);
+  remember(removals);
+  apply(box, putBack(box.value, removals, () => true));
+  const before = box.value;
   try {
     work();
   } finally {
+    const now = box.value;
+    const again: Edit[] = followTyping(before, now, stood).map((one) => ({
+      start: one.start,
+      end: one.end,
+      put: one.replacement,
+      sources: one.sources,
+    }));
+    if (now !== before) {
+      const [start, end] = changedPart(before, now).is;
+      const inTheNewText = foundAgain(now, known).filter(
+        (run) =>
+          run.start < end && run.end > start && !again.some((one) => one.start < run.end && one.end > run.start),
+      );
+      again.push(...inTheNewText);
+      again.sort((a, b) => a.start - b.start);
+    }
+    // The model's reading of a page is not another letter, and its Undo
+    // brings the old text back, so what is known stays known.
+    const stillKnown = known;
+    catchUp(box);
+    known = stillKnown;
+    apply(box, takeOut(now, [], again));
     takeOutDetails();
   }
 }
@@ -211,6 +287,7 @@ function removedRow(text: string, original: string, group: Removal[]): HTMLEleme
       }
       catchUp(box);
       kept.push(original);
+      remember(group);
       apply(box, putBack(box.value, removals, (one) => one.original === original));
       show();
     }),
@@ -226,7 +303,17 @@ function keptRow(original: string): HTMLElement {
   row.appendChild(said);
   row.appendChild(
     rowButton("Remove again", original, () => {
+      const box = letter;
+      if (box === null) {
+        return;
+      }
+      catchUp(box);
       kept = kept.filter((one) => one !== original);
+      const these = known.filter((one) => one.original === original);
+      const clear = foundAgain(box.value, these).filter(
+        (run) => !removals.some((one) => one.start < run.end && one.end > run.start),
+      );
+      apply(box, takeOut(box.value, removals, clear));
       takeOutDetails();
     }),
   );

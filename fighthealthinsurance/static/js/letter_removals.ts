@@ -82,26 +82,59 @@ export function followEdit(text: string, removals: Removal[], edit: Edit): [stri
   ];
 }
 
-// The removals still in the letter after the person edited it. The edit is
-// taken as one contiguous replacement, what is left between the common start
-// and end. A removal it touched is theirs now and can't be put back.
-export function followTyping(before: string, after: string, removals: Removal[]): Removal[] {
-  if (before === after) {
-    return removals;
-  }
+// What one edit changed, taken as one contiguous replacement: [start, end) in
+// the text before, and in the text after. Where the letter repeats itself the
+// same result can come from an edit in more than one place (either of two
+// "Dear {{FIRST_NAME}}" lines deleted), and all of those places are in it.
+export function changedPart(before: string, after: string): { was: [number, number]; is: [number, number] } {
   const shortest = Math.min(before.length, after.length);
   let head = 0;
   while (head < shortest && before[head] === after[head]) {
     head += 1;
   }
   let tail = 0;
-  while (tail < shortest - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) {
+  while (tail < shortest && before[before.length - 1 - tail] === after[after.length - 1 - tail]) {
     tail += 1;
   }
+  const start = Math.min(head, shortest - tail);
+  const same = Math.min(tail, shortest - head);
+  return { was: [start, before.length - same], is: [start, after.length - same] };
+}
+
+// The removals still in the letter after the person edited it. One the edit
+// touched, or may have, is theirs now and can't be put back: a guess could
+// put one person's name where another's was.
+export function followTyping(before: string, after: string, removals: Removal[]): Removal[] {
+  if (before === after) {
+    return removals;
+  }
+  const [start, end] = changedPart(before, after).was;
   const by = after.length - before.length;
   return removals
-    .filter((one) => one.end <= head || one.start >= before.length - tail)
-    .map((one) => (one.end <= head ? one : { ...one, start: one.start + by, end: one.end + by }));
+    .filter((one) => one.end <= start || one.start >= end)
+    .map((one) => (one.end <= start ? one : { ...one, start: one.start + by, end: one.end + by }));
+}
+
+// The removals with start and end where the original of each is, once they
+// are all put back.
+export function whereTheyStood(removals: Removal[]): Removal[] {
+  let by = 0;
+  return removals.map((one) => {
+    const start = one.start + by;
+    by += one.original.length - (one.end - one.start);
+    return { ...one, start, end: start + one.original.length };
+  });
+}
+
+// The letter with these made in it, given in the order they stand in it.
+export function takeOut(text: string, removals: Removal[], edits: Edit[]): ChangedLetter {
+  const moves: [number, number, number][] = [];
+  // Last first, so the ones before stay where they were.
+  for (const edit of edits.slice().reverse()) {
+    [text, removals] = followEdit(text, removals, edit);
+    moves.push([edit.start, edit.end, edit.put.length]);
+  }
+  return { text, removals, moves };
 }
 
 // The letter with some of the removals put back, and the ones that stay out.
