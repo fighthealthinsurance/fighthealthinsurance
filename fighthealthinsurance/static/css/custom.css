@@ -2758,6 +2758,7 @@ main :where(table) {
 .featured-section .featured-title,
 .testimonials-section .testimonials-title,
 .about-section-refreshed .about-section-title,
+#start-where-you-are .start-section-title,
 #home .benefits-card .benefits-title,
 .pwyw-panel .pwyw-title {
     letter-spacing: normal;
