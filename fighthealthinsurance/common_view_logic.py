@@ -70,6 +70,7 @@ from fhi_users.audit import TrackingInfo
 from fhi_users.models import ProfessionalUser, UserDomain
 from fighthealthinsurance import regulator_routing
 from fighthealthinsurance import stripe_utils
+from fighthealthinsurance.cms_coverage_api import without_lcd_citations
 from fighthealthinsurance.context_barrier import warm_then_fetch
 from fighthealthinsurance.exec import bridge_executor
 from fighthealthinsurance.context_utils import (
@@ -2169,6 +2170,17 @@ class FindNextStepsHelper:
             denial.state = None
             changed_fields.add("your_state")
             changed_fields.add("state")
+
+        if (denial.your_state or denial.state) != prior_state:
+            # Medicare local coverage citations (LCDs) are one state's. Ones
+            # chosen for the state the denial had before would be cited as
+            # that state's in the letter; the citation step adds the new
+            # state's (MLCitationsHelper._with_current_lcds).
+            for column in ("ml_citation_context", "candidate_ml_citation_context"):
+                kept = without_lcd_citations(getattr(denial, column))
+                if kept is not None:
+                    setattr(denial, column, kept)
+                    changed_fields.add(column)
 
         if denial_date is not None:
             denial.denial_date = denial_date

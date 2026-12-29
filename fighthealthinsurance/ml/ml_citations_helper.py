@@ -16,6 +16,7 @@ from fighthealthinsurance.cms_coverage_api import (
     get_cms_coverage_citations,
     get_lcd_citations,
     is_retired_ncd_title,
+    without_lcd_citations,
 )
 from fighthealthinsurance.ecri_guidelines_helper import ECRIGuidelinesHelper
 from fighthealthinsurance.extralink_context_helper import (
@@ -542,6 +543,23 @@ class MLCitationsHelper:
         )
         return [*ncd_citations, *(c for c in lcd_citations if c not in ncd_citations)]
 
+    @classmethod
+    async def _with_current_lcds(
+        cls, denial: Denial, citations: List[str]
+    ) -> List[str]:
+        """A stored citation list with its LCDs replaced by the ones for the
+        denial's state as it is now (none, without a state)."""
+        kept = without_lcd_citations(citations)
+        kept = list(citations) if kept is None else kept
+        procedure = denial.procedure.strip().lower() if denial.procedure else ""
+        diagnosis = denial.diagnosis.strip().lower() if denial.diagnosis else ""
+        state = _denial_state(denial)
+        if not state or not (procedure or diagnosis):
+            return kept
+        medicare_plan = await _denial_is_medicare_plan(denial)
+        lcds = await cls._lcd_citations(procedure, diagnosis, state, medicare_plan)
+        return [*kept, *(c for c in lcds if c not in kept)]
+
     @staticmethod
     async def _lcd_citations(
         procedure: str, diagnosis: str, state: Optional[str], medicare_plan: bool
@@ -577,11 +595,13 @@ class MLCitationsHelper:
         )
 
         cache_entry: Optional[CMSCoverageCache] = None
+        row_known = True
         try:
             cache_entry = await CMSCoverageCache.objects.filter(
                 procedure=procedure, diagnosis=diagnosis
             ).afirst()
         except Exception as e:
+            row_known = False
             logger.debug(f"Could not read CMSCoverageCache ({type(e).__name__})")
 
         # A row written by an older matcher answers nothing, whichever
@@ -641,9 +661,10 @@ class MLCitationsHelper:
                 timestamp_field: now,
                 "matcher_version": NCD_MATCHER_VERSION,
             }
-            if cache_entry is not None and not current_row:
+            if not current_row and (cache_entry is not None or not row_known):
                 # The row now says "current matcher", so the other variant's
                 # list, still the older matcher's, must stop looking fresh.
+                # The same when the read failed: there may be such a row.
                 defaults[other_timestamp_field] = None
             try:
                 await CMSCoverageCache.objects.aupdate_or_create(
@@ -839,7 +860,12 @@ class MLCitationsHelper:
             # same "done, found nothing"; it is handed back without a store,
             # since citations stays [] and nothing was generated.
             logger.debug(f"Using candidate citations for denial {denial.denial_id}")
-            citations = cast(List[str], denial.candidate_ml_citation_context)
+            # The candidates were chosen for the procedure and diagnosis,
+            # checked above. Their LCDs were also chosen for a state, and
+            # the state is often only known, or corrected, after them.
+            citations = await cls._with_current_lcds(
+                denial, cast(List[str], denial.candidate_ml_citation_context)
+            )
 
         else:
             # Setup timeout based on whether this is speculative or not

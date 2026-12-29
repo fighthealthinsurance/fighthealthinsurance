@@ -243,19 +243,22 @@ _AMBIGUOUS_ACRONYMS = frozenset({"aids", "icds", "tens"})
 # What people call a service, and what CMS titles call it. A query holding
 # the first phrase is also searched with the second in its place.
 _LAY_TERMS: Tuple[Tuple[str, str], ...] = (
-    ("botox", "botulinum toxin"),
-    ("cat scan", "computed tomography"),
+    ("botox", "botulinum toxin injection"),
+    ("cat scan", "ct"),
     ("gastric bypass", "bariatric surgery"),
     ("gastric sleeve", "bariatric surgery"),
     ("hip replacement", "total hip arthroplasty"),
     ("insulin pump", "infusion pump"),
     ("joint replacement", "total joint arthroplasty"),
     ("knee replacement", "total knee arthroplasty"),
+    # The Magnetic Resonance Imaging NCD is also the one for angiography.
+    ("mra", "magnetic resonance imaging"),
     ("pet ct", "positron emission tomography"),
     ("pet scan", "positron emission tomography"),
     ("sleep study", "polysomnography sleep testing"),
     ("sleeve gastrectomy", "bariatric surgery"),
-    ("tens unit", "transcutaneous electrical nerve stimulation"),
+    # Titles say both "Stimulation" and "Stimulators".
+    ("tens unit", "transcutaneous electrical nerve"),
     ("weight loss surgery", "bariatric surgery"),
 )
 
@@ -336,6 +339,26 @@ class _Abbreviations:
         self._by_length = sorted(
             self.long_forms.items(), key=lambda item: -len(item[1])
         )
+        # For each abbreviation, the others whose long form holds its own:
+        # SPECT and LDCT for CT. A title about one of those is not about CT
+        # just because the words "computed tomography" are in it.
+        self.narrower: Dict[str, set] = {
+            a: {
+                b
+                for b, other in self.long_forms.items()
+                if b != a and len(other) > len(long) and _contains_phrase(other, long)
+            }
+            for a, long in self.long_forms.items()
+        }
+
+    def names_something_narrower(
+        self, query: Sequence[str], title_collapsed: Sequence[str]
+    ) -> bool:
+        """Whether the title names a narrower thing than an abbreviation in
+        the query, by an abbreviation of its own."""
+        return any(
+            not self.narrower.get(t, set()).isdisjoint(title_collapsed) for t in query
+        )
 
     def spell_out(self, tokens: Sequence[str]) -> List[str]:
         out: List[str] = []
@@ -356,8 +379,8 @@ class _Abbreviations:
 
 
 def _query_variants(keyword: str) -> List[str]:
-    """The keyword, and the keyword with each lay phrase it holds replaced
-    by CMS's term for it (``_LAY_TERMS``)."""
+    """The keyword first, then the keyword with each lay phrase it holds
+    replaced by CMS's term for it (``_LAY_TERMS``)."""
     variants = [keyword]
     tokens = _raw_tokens(keyword)
     for lay, formal in _LAY_TERMS:
@@ -456,7 +479,14 @@ class NCDDocument:
 NCD_EXCERPT_CHARS = 700
 
 _TAG_RE = re.compile(r"<[^>]*>")
-_NON_COVERED_RE = re.compile(r"\bnon-?\s?covered\b|\bnot covered\b", re.IGNORECASE)
+_NON_COVERED_RE = re.compile(
+    r"\bnon-?\s?covered\b"
+    r"|\bnot (?:be |a |considered )?covered\b"
+    r"|\bnot (?:considered )?reasonable and necessary\b"
+    r"|\bmay not be made\b"
+    r"|\bexcluded\b",
+    re.IGNORECASE,
+)
 
 
 def clean_policy_text(raw: object) -> str:
@@ -473,16 +503,22 @@ def clean_policy_text(raw: object) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# Put where an excerpt stops short of the text, so a list cut in the
+# middle ("must meet all of the following: ...") can't read as the whole.
+EXCERPT_CUT = " [...]"
+
+
 def _excerpt(text: str, limit: int = NCD_EXCERPT_CHARS) -> str:
-    """The start of ``text``, cut at the last sentence end within ``limit``
-    (or the last word, with an ellipsis, when no sentence ends there)."""
+    """The start of ``text``: all of it when it fits ``limit``, else cut at
+    the last sentence end within the limit (or the last word, when no
+    sentence ends in its second half) and marked with EXCERPT_CUT."""
     if len(text) <= limit:
         return text
     head = text[:limit]
-    stop = max(head.rfind(". "), head.rfind("; "))
+    stop = head.rfind(". ")
     if stop >= limit // 2:
-        return head[: stop + 1]
-    return head[: head.rfind(" ")].rstrip(",;:") + "..."
+        return head[: stop + 1] + EXCERPT_CUT
+    return head[: head.rfind(" ")].rstrip(",;:") + EXCERPT_CUT
 
 
 def _excerpt_sentence(text: Optional[str]) -> str:
@@ -491,7 +527,8 @@ def _excerpt_sentence(text: Optional[str]) -> str:
         return ""
     excerpt = _excerpt(text).replace('"', "'")
     more = ""
-    if _NON_COVERED_RE.search(text[len(excerpt) :]):
+    shown = len(excerpt.removesuffix(EXCERPT_CUT))
+    if _NON_COVERED_RE.search(text[shown:]):
         more = " Past this excerpt the NCD also lists uses that are not covered."
     return (
         f' Excerpt from its "Indications and Limitations of Coverage": '
@@ -502,8 +539,9 @@ def _excerpt_sentence(text: Optional[str]) -> str:
 
 # The states and territories as the Coverage API numbers them
 # (/v1/metadata/states), by postal abbreviation. California, Missouri and
-# New York are also split into regions there; the "Entire State" id lists
-# the LCDs of every region.
+# New York are also split into regions there; the "Entire State" id, used
+# here, lists the LCDs of every region (and of contractors listed
+# everywhere: see ``_NATIONWIDE_LISTED_CONTRACTORS``).
 _STATES: Dict[str, Tuple[int, str]] = {
     "AK": (1, "Alaska"),
     "AL": (2, "Alabama"),
@@ -579,6 +617,44 @@ def resolve_state(state: Optional[str]) -> Optional[Tuple[int, str]]:
 
 LCD_WEB_PREFIX = "https://www.cms.gov/medicare-coverage-database/"
 
+# How every LCD citation starts, so stored citation lists can be told apart
+# (``without_lcd_citations``).
+LCD_CITATION_PREFIX = "CMS Local Coverage Determination"
+
+# Part A/B contractors whose LCDs CMS lists under nearly every state, and
+# the state ids where each really is the Part A/B contractor. WPS still
+# serves providers around the country left from an older nationwide
+# contract, so its hundred-odd LCDs sit in California's list beside
+# Noridian's (CMS's own regional lists for California have none of them).
+# Elsewhere than its own jurisdictions (J5: Iowa, Kansas, Missouri,
+# Nebraska; J8: Indiana, Michigan) a WPS LCD is not the local policy.
+_NATIONWIDE_LISTED_CONTRACTORS: Dict[str, frozenset] = {
+    "WPS Insurance Corporation": frozenset({17, 20, 21, 27, 29, 36}),
+}
+
+
+def _is_local_to(lcd: "LCDDocument", state_id: int) -> bool:
+    """False for an LCD that a state's list holds only because its
+    contractor is listed everywhere (``_NATIONWIDE_LISTED_CONTRACTORS``)."""
+    for name, home in _NATIONWIDE_LISTED_CONTRACTORS.items():
+        if lcd.contractor.startswith(name) and state_id not in home:
+            return False
+    return True
+
+
+def without_lcd_citations(citations: object) -> Optional[List[Any]]:
+    """A stored citation list without its LCD citations, or None when there
+    were none to take out (or it isn't a list). LCDs are for one state; the
+    rest of a list does not depend on where the patient lives."""
+    if not isinstance(citations, list):
+        return None
+    kept = [
+        c
+        for c in citations
+        if not (isinstance(c, str) and c.startswith(LCD_CITATION_PREFIX))
+    ]
+    return kept if len(kept) != len(citations) else None
+
 
 @dataclass
 class LCDDocument:
@@ -622,8 +698,9 @@ class LCDDocument:
         if medicare_plan:
             tail = (
                 "; Medicare plans, including Medicare Advantage plans "
-                f"(42 CFR 422.101(b)(3)), follow the local coverage "
-                f"determinations of the Medicare contractor for their area."
+                "(42 CFR 422.101(b)(3)), are generally required to follow "
+                "the local coverage determinations of the Medicare "
+                "contractor for their area."
             )
         else:
             tail = (
@@ -631,11 +708,11 @@ class LCDDocument:
                 "accepted medical practice, not a rule for other plans."
             )
         return (
-            f'CMS Local Coverage Determination — "{self.title}" ({labels}): '
-            f"a local Medicare coverage policy for {state_name}, written by "
-            f"the Medicare contractor there, that {NCD_CITATION_MARKER}; cite "
-            f"it only if it fits this case and this contractor's area, for "
-            f"the applicable coverage criteria{tail}"
+            f'{LCD_CITATION_PREFIX} — "{self.title}" ({labels}): a local '
+            f"Medicare coverage policy that CMS lists for {state_name} and "
+            f"that {NCD_CITATION_MARKER}; cite it only if it fits this case "
+            f"and the named contractor is the one for the patient's area, "
+            f"for the applicable coverage criteria{tail}"
         )
 
 
@@ -772,21 +849,40 @@ def _phrase_key(
     query_raw: Sequence[str], title_raw: Sequence[str], title_len: int
 ) -> Optional[tuple]:
     """The sort key for a title that holds the whole query as consecutive
-    words, or None. It ranks with a query the title covers in full."""
+    words, or None. It ranks with a query the title covers in full.
+
+    A query with one specific word beside generic ones ("bariatric
+    surgery") must open the title: anywhere else, "blood test" finds
+    "Fecal Occult Blood Test" and "pain management" every title that ends
+    "... for Pain Management".
+    """
+    query_tokens = _without_generic(query_raw)
+    beside_generic = len(query_tokens) < 2 <= len(query_raw)
+    if beside_generic and list(title_raw[: len(query_raw)]) != list(query_raw):
+        return None
     if not _contains_phrase(title_raw, query_raw):
         return None
     title_tokens = _without_generic(title_raw)
-    matched = sum(1 for t in _without_generic(query_raw) if t in title_tokens)
+    matched = sum(1 for t in query_tokens if t in title_tokens)
     if not matched:
         return None
     return (-1.0, -matched / len(title_tokens), -matched, title_len)
+
+
+def _covers_one_side(key: Optional[tuple]) -> Optional[tuple]:
+    """``key`` when the match covers the whole query or the whole title,
+    else None."""
+    if key is not None and (key[0] == -1.0 or key[1] == -1.0):
+        return key
+    return None
 
 
 def _match_key(
     queries: Sequence[List[str]], title: str, abbreviations: _Abbreviations
 ) -> Optional[tuple]:
     """The best sort key any form of the query earns against a title, or
-    None. ``queries`` are the query's variants as raw tokens.
+    None. ``queries`` are the query's variants as raw tokens, the query as
+    written first.
 
     Each variant is tried three ways:
 
@@ -795,6 +891,13 @@ def _match_key(
       "CPAP" is searched as "continuous positive airway pressure";
     * with long forms collapsed to their abbreviations on both sides, so
       "MRI brain" finds "Magnetic Resonance Imaging".
+
+    Words we put in the query ourselves, by spelling an abbreviation out or
+    by swapping a lay term for CMS's, only count when the match covers the
+    whole query or the whole title. Scored word by word like the person's
+    own, two of the four words of "transcatheter aortic valve replacement"
+    found the tricuspid valve policy for "TAVR", and "total" and
+    "arthroplasty" found the hip policy for "knee replacement".
 
     Besides the token rule, a title matches when it holds the query whole,
     as consecutive words ("bariatric surgery" in "Bariatric Surgery for
@@ -807,20 +910,28 @@ def _match_key(
     title_raw = _raw_tokens(title)
     title_collapsed = abbreviations.collapse(title_raw)
     best: Optional[tuple] = None
-    for typed in queries:
-        collapsed = abbreviations.collapse(typed)
+    for position, typed in enumerate(queries):
+        ours = position > 0  # a lay-term variant
+        spelled = abbreviations.spell_out(typed)
         forms = [
-            (typed, title_raw),
-            (abbreviations.spell_out(typed), title_raw),
-            (collapsed, title_collapsed),
+            (typed, title_raw, ours),
+            (spelled, title_raw, ours or spelled != typed),
+            (abbreviations.collapse(typed), title_collapsed, ours),
         ]
-        for query_raw, against in forms:
+        spelled_misleads = spelled != typed and abbreviations.names_something_narrower(
+            typed, title_collapsed
+        )
+        for query_raw, against, strict in forms:
             query_tokens = _without_generic(query_raw)
             if not query_tokens:
+                continue
+            if query_raw is spelled and spelled_misleads:
                 continue
             key = _score_tokens(
                 query_tokens, set(_without_generic(against)), len(title)
             )
+            if strict:
+                key = _covers_one_side(key)
             if key is None and (
                 len(query_raw) >= 2 or query_raw[0] in abbreviations.long_forms
             ):
@@ -1234,7 +1345,8 @@ async def get_lcd_citations(
     state_id, state_name = resolved
     client = get_cms_coverage_client()
     records, report_valid = await client.load_lcd_report(state_id)
-    lcds = _matches_for_keywords(_fold_same_titles(records), keywords, max_results)
+    local = [r for r in records if _is_local_to(r, state_id)]
+    lcds = _matches_for_keywords(_fold_same_titles(local), keywords, max_results)
     return CMSCoverageCitations(
         (lcd.as_citation(state_name, medicare_plan=medicare_plan) for lcd in lcds),
         complete=report_valid,

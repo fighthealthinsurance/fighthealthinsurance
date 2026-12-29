@@ -77,6 +77,37 @@ class FindNextStepsDataIntegrityTest(TestCase):
         with patch(_QUESTIONS):
             return FindNextStepsHelper.find_next_steps(**kwargs)
 
+    def test_a_changed_state_drops_the_old_states_medicare_local_policies(self):
+        from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
+
+        texas = f"{LCD_CITATION_PREFIX} — a policy CMS lists for Texas"
+        Denial.objects.filter(pk=self.denial.pk).update(
+            your_state="TX",
+            state="TX",
+            ml_citation_context=["A study", texas],
+            candidate_ml_citation_context=[texas],
+        )
+
+        self._find_next_steps(your_state="CA")
+
+        self.denial.refresh_from_db()
+        assert self.denial.your_state == "CA"
+        assert self.denial.ml_citation_context == ["A study"]
+        assert self.denial.candidate_ml_citation_context == []
+
+    def test_an_unchanged_state_leaves_the_stored_citations_alone(self):
+        from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
+
+        texas = f"{LCD_CITATION_PREFIX} — a policy CMS lists for Texas"
+        Denial.objects.filter(pk=self.denial.pk).update(
+            your_state="TX", state="TX", ml_citation_context=["A study", texas]
+        )
+
+        self._find_next_steps(your_state="TX")
+
+        self.denial.refresh_from_db()
+        assert self.denial.ml_citation_context == ["A study", texas]
+
     def test_appeal_fax_number_survives_the_save(self):
         self._find_next_steps(appeal_fax_number="555-000-1111")
         self.denial.refresh_from_db()

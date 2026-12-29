@@ -749,6 +749,74 @@ class TestLayTermsAndPhrases:
         assert len(_titles(docs, "PET scan")) == 1
         assert _titles(docs, "pet therapy") == []
 
+    def test_one_specific_word_beside_a_generic_one_must_open_the_title(self):
+        docs = _docs(
+            "Fecal Occult Blood Test",
+            "Epidural Steroid Injections for Pain Management",
+            "Hospital and Skilled Nursing Facility Admission Diagnostic Procedures",
+        )
+        assert _titles(docs, "blood test") == []
+        assert _titles(docs, "pain management") == []
+        assert _titles(docs, "diagnostic procedure") == []
+
+    def test_an_abbreviation_alone_may_sit_anywhere_in_the_title(self):
+        assert _titles(_docs("Lumbar MRI"), "MRI") == ["Lumbar MRI"]
+
+
+class TestSiblingTitles:
+    """Words we add to the query (an abbreviation spelled out, CMS's term
+    for a lay one) must not find the policy next door."""
+
+    def test_knee_and_hip(self):
+        docs = _docs(
+            "Total Knee Arthroplasty",
+            "Total Hip Arthroplasty",
+            "Total Joint Arthroplasty",
+        )
+        assert _titles(docs, "knee replacement") == ["Total Knee Arthroplasty"]
+        assert _titles(docs, "hip replacement") == ["Total Hip Arthroplasty"]
+        assert _titles(docs, "ankle joint replacement") == [
+            "Total Joint Arthroplasty"
+        ]
+
+    def test_aortic_and_tricuspid_valves(self):
+        docs = _docs(
+            "Transcatheter Aortic Valve Replacement (TAVR)",
+            "Transcatheter Tricuspid Valve Replacement (TTVR)",
+        )
+        assert _titles(docs, "TAVR") == ["Transcatheter Aortic Valve Replacement (TAVR)"]
+
+    def test_vagus_and_other_nerve_stimulation(self):
+        docs = _docs(
+            "Vagus Nerve Stimulation (VNS)",
+            "Sacral Nerve Stimulation For Urinary Incontinence",
+            "Electrical Nerve Stimulators",
+        )
+        assert _titles(docs, "VNS") == ["Vagus Nerve Stimulation (VNS)"]
+
+    def test_ct_is_not_every_title_with_computed_tomography_in_it(self):
+        docs = _docs(
+            "Computed Tomography",
+            "Single Photon Emission Computed Tomography (SPECT)",
+            "Lung Cancer Screening with Low Dose Computed Tomography (LDCT)",
+        )
+        for query in ("CT", "CT scan", "cat scan", "chest CT"):
+            assert _titles(docs, query) == ["Computed Tomography"], query
+        assert _titles(docs, "PET scan") == []
+
+    def test_assist_devices(self):
+        docs = _docs("Ventricular Assist Devices", "Respiratory Assist Devices")
+        assert _titles(docs, "LVAD") == ["Ventricular Assist Devices"]
+
+    def test_a_spelled_out_abbreviation_still_finds_a_title_it_covers(self):
+        docs = _docs("Bone (Mineral) Density Studies", "Glucose Monitors")
+        assert _titles(docs, "DEXA") == ["Bone (Mineral) Density Studies"]
+        assert _titles(docs, "CGM") == ["Glucose Monitors"]
+
+    def test_mra_finds_the_mri_policy_that_covers_it(self):
+        docs = _docs("Magnetic Resonance Imaging", "MR-guided Focused Ultrasound")
+        assert _titles(docs, "MRA") == ["Magnetic Resonance Imaging"]
+
 
 class TestPolicyText:
     def test_escaped_html_becomes_plain_text(self):
@@ -788,8 +856,36 @@ class TestPolicyText:
         text = sentence * 40
         citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
         quoted = citation.split('Coverage": "')[1].split('" (An excerpt')[0]
-        assert len(quoted) <= NCD_EXCERPT_CHARS
-        assert quoted.endswith("met.")
+        assert len(quoted) <= NCD_EXCERPT_CHARS + len(" [...]")
+        # Marked where it stops, so it can't read as the whole text.
+        assert quoted.endswith("met. [...]")
+
+    def test_a_list_is_not_cut_at_a_semicolon_as_if_it_ended_there(self):
+        text = "Must meet all of the following: " + "one more criterion; " * 60
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        quoted = citation.split('Coverage": "')[1].split('" (An excerpt')[0]
+        assert quoted.endswith(" [...]")
+        assert not quoted.endswith("; [...]")
+
+    def test_a_text_that_fits_is_not_marked_as_cut(self):
+        citation = NCDDocument(1, "1.1", "X").as_citation(text="Covered for A.")
+        assert "[...]" not in citation
+
+    @pytest.mark.parametrize(
+        "later",
+        [
+            "Hemoperfusion is not a covered service.",
+            "It will not be covered in these patients.",
+            "It is not considered reasonable and necessary.",
+            "Claims are denied as not reasonable and necessary.",
+            "Reimbursement may not be made for this use.",
+            "Cosmetic uses are excluded.",
+        ],
+    )
+    def test_other_wordings_of_non_coverage_are_flagged(self, later):
+        text = "Covered for A. " * 60 + later
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" in citation
 
     def test_non_covered_uses_past_the_excerpt_are_flagged(self):
         text = "Covered for A. " * 60 + "C. Nationally Non-Covered Indications."
@@ -983,7 +1079,10 @@ class TestLCDDocument:
         assert "Local Coverage Determination" in citation
         assert "L36575" in citation
         assert "Noridian Healthcare Solutions" in citation
-        assert "for California" in citation
+        assert "lists for California" in citation
+        # The list is CMS's; whether this contractor is the patient's is
+        # for whoever cites it to check.
+        assert "the named contractor is the one for the patient's area" in citation
         assert NCD_CITATION_MARKER in citation
         assert "422.101" not in citation
 
@@ -994,6 +1093,7 @@ class TestLCDDocument:
             "California", medicare_plan=True
         )
         assert "42 CFR 422.101(b)(3)" in citation
+        assert "generally required to follow" in citation
 
     def test_lcds_with_one_title_share_a_citation(self):
         from fighthealthinsurance.cms_coverage_api import (
@@ -1141,3 +1241,43 @@ class TestLCDLookup:
             result = await get_lcd_citations("knee replacement", None, "TX")
 
         assert result == [] and not result.complete
+
+    @pytest.mark.asyncio
+    async def test_a_contractor_listed_everywhere_is_local_only_at_home(self):
+        from fighthealthinsurance.cms_coverage_api import get_lcd_citations
+
+        wps = "WPS Insurance Corporation\r\n(MAC - Part A, MAC - Part B)"
+        payload = _ncd_payload(
+            [
+                _lcd_record(39905, "Cataract Surgery", wps),
+                _lcd_record(34203, "Cataract Surgery in Adults", "Noridian"),
+            ]
+        )
+        client = self._client(
+            _make_response(200, payload), _make_response(200, payload)
+        )
+        with patch(
+            "fighthealthinsurance.cms_coverage_api.get_cms_coverage_client",
+            return_value=client,
+        ):
+            california = await get_lcd_citations("cataract surgery", None, "CA")
+            missouri = await get_lcd_citations("cataract surgery", None, "MO")
+
+        assert len(california) == 1 and "L34203" in california[0]
+        assert any("L39905" in c for c in missouri)
+
+
+def test_without_lcd_citations():
+    from fighthealthinsurance.cms_coverage_api import (
+        LCD_CITATION_PREFIX,
+        _parse_lcd_record,
+        without_lcd_citations,
+    )
+
+    lcd = _parse_lcd_record(_lcd_record()).as_citation("Texas")
+    assert lcd.startswith(LCD_CITATION_PREFIX)
+    assert without_lcd_citations(["A study", lcd, {"x": 1}]) == ["A study", {"x": 1}]
+    # Nothing to take out, or not a list: nothing to write back.
+    assert without_lcd_citations(["A study"]) is None
+    assert without_lcd_citations([]) is None
+    assert without_lcd_citations(None) is None

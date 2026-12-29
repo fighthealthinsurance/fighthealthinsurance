@@ -134,11 +134,20 @@ procedure and diagnosis against document titles:
   contractor. The same LCD from two contractors in one state is one citation
   with both ids. LCD text sits behind the license token, so an LCD is a
   pointer with no excerpt. Coverage articles are not listed at all yet.
+  CMS lists WPS's Part A/B LCDs under nearly every state (it still serves
+  providers left from a nationwide contract), so those are kept only in
+  WPS's own six states (`_NATIONWIDE_LISTED_CONTRACTORS`); the citation
+  still tells the letter's author to check the contractor is the patient's.
+  A denial's stored citations lose their LCDs when its state changes, and
+  get the new state's when the citations are next used.
 
 The title match spells out abbreviations ("MRI", "CPAP", and four-letter-plus
 ones the titles define, such as "(LAAC)"), knows a short list of lay terms
 ("gastric bypass" for bariatric surgery), and accepts a title that holds the
-whole query as consecutive words. Add to `_ABBREVIATIONS` and `_LAY_TERMS`
+whole query as consecutive words. Words the matcher adds itself (a spelled
+out abbreviation, CMS's term for a lay one) only count when the match covers
+the whole query or the whole title, so "TAVR" does not find the tricuspid
+valve policy. Add to `_ABBREVIATIONS` and `_LAY_TERMS`
 when a common service finds nothing; bump `NCD_MATCHER_VERSION` when a change
 should make stored lookups (`CMSCoverageCache`) be done again.
 

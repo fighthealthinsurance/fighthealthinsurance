@@ -642,6 +642,66 @@ class TestMLCitationsHelperCMSIntegration:
         assert result == ["An NCD"]
 
 
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
+    async def test_a_failed_cache_read_does_not_vouch_for_the_other_variant(
+        self, mock_fetch, mock_cache_cls
+    ):
+        # The row could not be read, so it may be an older matcher's: the
+        # write that stamps it current must not leave its other list fresh.
+        mock_qs = MagicMock()
+        mock_qs.afirst = AsyncMock(side_effect=RuntimeError("db down"))
+        mock_cache_cls.objects.filter.return_value = mock_qs
+        mock_cache_cls.objects.aupdate_or_create = AsyncMock(
+            return_value=(MagicMock(), False)
+        )
+        mock_fetch.return_value = CMSCoverageCitations(["New NCD"], complete=True)
+
+        await MLCitationsHelper.generate_cms_coverage_citations(denial=self.mock_denial)
+
+        defaults = mock_cache_cls.objects.aupdate_or_create.await_args.kwargs[
+            "defaults"
+        ]
+        assert defaults["medicare_updated_at"] is None
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")
+    async def test_stored_citations_get_the_lcds_of_the_state_as_it_is_now(
+        self, mock_lcd
+    ):
+        from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
+
+        texas = f"{LCD_CITATION_PREFIX} for Texas"
+        california = f"{LCD_CITATION_PREFIX} for California"
+        mock_lcd.return_value = CMSCoverageCitations([california], complete=True)
+        self.mock_denial.your_state = "CA"
+
+        result = await MLCitationsHelper._with_current_lcds(
+            self.mock_denial, ["A study", texas]
+        )
+
+        assert result == ["A study", california]
+        assert mock_lcd.await_args.kwargs["state"] == "CA"
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")
+    async def test_stored_citations_lose_their_lcds_when_there_is_no_state(
+        self, mock_lcd
+    ):
+        from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
+
+        self.mock_denial.your_state = None
+        self.mock_denial.state = None
+
+        result = await MLCitationsHelper._with_current_lcds(
+            self.mock_denial, ["A study", f"{LCD_CITATION_PREFIX} for Texas"]
+        )
+
+        assert result == ["A study"]
+        mock_lcd.assert_not_called()
+
+
 def test_a_cached_retired_ncd_is_looked_up_again():
     from fighthealthinsurance.ml.ml_citations_helper import _cached_cms_citations
 
