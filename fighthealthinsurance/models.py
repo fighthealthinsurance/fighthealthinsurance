@@ -113,10 +113,15 @@ class CMSCoverageCache(ExportModelOperationsMixin("CMSCoverageCache"), models.Mo
     # the other look fresh.
     generic_updated_at = models.DateTimeField(null=True, blank=True)
     medicare_updated_at = models.DateTimeField(null=True, blank=True)
-    # cms_coverage_api.NCD_MATCHER_VERSION when the lists were written. A row
-    # from an older matcher (0: before this column) is looked up again. The
-    # database default is for rows written by code that predates the column.
-    matcher_version = models.PositiveSmallIntegerField(default=0, db_default=0)
+    # cms_coverage_api.matcher_stamp of each list's timestamp, written with
+    # the list. A list whose stamp doesn't match (blank: written before the
+    # column, or since by code that predates it) is looked up again.
+    generic_matcher_stamp = models.CharField(
+        max_length=32, default="", db_default="", blank=True
+    )
+    medicare_matcher_stamp = models.CharField(
+        max_length=32, default="", db_default="", blank=True
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

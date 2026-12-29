@@ -217,7 +217,6 @@ _ABBREVIATIONS: Dict[str, str] = {
     "cpap": "continuous positive airway pressure",
     "ct": "computed tomography",
     "dexa": "bone density",
-    "dxa": "bone density",
     "ect": "electroconvulsive therapy",
     "emg": "electromyography",
     "esrd": "end stage renal disease",
@@ -245,6 +244,7 @@ _AMBIGUOUS_ACRONYMS = frozenset({"aids", "icds", "tens"})
 _LAY_TERMS: Tuple[Tuple[str, str], ...] = (
     ("botox", "botulinum toxin injection"),
     ("cat scan", "ct"),
+    ("dxa", "dexa"),
     ("gastric bypass", "bariatric surgery"),
     ("gastric sleeve", "bariatric surgery"),
     ("hip replacement", "total hip arthroplasty"),
@@ -332,7 +332,7 @@ class _Abbreviations:
         self.long_forms: Dict[str, List[str]] = {}
         for abbreviation, long_form in table.items():
             tokens = _raw_tokens(long_form)
-            if len(tokens) >= 2:
+            if tokens:
                 self.long_forms[_singular(abbreviation)] = tokens
         # Longest first, so "single photon emission computed tomography"
         # becomes SPECT before its last two words can become CT.
@@ -396,11 +396,26 @@ def _query_variants(keyword: str) -> List[str]:
 
 
 # Bumped whenever the NCD matcher or the citation's wording changes in a way
-# that makes a stored lookup stale: CMSCoverageCache rows written under an
-# older version are looked up again (ml_citations_helper). Version 2 spells
+# that makes a stored lookup stale: a CMSCoverageCache list written under an
+# older version is looked up again (ml_citations_helper). Version 2 spells
 # out abbreviations, knows lay terms, matches whole phrases and quotes the
-# NCD's text; rows from before the column existed read as 0.
+# NCD's text.
 NCD_MATCHER_VERSION = 2
+
+
+def matcher_stamp(updated_at: Any) -> str:
+    """What CMSCoverageCache stores beside a citation list to say which
+    matcher wrote it: the version and the list's own timestamp. A list is
+    the current matcher's only while its stamp matches its timestamp, so a
+    write by code that predates the stamp (a pod still on the old release
+    during a rollout), which moves the timestamp and leaves the stamp, is
+    seen for what it is.
+    """
+    try:
+        return f"{NCD_MATCHER_VERSION}:{int(updated_at.timestamp())}"
+    except Exception:
+        return ""
+
 
 # The phrase every NCD citation carries since titles had to match the query
 # closely. A cached citation without it was written by the older matcher,
@@ -478,7 +493,9 @@ class NCDDocument:
 # rest of the appeal's context.
 NCD_EXCERPT_CHARS = 700
 
-_TAG_RE = re.compile(r"<[^>]*>")
+# An HTML tag or comment: "<" straight before a name, "/" or "!". A bare
+# "<" in the text ("BMI < 35 and age > 18") is a comparison, not markup.
+_TAG_RE = re.compile(r"<(?:/?[A-Za-z][^<>]*|!--.*?--)>", re.DOTALL)
 _NON_COVERED_RE = re.compile(
     r"\bnon-?\s?covered\b"
     r"|\bnot (?:be |a |considered )?covered\b"
@@ -518,7 +535,10 @@ def _excerpt(text: str, limit: int = NCD_EXCERPT_CHARS) -> str:
     stop = head.rfind(". ")
     if stop >= limit // 2:
         return head[: stop + 1] + EXCERPT_CUT
-    return head[: head.rfind(" ")].rstrip(",;:") + EXCERPT_CUT
+    last_space = head.rfind(" ")
+    if last_space > 0:
+        head = head[:last_space]
+    return head.rstrip(",;:") + EXCERPT_CUT
 
 
 def _excerpt_sentence(text: Optional[str]) -> str:
@@ -1183,7 +1203,11 @@ class CMSCoverageClient:
         )
         if not records or not isinstance(records[0], dict):
             return None
-        text = clean_policy_text(records[0].get("indications_limitations"))
+        raw = records[0].get("indications_limitations")
+        if not isinstance(raw, str):
+            # No such field is not "this NCD has no text": don't keep it.
+            return None
+        text = clean_policy_text(raw)
         self._ncd_text_cache[key] = text
         return text
 

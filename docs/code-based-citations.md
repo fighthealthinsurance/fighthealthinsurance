@@ -126,7 +126,8 @@ procedure and diagnosis against document titles:
 - **NCDs**, from the national report, each with an excerpt of its
   "Indications and Limitations of Coverage" text (`/v1/data/ncd`, no token
   needed), so the model writing the letter can tell a coverage NCD from a
-  non-coverage one.
+  non-coverage one. When the text can't be read in time the NCD is still
+  cited, as a bare pointer.
 - **LCDs for the denial's state**, from that state's list of active final
   LCDs (`/v1/reports/local-coverage-final-lcds?state_id=...&status=A`). An LCD
   binds only in its contractor's (MAC's) jurisdiction, so there are none
@@ -149,7 +150,10 @@ out abbreviation, CMS's term for a lay one) only count when the match covers
 the whole query or the whole title, so "TAVR" does not find the tricuspid
 valve policy. Add to `_ABBREVIATIONS` and `_LAY_TERMS`
 when a common service finds nothing; bump `NCD_MATCHER_VERSION` when a change
-should make stored lookups (`CMSCoverageCache`) be done again.
+should make stored lookups (`CMSCoverageCache`) be done again. Each stored
+list carries a stamp of that version and its own timestamp, so a list written
+by a pod still on an older release during a rollout is not taken for a
+current one.
 
 **NCCI edits for coding and bundling denials.** CMS publishes the
 procedure-to-procedure (PTP) and medically unlikely edit (MUE) files quarterly,

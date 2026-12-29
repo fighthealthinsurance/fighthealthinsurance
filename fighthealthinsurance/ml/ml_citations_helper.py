@@ -12,10 +12,10 @@ from fighthealthinsurance.denial_history_consent import (
 )
 from fighthealthinsurance.cms_coverage_api import (
     NCD_CITATION_MARKER,
-    NCD_MATCHER_VERSION,
     get_cms_coverage_citations,
     get_lcd_citations,
     is_retired_ncd_title,
+    matcher_stamp,
     without_lcd_citations,
 )
 from fighthealthinsurance.ecri_guidelines_helper import ECRIGuidelinesHelper
@@ -51,8 +51,8 @@ def _cached_cms_citations(value: Any) -> Optional[List[str]]:
     of this code can read. The first matcher wrote only non-empty lists
     whose citations lack NCD_CITATION_MARKER; those are looked up again. It
     never wrote an empty list, so a fresh [] is a finished lookup that found
-    nothing. Whether the row is from the current matcher at all is the
-    caller's check (``matcher_version``).
+    nothing. Whether the list is the current matcher's at all is the
+    caller's check (its matcher stamp).
     """
     if not isinstance(value, list):
         return None
@@ -590,29 +590,27 @@ class MLCitationsHelper:
         timestamp_field = (
             "medicare_updated_at" if medicare_plan else "generic_updated_at"
         )
-        other_timestamp_field = (
-            "generic_updated_at" if medicare_plan else "medicare_updated_at"
+        stamp_field = (
+            "medicare_matcher_stamp" if medicare_plan else "generic_matcher_stamp"
         )
 
         cache_entry: Optional[CMSCoverageCache] = None
-        row_known = True
         try:
             cache_entry = await CMSCoverageCache.objects.filter(
                 procedure=procedure, diagnosis=diagnosis
             ).afirst()
         except Exception as e:
-            row_known = False
             logger.debug(f"Could not read CMSCoverageCache ({type(e).__name__})")
 
-        # A row written by an older matcher answers nothing, whichever
-        # variant is asked for.
-        current_row = (
-            cache_entry is not None
-            and getattr(cache_entry, "matcher_version", None) == NCD_MATCHER_VERSION
-        )
-        if cache_entry is not None and current_row:
-            cached = _cached_cms_citations(getattr(cache_entry, cache_field))
+        if cache_entry is not None:
             variant_updated_at = getattr(cache_entry, timestamp_field, None)
+            # A list from an older matcher answers nothing: its stamp is
+            # blank, an older version's, or left behind by a later write
+            # from code that doesn't know the stamp (see matcher_stamp).
+            current = variant_updated_at is not None and getattr(
+                cache_entry, stamp_field, None
+            ) == matcher_stamp(variant_updated_at)
+            cached = _cached_cms_citations(getattr(cache_entry, cache_field))
             fresh = (
                 variant_updated_at is not None
                 and (timezone.now() - variant_updated_at) < _CMS_CACHE_TTL
@@ -621,7 +619,7 @@ class MLCitationsHelper:
             # _cached_cms_citations): look it up again. An empty list is a
             # finished lookup that found nothing; ``fresh`` also means this
             # variant's timestamp was set, which the field default never is.
-            if cached is not None and fresh:
+            if current and cached is not None and fresh:
                 logger.debug(
                     f"Using {len(cached)} cached CMS citations "
                     f"(cache entry {cache_entry.pk}, variant {cache_field}, "
@@ -659,13 +657,8 @@ class MLCitationsHelper:
             defaults: dict[str, Any] = {
                 cache_field: citations,
                 timestamp_field: now,
-                "matcher_version": NCD_MATCHER_VERSION,
+                stamp_field: matcher_stamp(now),
             }
-            if not current_row and (cache_entry is not None or not row_known):
-                # The row now says "current matcher", so the other variant's
-                # list, still the older matcher's, must stop looking fresh.
-                # The same when the read failed: there may be such a row.
-                defaults[other_timestamp_field] = None
             try:
                 await CMSCoverageCache.objects.aupdate_or_create(
                     procedure=procedure,

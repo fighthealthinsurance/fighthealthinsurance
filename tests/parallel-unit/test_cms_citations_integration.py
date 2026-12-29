@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from fighthealthinsurance.cms_coverage_api import (
     NCD_CITATION_MARKER,
-    NCD_MATCHER_VERSION,
+    matcher_stamp,
     CMSCoverageCitations,
 )
 from fighthealthinsurance.ml.ml_citations_helper import MLCitationsHelper
@@ -63,10 +63,12 @@ class TestMLCitationsHelperCMSIntegration:
             f"Cached NCD A, {NCD_CITATION_MARKER}",
             f"Cached NCD B, {NCD_CITATION_MARKER}",
         ]
-        cache_entry.matcher_version = NCD_MATCHER_VERSION
         cache_entry.generic_citations = cached
         cache_entry.medicare_citations = []
         cache_entry.generic_updated_at = timezone.now()
+        cache_entry.generic_matcher_stamp = matcher_stamp(
+            cache_entry.generic_updated_at
+        )
         cache_entry.medicare_updated_at = None
 
         mock_qs = MagicMock()
@@ -130,10 +132,12 @@ class TestMLCitationsHelperCMSIntegration:
         self, mock_fetch, mock_cache_cls
     ):
         cache_entry = MagicMock()
-        cache_entry.matcher_version = NCD_MATCHER_VERSION
         cache_entry.generic_citations = []
         cache_entry.medicare_citations = []
         cache_entry.generic_updated_at = timezone.now()
+        cache_entry.generic_matcher_stamp = matcher_stamp(
+            cache_entry.generic_updated_at
+        )
         cache_entry.medicare_updated_at = None
 
         mock_qs = MagicMock()
@@ -485,19 +489,34 @@ class TestMLCitationsHelperCMSIntegration:
 
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "stamp",
+        [
+            # Written before the column existed.
+            "",
+            # An older matcher's.
+            "1:{ts}",
+            # This matcher's stamp of an earlier write: a pod still on the
+            # old release has since replaced the list and its timestamp.
+            "stale",
+        ],
+    )
     @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
     @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
-    async def test_a_row_from_an_older_matcher_is_looked_up_again(
-        self, mock_fetch, mock_cache_cls
+    async def test_a_list_from_an_older_matcher_is_looked_up_again(
+        self, mock_fetch, mock_cache_cls, stamp
     ):
         # Fresh, well-formed, and empty: the older matcher found nothing for
-        # "MRI", which the current one does. Only the version says so.
+        # "MRI", which the current one does. Only the stamp says so.
+        now = timezone.now()
         cache_entry = MagicMock()
-        cache_entry.matcher_version = 0
         cache_entry.generic_citations = []
-        cache_entry.medicare_citations = [f"Old NCD, {NCD_CITATION_MARKER}"]
-        cache_entry.generic_updated_at = timezone.now()
-        cache_entry.medicare_updated_at = timezone.now()
+        cache_entry.generic_updated_at = now
+        cache_entry.generic_matcher_stamp = (
+            matcher_stamp(now - datetime.timedelta(hours=1))
+            if stamp == "stale"
+            else stamp.format(ts=int(now.timestamp()))
+        )
 
         mock_qs = MagicMock()
         mock_qs.afirst = AsyncMock(return_value=cache_entry)
@@ -515,33 +534,13 @@ class TestMLCitationsHelperCMSIntegration:
         defaults = mock_cache_cls.objects.aupdate_or_create.await_args.kwargs[
             "defaults"
         ]
-        assert defaults["matcher_version"] == NCD_MATCHER_VERSION
         assert defaults["generic_citations"] == ["New NCD"]
-        # The other variant's list is still the older matcher's, and the
-        # row no longer says so: it must not look fresh.
-        assert defaults["medicare_updated_at"] is None
-
-    @pytest.mark.asyncio
-    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
-    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
-    async def test_a_new_row_leaves_the_other_variant_alone(
-        self, mock_fetch, mock_cache_cls
-    ):
-        mock_qs = MagicMock()
-        mock_qs.afirst = AsyncMock(return_value=None)
-        mock_cache_cls.objects.filter.return_value = mock_qs
-        mock_cache_cls.objects.aupdate_or_create = AsyncMock(
-            return_value=(MagicMock(), True)
+        # Stamped for its own timestamp, and nothing said about the other
+        # variant's list, which keeps whatever stamp it had.
+        assert defaults["generic_matcher_stamp"] == matcher_stamp(
+            defaults["generic_updated_at"]
         )
-        mock_fetch.return_value = CMSCoverageCitations(["New NCD"], complete=True)
-
-        await MLCitationsHelper.generate_cms_coverage_citations(denial=self.mock_denial)
-
-        defaults = mock_cache_cls.objects.aupdate_or_create.await_args.kwargs[
-            "defaults"
-        ]
-        assert defaults["matcher_version"] == NCD_MATCHER_VERSION
-        assert "medicare_updated_at" not in defaults
+        assert not any(k.startswith("medicare") for k in defaults)
 
     @pytest.mark.asyncio
     @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
@@ -641,29 +640,6 @@ class TestMLCitationsHelperCMSIntegration:
 
         assert result == ["An NCD"]
 
-
-    @pytest.mark.asyncio
-    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
-    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
-    async def test_a_failed_cache_read_does_not_vouch_for_the_other_variant(
-        self, mock_fetch, mock_cache_cls
-    ):
-        # The row could not be read, so it may be an older matcher's: the
-        # write that stamps it current must not leave its other list fresh.
-        mock_qs = MagicMock()
-        mock_qs.afirst = AsyncMock(side_effect=RuntimeError("db down"))
-        mock_cache_cls.objects.filter.return_value = mock_qs
-        mock_cache_cls.objects.aupdate_or_create = AsyncMock(
-            return_value=(MagicMock(), False)
-        )
-        mock_fetch.return_value = CMSCoverageCitations(["New NCD"], complete=True)
-
-        await MLCitationsHelper.generate_cms_coverage_citations(denial=self.mock_denial)
-
-        defaults = mock_cache_cls.objects.aupdate_or_create.await_args.kwargs[
-            "defaults"
-        ]
-        assert defaults["medicare_updated_at"] is None
 
     @pytest.mark.asyncio
     @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")

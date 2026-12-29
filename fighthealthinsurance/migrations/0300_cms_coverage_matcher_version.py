@@ -10,7 +10,16 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name="cmscoveragecache",
-            name="matcher_version",
-            field=models.PositiveSmallIntegerField(db_default=0, default=0),
+            name="generic_matcher_stamp",
+            field=models.CharField(
+                blank=True, db_default="", default="", max_length=32
+            ),
+        ),
+        migrations.AddField(
+            model_name="cmscoveragecache",
+            name="medicare_matcher_stamp",
+            field=models.CharField(
+                blank=True, db_default="", default="", max_length=32
+            ),
         ),
     ]

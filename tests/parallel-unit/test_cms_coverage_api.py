@@ -763,6 +763,31 @@ class TestLayTermsAndPhrases:
         assert _titles(_docs("Lumbar MRI"), "MRI") == ["Lumbar MRI"]
 
 
+class TestReviewRegressions:
+    def test_a_one_word_long_form_is_known(self):
+        assert _titles(_docs("Electromyography"), "EMG") == ["Electromyography"]
+
+    def test_dxa_and_dexa_are_one_thing(self):
+        docs = _docs("DEXA Scan for Osteoporosis", "Bone (Mineral) Density Studies")
+        assert set(_titles(docs, "DXA")) == set(_titles(docs, "DEXA")) != set()
+
+    def test_a_comparison_is_not_taken_for_a_tag(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "&lt;p&gt;Covered if BMI &lt; 35 and age &gt; 18.&lt;/p&gt;<!-- x -->"
+        assert clean_policy_text(raw) == "Covered if BMI < 35 and age > 18."
+
+    def test_text_without_a_space_is_still_cut(self):
+        from fighthealthinsurance.cms_coverage_api import EXCERPT_CUT, _excerpt
+
+        assert _excerpt("x" * 900) == "x" * 700 + EXCERPT_CUT
+
+    def test_non_coverage_right_at_the_cut_is_flagged(self):
+        text = "word " * 139 + "Non-covered indications: " + "x" * 50
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" in citation
+
+
 class TestSiblingTitles:
     """Words we add to the query (an abbreviation spelled out, CMS's term
     for a lay one) must not find the policy next door."""
@@ -931,6 +956,16 @@ class TestFetchNCDText:
         ncd = NCDDocument(177, "220.2", "MRI", document_version=6)
         assert await client.fetch_ncd_text(ncd) is None
         assert await client.fetch_ncd_text(ncd) == ""
+
+    @pytest.mark.asyncio
+    async def test_a_record_without_the_text_field_is_not_kept_as_empty(self):
+        client = self._client(
+            _make_response(200, _ncd_payload([{}])),
+            _make_response(200, _ncd_payload([{"indications_limitations": "Covered."}])),
+        )
+        ncd = NCDDocument(177, "220.2", "MRI", document_version=6)
+        assert await client.fetch_ncd_text(ncd) is None
+        assert await client.fetch_ncd_text(ncd) == "Covered."
 
     @pytest.mark.asyncio
     async def test_an_ncd_without_a_version_is_not_asked_for(self):
