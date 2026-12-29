@@ -497,7 +497,8 @@ OUTBOUND_KEPT_ROUTES: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = tuple(
         ("data.uspreventiveservicestaskforce.org", r"/api/json", r"\g<0>"),
         (
             "api.coverage.cms.gov",
-            r"/v1/(reports/national-coverage-ncd|metadata/license-agreement)/?",
+            r"/v1/(reports/(national-coverage-ncd|local-coverage-final-lcds)"
+            r"|data/ncd|metadata/license-agreement)/?",
             r"\g<0>",
         ),
         (

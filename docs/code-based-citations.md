@@ -115,12 +115,32 @@ Database API).** The API lists the codes for each article and LCD
 - There is no search by code. Finding the documents for a code means fetching
   the code list of every article (thousands, behind the token) and building
   our own index, refreshed weekly (the API publishes weekly update periods).
-- LCDs bind only in their contractor's (MAC's) jurisdiction, so a citation
-  needs the patient's state to pick the right one and must say it is regional.
 
 Once the license question is settled, the shape is: a weekly job builds a
 code-to-document index into a new table, letters look up the denial's
-CPT/HCPCS codes there first, and the NCD title match stays the fallback.
+CPT/HCPCS codes there first, and the title match below stays the fallback.
+
+What is built without the token (`cms_coverage_api.py`), matched on the
+procedure and diagnosis against document titles:
+
+- **NCDs**, from the national report, each with an excerpt of its
+  "Indications and Limitations of Coverage" text (`/v1/data/ncd`, no token
+  needed), so the model writing the letter can tell a coverage NCD from a
+  non-coverage one.
+- **LCDs for the denial's state**, from that state's list of active final
+  LCDs (`/v1/reports/local-coverage-final-lcds?state_id=...&status=A`). An LCD
+  binds only in its contractor's (MAC's) jurisdiction, so there are none
+  without a state on the denial, and each citation names the state and the
+  contractor. The same LCD from two contractors in one state is one citation
+  with both ids. LCD text sits behind the license token, so an LCD is a
+  pointer with no excerpt. Coverage articles are not listed at all yet.
+
+The title match spells out abbreviations ("MRI", "CPAP", and four-letter-plus
+ones the titles define, such as "(LAAC)"), knows a short list of lay terms
+("gastric bypass" for bariatric surgery), and accepts a title that holds the
+whole query as consecutive words. Add to `_ABBREVIATIONS` and `_LAY_TERMS`
+when a common service finds nothing; bump `NCD_MATCHER_VERSION` when a change
+should make stored lookups (`CMSCoverageCache`) be done again.
 
 **NCCI edits for coding and bundling denials.** CMS publishes the
 procedure-to-procedure (PTP) and medically unlikely edit (MUE) files quarterly,

@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from fighthealthinsurance.cms_coverage_api import (
     NCD_CITATION_MARKER,
+    NCD_MATCHER_VERSION,
     CMSCoverageCitations,
 )
 from fighthealthinsurance.ml.ml_citations_helper import MLCitationsHelper
@@ -62,6 +63,7 @@ class TestMLCitationsHelperCMSIntegration:
             f"Cached NCD A, {NCD_CITATION_MARKER}",
             f"Cached NCD B, {NCD_CITATION_MARKER}",
         ]
+        cache_entry.matcher_version = NCD_MATCHER_VERSION
         cache_entry.generic_citations = cached
         cache_entry.medicare_citations = []
         cache_entry.generic_updated_at = timezone.now()
@@ -128,6 +130,7 @@ class TestMLCitationsHelperCMSIntegration:
         self, mock_fetch, mock_cache_cls
     ):
         cache_entry = MagicMock()
+        cache_entry.matcher_version = NCD_MATCHER_VERSION
         cache_entry.generic_citations = []
         cache_entry.medicare_citations = []
         cache_entry.generic_updated_at = timezone.now()
@@ -481,6 +484,164 @@ class TestMLCitationsHelperCMSIntegration:
         assert result == ["CMS NCD only"]
 
 
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
+    async def test_a_row_from_an_older_matcher_is_looked_up_again(
+        self, mock_fetch, mock_cache_cls
+    ):
+        # Fresh, well-formed, and empty: the older matcher found nothing for
+        # "MRI", which the current one does. Only the version says so.
+        cache_entry = MagicMock()
+        cache_entry.matcher_version = 0
+        cache_entry.generic_citations = []
+        cache_entry.medicare_citations = [f"Old NCD, {NCD_CITATION_MARKER}"]
+        cache_entry.generic_updated_at = timezone.now()
+        cache_entry.medicare_updated_at = timezone.now()
+
+        mock_qs = MagicMock()
+        mock_qs.afirst = AsyncMock(return_value=cache_entry)
+        mock_cache_cls.objects.filter.return_value = mock_qs
+        mock_cache_cls.objects.aupdate_or_create = AsyncMock(
+            return_value=(cache_entry, False)
+        )
+        mock_fetch.return_value = CMSCoverageCitations(["New NCD"], complete=True)
+
+        result = await MLCitationsHelper.generate_cms_coverage_citations(
+            denial=self.mock_denial
+        )
+
+        assert result == ["New NCD"]
+        defaults = mock_cache_cls.objects.aupdate_or_create.await_args.kwargs[
+            "defaults"
+        ]
+        assert defaults["matcher_version"] == NCD_MATCHER_VERSION
+        assert defaults["generic_citations"] == ["New NCD"]
+        # The other variant's list is still the older matcher's, and the
+        # row no longer says so: it must not look fresh.
+        assert defaults["medicare_updated_at"] is None
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
+    async def test_a_new_row_leaves_the_other_variant_alone(
+        self, mock_fetch, mock_cache_cls
+    ):
+        mock_qs = MagicMock()
+        mock_qs.afirst = AsyncMock(return_value=None)
+        mock_cache_cls.objects.filter.return_value = mock_qs
+        mock_cache_cls.objects.aupdate_or_create = AsyncMock(
+            return_value=(MagicMock(), True)
+        )
+        mock_fetch.return_value = CMSCoverageCitations(["New NCD"], complete=True)
+
+        await MLCitationsHelper.generate_cms_coverage_citations(denial=self.mock_denial)
+
+        defaults = mock_cache_cls.objects.aupdate_or_create.await_args.kwargs[
+            "defaults"
+        ]
+        assert defaults["matcher_version"] == NCD_MATCHER_VERSION
+        assert "medicare_updated_at" not in defaults
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
+    async def test_a_denial_with_a_state_gets_its_lcds_after_the_ncds(
+        self, mock_fetch, mock_lcd, mock_cache_cls
+    ):
+        mock_qs = MagicMock()
+        mock_qs.afirst = AsyncMock(return_value=None)
+        mock_cache_cls.objects.filter.return_value = mock_qs
+        mock_cache_cls.objects.aupdate_or_create = AsyncMock(
+            return_value=(MagicMock(), True)
+        )
+        mock_fetch.return_value = CMSCoverageCitations(["An NCD"], complete=True)
+        mock_lcd.return_value = CMSCoverageCitations(["An LCD"], complete=True)
+        self.mock_denial.your_state = "CA"
+        self.mock_denial.state = "TX"
+
+        result = await MLCitationsHelper.generate_cms_coverage_citations(
+            denial=self.mock_denial
+        )
+
+        assert result == ["An NCD", "An LCD"]
+        # your_state is the column of record.
+        assert mock_lcd.await_args.kwargs["state"] == "CA"
+        assert mock_lcd.await_args.kwargs["medicare_plan"] is False
+        # LCDs depend on the state, so only the NCDs are stored.
+        defaults = mock_cache_cls.objects.aupdate_or_create.await_args.kwargs[
+            "defaults"
+        ]
+        assert defaults["generic_citations"] == ["An NCD"]
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
+    async def test_the_mirror_state_column_is_used_when_your_state_is_blank(
+        self, mock_fetch, mock_lcd, mock_cache_cls
+    ):
+        mock_qs = MagicMock()
+        mock_qs.afirst = AsyncMock(return_value=None)
+        mock_cache_cls.objects.filter.return_value = mock_qs
+        mock_cache_cls.objects.aupdate_or_create = AsyncMock()
+        mock_fetch.return_value = CMSCoverageCitations([], complete=False)
+        mock_lcd.return_value = CMSCoverageCitations(["An LCD"], complete=True)
+        self.mock_denial.your_state = "  "
+        self.mock_denial.state = "TX"
+
+        result = await MLCitationsHelper.generate_cms_coverage_citations(
+            denial=self.mock_denial
+        )
+
+        assert result == ["An LCD"]
+        assert mock_lcd.await_args.kwargs["state"] == "TX"
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
+    async def test_without_a_state_no_lcds_are_looked_up(
+        self, mock_fetch, mock_lcd, mock_cache_cls
+    ):
+        mock_qs = MagicMock()
+        mock_qs.afirst = AsyncMock(return_value=None)
+        mock_cache_cls.objects.filter.return_value = mock_qs
+        mock_cache_cls.objects.aupdate_or_create = AsyncMock()
+        mock_fetch.return_value = CMSCoverageCitations(["An NCD"], complete=False)
+        self.mock_denial.your_state = None
+        self.mock_denial.state = None
+
+        result = await MLCitationsHelper.generate_cms_coverage_citations(
+            denial=self.mock_denial
+        )
+
+        assert result == ["An NCD"]
+        mock_lcd.assert_not_called()
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.ml.ml_citations_helper.CMSCoverageCache")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")
+    @patch("fighthealthinsurance.ml.ml_citations_helper.get_cms_coverage_citations")
+    async def test_a_failed_lcd_lookup_keeps_the_ncds(
+        self, mock_fetch, mock_lcd, mock_cache_cls
+    ):
+        mock_qs = MagicMock()
+        mock_qs.afirst = AsyncMock(return_value=None)
+        mock_cache_cls.objects.filter.return_value = mock_qs
+        mock_cache_cls.objects.aupdate_or_create = AsyncMock()
+        mock_fetch.return_value = CMSCoverageCitations(["An NCD"], complete=False)
+        mock_lcd.side_effect = RuntimeError("lookup broke")
+        self.mock_denial.your_state = "CA"
+
+        result = await MLCitationsHelper.generate_cms_coverage_citations(
+            denial=self.mock_denial
+        )
+
+        assert result == ["An NCD"]
+
+
 def test_a_cached_retired_ncd_is_looked_up_again():
     from fighthealthinsurance.ml.ml_citations_helper import _cached_cms_citations
 
@@ -488,3 +649,13 @@ def test_a_cached_retired_ncd_is_looked_up_again():
     retired = f"NCD 20.10 Cardiac Rehabilitation Programs - RETIRED {NCD_CITATION_MARKER}"
     assert _cached_cms_citations([current]) == [current]
     assert _cached_cms_citations([current, retired]) is None
+
+
+def test_retired_in_the_quoted_text_does_not_make_the_ncd_retired():
+    from fighthealthinsurance.ml.ml_citations_helper import _cached_cms_citations
+
+    quoting = (
+        f"NCD 20.31 Intensive Cardiac Rehabilitation {NCD_CITATION_MARKER}; "
+        'Excerpt: "Replaces the retired section 20.10."'
+    )
+    assert _cached_cms_citations([quoting]) == [quoting]

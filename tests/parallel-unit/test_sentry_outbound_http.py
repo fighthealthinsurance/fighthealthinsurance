@@ -181,6 +181,21 @@ class TestUrlsInText:
             )
             == "https://api.coverage.cms.gov/v1/reports/national-coverage-ncd/"
         )
+        # The state's LCD list and an NCD's text: the route stays, the state
+        # id and the NCD's id (which says what the case is about) go.
+        assert (
+            clean_outbound_url(
+                "https://api.coverage.cms.gov/v1/reports/local-coverage-final-lcds"
+                "?state_id=6&status=A"
+            )
+            == "https://api.coverage.cms.gov/v1/reports/local-coverage-final-lcds"
+        )
+        assert (
+            clean_outbound_url(
+                "https://api.coverage.cms.gov/v1/data/ncd?ncdid=177&ncdver=6"
+            )
+            == "https://api.coverage.cms.gov/v1/data/ncd"
+        )
 
     def test_log_params_are_cleaned(self):
         event = {

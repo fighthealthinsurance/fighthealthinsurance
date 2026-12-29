@@ -92,7 +92,9 @@ class GenericContextGeneration(ExportModelOperationsMixin("GenericContextGenerat
 
 
 class CMSCoverageCache(ExportModelOperationsMixin("CMSCoverageCache"), models.Model):  # type: ignore
-    """Caches CMS Medicare Coverage Database lookups for a procedure/diagnosis.
+    """Caches CMS Medicare Coverage Database NCD lookups for a
+    procedure/diagnosis. LCD lookups depend on the state as well and are not
+    stored here (the client keeps each state's list in memory).
 
     Two cached citation lists are stored: a "generic" list (no Medicare-binding
     framing, used for commercial plans) and a "medicare" list (used when the
@@ -111,6 +113,10 @@ class CMSCoverageCache(ExportModelOperationsMixin("CMSCoverageCache"), models.Mo
     # the other look fresh.
     generic_updated_at = models.DateTimeField(null=True, blank=True)
     medicare_updated_at = models.DateTimeField(null=True, blank=True)
+    # cms_coverage_api.NCD_MATCHER_VERSION when the lists were written. A row
+    # from an older matcher (0: before this column) is looked up again. The
+    # database default is for rows written by code that predates the column.
+    matcher_version = models.PositiveSmallIntegerField(default=0, db_default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
