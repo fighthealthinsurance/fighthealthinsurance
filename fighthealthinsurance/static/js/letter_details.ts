@@ -67,6 +67,8 @@
 // A name the letter shouts in capitals is put in as Jordan Example; any
 // other casing is kept as the letter has it.
 
+import { NOT_A_NAME } from "./label_words";
+
 export interface LetterDetails {
   firstName?: string;
   lastName?: string;
@@ -98,22 +100,6 @@ const LETTER = "A-Za-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F";
 const NAME_WORD = new RegExp("^[" + LETTER + "][" + LETTER + "'\\u2019\\-]*$");
 const INITIAL = /^[A-Za-z]\.?$/;
 
-// Words that make a salutation or a label generic, or show it is about a
-// provider, a company or a team rather than a person. Kept to words no one
-// is named, so "May" and "Holder" still count.
-const NOT_A_NAME = new Set([
-  "and", "or", "of", "the", "to", "whom", "concern", "for", "our", "your",
-  "member", "members", "valued", "sir", "madam", "provider", "providers", "patient",
-  "patients", "customer", "subscriber", "policyholder", "cardholder", "beneficiary",
-  "enrollee", "participant", "applicant", "insured", "guardian", "colleague", "doctor",
-  "dr", "physician", "prescriber", "nurse", "team", "staff", "office", "plan", "health",
-  "insurance", "benefit", "benefits", "claim", "claims", "department", "dept", "services",
-  "appeals", "representative", "authorized", "administrator", "manager", "coordinator",
-  "specialist", "director", "reviewer", "facility", "pharmacy", "hospital", "medical",
-  "clinic", "inc", "llc", "company", "corporation", "account", "id", "dob", "policy",
-  "covered", "recipient", "practitioner", "healthcare", "professional", "committee",
-  "utilization", "management", "medicaid", "medicare",
-]);
 // A label's value ends at the next word that starts another label.
 const ENDS_A_LABEL = new Set([
   "id", "dob", "date", "birth", "member", "patient", "subscriber", "group", "claim",
@@ -666,6 +652,10 @@ export function fillDetailsFromLetter(text: string, remember: (id: string, value
   }
   const typedFirst = fieldValue("store_fname");
   const typedLast = fieldValue("store_lname");
+  if (typedFirst === "" && typedLast === "" && /\{\{(?:FIRST|LAST|PATIENT)_NAME\}\}/.test(text)) {
+    // A name already taken out of the letter may be somebody else's.
+    return 0;
+  }
   const someoneElse =
     (typedFirst !== "" && !sameWords(typedFirst, found.firstName)) ||
     (typedLast !== "" && !sameWords(typedLast, found.lastName));
@@ -728,6 +718,7 @@ export function fillDetailsFromLetter(text: string, remember: (id: string, value
 export function watchLetterForDetails(
   box: HTMLTextAreaElement,
   remember: (id: string, value: string) => void,
+  asRead: (box: HTMLTextAreaElement) => string = (letter) => letter.value,
 ): void {
   for (const [, id] of FIELDS) {
     const field = document.getElementById(id) as HTMLInputElement | null;
@@ -741,7 +732,7 @@ export function watchLetterForDetails(
   box.addEventListener("paste", () => {
     // The pasted text is in the box only once this event is over.
     setTimeout(() => {
-      fillDetailsFromLetter(box.value, remember);
+      fillDetailsFromLetter(asRead(box), remember);
     }, 0);
   });
   if (box.defaultValue.trim() !== "") {

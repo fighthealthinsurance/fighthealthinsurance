@@ -1,7 +1,10 @@
 // What was taken out of the letter and where it was, so that it can be shown
 // to the person and put back. Only positions and text: no page, no storage.
-// The originals are the person's name and address, so nothing here logs, and
-// they are held in memory only, never stored.
+// The originals are the person's name and address, so nothing here logs.
+//
+// "As read" is the letter with everything put back. Details are always looked
+// for there, never in a letter some have already left: a name taken out first
+// would hide the email or the street it is part of.
 
 export interface Removal {
   // Where the replacement is in the letter now, as [start, end).
@@ -15,20 +18,20 @@ export interface Removal {
   sources: string[];
 }
 
-export interface Edit {
+// A place in the letter as read that is to come out, and what goes there.
+export interface Match {
   start: number;
   end: number;
   put: string;
   sources: string[];
+  // A guess from the word before it, or something that came out earlier. It
+  // gives way where what is in About you now says the same.
+  weak: boolean;
 }
 
-// A letter after a change, what is out of it, and each replacement made to
-// get there, in the order made: where it was in the text at that moment, as
-// [start, end), and the length of what went in.
 export interface ChangedLetter {
   text: string;
   removals: Removal[];
-  moves: [number, number, number][];
 }
 
 // Every place one of these texts stands in the letter, as [start, end).
@@ -40,46 +43,6 @@ export function spansOf(text: string, wanted: string[]): [number, number][] {
     }
   }
   return spans;
-}
-
-// text.slice(start, end), with the removals in it put back.
-function asItWas(text: string, removals: Removal[], start: number, end: number): string {
-  let was = "";
-  let at = start;
-  for (const removal of removals) {
-    was += text.slice(at, removal.start) + removal.original;
-    at = removal.end;
-  }
-  return was + text.slice(at, end);
-}
-
-// One more replacement in the text, made and recorded. One that runs over an
-// earlier removal ("Dear Patient: {{FIRST_NAME}} ..." after "Patient" came
-// out) becomes one removal with it, so putting it back gives what the letter
-// first said. Removals are kept in the order they stand in the letter.
-export function followEdit(text: string, removals: Removal[], edit: Edit): [string, Removal[]] {
-  const touched = removals.filter((one) => one.start < edit.end && one.end > edit.start);
-  const start = Math.min(edit.start, ...touched.map((one) => one.start));
-  const end = Math.max(edit.end, ...touched.map((one) => one.end));
-  const by = edit.put.length - (edit.end - edit.start);
-  const after = text.slice(0, edit.start) + edit.put + text.slice(edit.end);
-  const made: Removal = {
-    start,
-    end: end + by,
-    original: asItWas(text, touched, start, end),
-    replacement: after.slice(start, end + by),
-    sources: Array.from(new Set(touched.flatMap((one) => one.sources).concat(edit.sources))),
-  };
-  return [
-    after,
-    [
-      ...removals.filter((one) => one.end <= start && !touched.includes(one)),
-      made,
-      ...removals
-        .filter((one) => one.start >= end && !touched.includes(one))
-        .map((one) => ({ ...one, start: one.start + by, end: one.end + by })),
-    ],
-  ];
 }
 
 // What one edit changed, taken as one contiguous replacement: [start, end) in
@@ -101,22 +64,30 @@ export function changedPart(before: string, after: string): { was: [number, numb
   return { was: [start, before.length - same], is: [start, after.length - same] };
 }
 
+// Whether most of the shorter of two texts is in the other: one was typed in
+// or cut down, not swapped for another letter.
+export function sameLetter(before: string, after: string): boolean {
+  const { was, is } = changedPart(before, after);
+  const shared = Math.min(was[0] + before.length - was[1], is[0] + after.length - is[1]);
+  return after !== "" && shared * 2 >= Math.min(before.length, after.length);
+}
+
 // The removals still in the letter after the person edited it. One the edit
 // touched, or may have, is theirs now and can't be put back: a guess could
 // put one person's name where another's was.
-export function followTyping(before: string, after: string, removals: Removal[]): Removal[] {
+export function followTyping<T extends { start: number; end: number }>(before: string, after: string, places: T[]): T[] {
   if (before === after) {
-    return removals;
+    return places;
   }
   const [start, end] = changedPart(before, after).was;
   const by = after.length - before.length;
-  return removals
+  return places
     .filter((one) => one.end <= start || one.start >= end)
     .map((one) => (one.end <= start ? one : { ...one, start: one.start + by, end: one.end + by }));
 }
 
-// The removals with start and end where the original of each is, once they
-// are all put back.
+// The removals with start and end where the original of each is, in the
+// letter as read.
 export function whereTheyStood(removals: Removal[]): Removal[] {
   let by = 0;
   return removals.map((one) => {
@@ -126,71 +97,119 @@ export function whereTheyStood(removals: Removal[]): Removal[] {
   });
 }
 
-// The letter with these made in it, given in the order they stand in it.
-export function takeOut(text: string, removals: Removal[], edits: Edit[]): ChangedLetter {
-  const moves: [number, number, number][] = [];
-  // Last first, so the ones before stay where they were.
-  for (const edit of edits.slice().reverse()) {
-    [text, removals] = followEdit(text, removals, edit);
-    moves.push([edit.start, edit.end, edit.put.length]);
-  }
-  return { text, removals, moves };
-}
-
-// The letter with other text in place of some of the removals, and why.
-export function replaceAs(
-  text: string,
-  removals: Removal[],
-  now: (removal: Removal) => { put: string; sources: string[] } | null,
-): ChangedLetter {
-  const made: Removal[] = [];
-  const moves: [number, number, number][] = [];
+// The letter as read.
+export function putAllBack(text: string, removals: Removal[]): string {
   let out = "";
   let at = 0;
   for (const one of removals) {
-    const other = now(one);
-    const replacement = other === null ? one.replacement : other.put;
-    out += text.slice(at, one.start);
-    made.push({
-      ...one,
-      start: out.length,
-      end: out.length + replacement.length,
-      replacement,
-      sources: other === null ? one.sources : other.sources,
-    });
-    out += replacement;
+    out += text.slice(at, one.start) + one.original;
     at = one.end;
-    if (other !== null) {
-      // Last first, so each is where it was before the change.
-      moves.unshift([one.start, one.end, replacement.length]);
+  }
+  return out + text.slice(at);
+}
+
+// The stretches that come out, in order, given every match there is. Matches
+// that overlap come out as one stretch, with what each of them that is not
+// inside another puts there. Of two matches of the same text the first given
+// counts.
+export function joinMatches(text: string, matches: Match[]): Match[] {
+  // A weak one goes where every letter and digit of it is in a sure one.
+  const sure = new Uint8Array(text.length);
+  for (const one of matches) {
+    if (!one.weak) {
+      sure.fill(1, one.start, one.end);
     }
   }
-  return { text: out + text.slice(at), removals: made, moves };
+  const adds = (one: Match): boolean => {
+    for (let at = one.start; at < one.end; at += 1) {
+      if (sure[at] === 0 && /[^\s.,;:'"()/-]/.test(text[at])) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const left = matches.filter((one) => !one.weak || adds(one));
+  // Array.sort keeps the order given where two are equal.
+  left.sort((a, b) => a.start - b.start || b.end - a.end || Number(a.weak) - Number(b.weak));
+  const runs: Match[] = [];
+  for (const one of left) {
+    const last = runs[runs.length - 1];
+    if (last === undefined || one.start >= last.end) {
+      runs.push({ ...one });
+    } else if (one.end > last.end) {
+      last.end = one.end;
+      last.weak = last.weak || one.weak;
+      // "Dear Ann Doe" has put a last name in already when "Doe Smith" is
+      // found as the last name.
+      if (!last.weak || !last.put.includes(one.put)) {
+        last.put += " " + one.put;
+      }
+      last.sources = Array.from(new Set(last.sources.concat(one.sources)));
+    }
+  }
+  return runs;
 }
 
-// The letter with some of the removals put back, and the ones that stay out.
-export function putBack(
-  text: string,
-  removals: Removal[],
-  which: (removal: Removal) => boolean,
-): ChangedLetter {
-  const left: Removal[] = [];
-  // Last first, so each is where it was before the change.
-  const moves = removals
-    .filter(which)
-    .map((one): [number, number, number] => [one.start, one.end, one.original.length])
-    .reverse();
-  let out = "";
-  let at = 0;
-  for (const one of removals) {
-    out += text.slice(at, one.start);
-    at = one.end;
-    if (which(one)) {
-      out += one.original;
+// The letter as read with these stretches out of it, as removals.
+export function asRemovals(read: string, runs: Match[]): Removal[] {
+  let by = 0;
+  return runs.map(({ start, end, put, sources }) => {
+    const at = start + by;
+    by += put.length - (end - start);
+    return { start: at, end: at + put.length, original: read.slice(start, end), replacement: put, sources };
+  });
+}
+
+// Tells where a place in the letter as read is in the letter with these out
+// of it.
+export function placesNow(removals: Removal[]): (index: number) => number {
+  const stood = whereTheyStood(removals);
+  return (index) => {
+    // The last removal that starts before it.
+    let low = 0;
+    let high = stood.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (stood[middle].start < index) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    if (low === 0) {
+      return index;
+    }
+    return index < stood[low - 1].end ? removals[low - 1].end : index - stood[low - 1].end + removals[low - 1].end;
+  };
+}
+
+// The replacements that turn a letter with some removals into the same one
+// with others: where each was, as [start, end), and how long it is now. Last
+// first, so the ones before stay where they were.
+export function movesBetween(before: Removal[], after: Removal[]): [number, number, number][] {
+  const key = (one: Removal): string => `${one.start}:${one.end}:${one.replacement}`;
+  const was = whereTheyStood(before);
+  const is = whereTheyStood(after);
+  const keys = new Set(is.map(key));
+  const both = new Set(was.map(key).filter((one) => keys.has(one)));
+  const changed = was.concat(is).filter((one) => !both.has(key(one)));
+  changed.sort((a, b) => a.start - b.start || a.end - b.end);
+  const spans: [number, number][] = [];
+  for (const one of changed) {
+    const last = spans[spans.length - 1];
+    if (last !== undefined && one.start < last[1]) {
+      last[1] = Math.max(last[1], one.end);
     } else {
-      left.push({ ...one, start: out.length, end: out.length + one.replacement.length });
-      out += one.replacement;
+      spans.push([one.start, one.end]);
     }
   }
-  return { text: out + text.slice(at), removals: left, moves };
+  const placeBefore = placesNow(before);
+  const placeAfter = placesNow(after);
+  return spans
+    .map(([start, end]): [number, number, number] => [
+      placeBefore(start),
+      placeBefore(end),
+      placeAfter(end) - placeAfter(start),
+    ])
+    .reverse();
 }

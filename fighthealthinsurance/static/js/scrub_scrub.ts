@@ -2,70 +2,152 @@ import {
   setLocalStorageItemWithTTL,
   type ScrubberStorageKey,
 } from "./shared";
-import { type ChangedLetter, type Edit, type Removal, spansOf, takeOut } from "./letter_removals";
-import { takeOutRuns, typedValue, typedValueRuns, type TypedValue } from "./typed_value_pattern";
+import { isNotAName } from "./label_words";
+import { asRemovals, type ChangedLetter, joinMatches, type Match, spansOf } from "./letter_removals";
+import { endOfWordAt, findTypedValues, takeOutRuns, typedValue, type TypedValue } from "./typed_value_pattern";
 
+// What may stand between an ID's label and the ID.
+const TO_THE_ID = "(?:\\s*(?:number|no|is|#)\\b)?(?:[\\s:#.=|*()\\-\u2013\u2014]|\\{(?!\\{))*";
+// An ID: something with a digit in it, all of it ("XYZ 123-45-678"), up to a
+// label run together with it ("G123Group ID"), or else one word, which is
+// looked at in idIn.
+const ID_CHARACTER = "(?:(?!group|subscriber|member|patient|dear)[A-Z0-9])";
+const AN_ID =
+  `((?:[A-Z]{1,4}[ /-])?${ID_CHARACTER}*\\d${ID_CHARACTER}*(?:[-/](?:(?=[A-Z]*\\d)${ID_CHARACTER}+|[A-Z]{1,2}\\b))*|[A-Z0-9]+)`;
+
+// A word of a name, accents, hyphens and apostrophes included.
+const NAME_WORD = "[\\w\u00c0-\u024f'\u2019-]+";
+
+// Each finds what comes after a label, its first group. The label stays.
+//
 // The middle column is the storage key, typed so a new rule cannot store
 // under a key that clearFormData does not clear.
 type ScrubRegex = [RegExp, ScrubberStorageKey, string];
 var scrubRegex: ScrubRegex[] = [
+  // "patent" is how a scan often reads "patient".
   [
-    new RegExp("patents?:?\\s+(?<token>\\w+)", "gmi"),
+    new RegExp("pati?ents?:?\\s+(\\w+)", "gmi"),
     "name",
-    "Patient: {{FIRST_NAME}} {{LAST_NAME}}",
+    "{{FIRST_NAME}} {{LAST_NAME}}",
   ],
   [
-    new RegExp("patients?:?\\s+(?<token>\\w+)", "gmi"),
+    new RegExp(
+      "(?:pati?ent|member|subscriber)(?:['\u2019]s)?[ \\t]+name[ \\t]*:\\s*" +
+        `(${NAME_WORD}(?:[ \\t]+[A-Z]\\.?(?!${NAME_WORD}))?(?:[ \\t]+${NAME_WORD})?)`,
+      "gmi",
+    ),
     "name",
-    "Patient: {{FIRST_NAME}} {{LAST_NAME}}",
+    "{{FIRST_NAME}} {{LAST_NAME}}",
   ],
   [
-    new RegExp("member:\\s+(?<token>\\w+)", "gmi"),
+    new RegExp("member:\\s+(\\w+)", "gmi"),
     "name",
-    "Member: {{FIRST_NAME}} {{LAST_NAME}}",
+    "{{FIRST_NAME}} {{LAST_NAME}}",
   ],
   [
-    new RegExp("member:\\s+(?<token>\\w+\\s+\\w+)", "gmi"),
+    new RegExp("dear\\s+(\\w+(?:\\s+\\w+)?)", "gmi"),
     "name",
-    "Member: {{FIRST_NAME}} {{LAST_NAME}}",
+    "{{FIRST_NAME}} {{LAST_NAME}}",
   ],
   [
-    new RegExp("dear\\s+(?<token>\\w+\\s+\\w+)", "gmi"),
-    "name",
-    "Dear {{FIRST_NAME}} {{LAST_NAME}}",
-  ],
-  [
-    new RegExp("dear\\s+(?<token>\\w+\\s+\\w+)\\s*\.?\\w+", "gmi"),
-    "name",
-    "Dear {{FIRST_NAME}} {{LAST_NAME}}",
-  ],
-  [new RegExp("dear\\s+(?<token>\\w+)", "gmi"), "name", "Dear {{FIRST_NAME}} {{LAST_NAME}}"],
-  [
-    new RegExp("Subscriber\\s*ID\\s*(?!\\{\\{).?\\s*(?!\\{\\{).?\\s*(?<token>\\w+)", "gmi"),
+    new RegExp("subscriber\\s*(?:id|number)" + TO_THE_ID + AN_ID, "gmi"),
     "subscriber_id",
-    "Subscriber ID: {{SCSID}}",
+    "{{SCSID}}",
   ],
   [
-    new RegExp("Group\\s*ID\\s*(?!\\{\\{).?\\s*(?!\\{\\{).?\\s*(?<token>\\w+)", "gmi"),
+    new RegExp("group\\s*(?:id|number)" + TO_THE_ID + AN_ID, "gmi"),
     "group_id",
-    "Group ID: {{GPID}}",
+    "{{GPID}}",
   ],
   [
-    new RegExp("Group\\s*(?!\\{\\{).?\\s*:\\s*(?<token>\\w+)", "gmi"),
+    new RegExp("group\\s*[#.]?\\s*:\\s*" + AN_ID, "gmi"),
     "group_id",
-    "Group ID: {{GPID}}",
-  ],
-  [
-    new RegExp("Subscriber\\s*number\\s*(?!\\{\\{).?\\s*(?!\\{\\{).?\\s*(?<token>\\w+)", "gmi"),
-    "subscriber_id",
-    "Subscriber ID: {{SCSID}}",
-  ],
-  [
-    new RegExp("Group\\s*number\\s*(?!\\{\\{).?\\s*(?!\\{\\{).?\\s*(?<token>\\w+)", "gmi"),
-    "group_id",
-    "Group ID: {{GPID}}",
+    "{{GPID}}",
   ],
 ];
+
+// Whether a label is one, not the end of "inpatient" or "endear". Scans run
+// lines together, so "Ref G12Patient: Ann" and "PartDear Ann" count too.
+function startsALabel(text: string, index: number): boolean {
+  const before = text.slice(Math.max(0, index - 3), index);
+  return !/(?:in|out)$/i.test(before) && (!/[A-Za-z\u00c0-\u024f]$/.test(before) || /^[A-Z][a-z]/.test(text.slice(index)));
+}
+
+// The part of what follows a label that may be a name, as [start, end), or
+// null: without the words at either end that are nobody's ("Dear Mr Doe",
+// "Dear Ann" with "Your claim" on the next line) or that the person put back.
+function nameIn(
+  text: string,
+  start: number,
+  end: number,
+  label: string,
+  leftIn: (start: number, end: number) => boolean,
+): [number, number] | null {
+  // "Patient name:" with "Claim 627012" on the next line.
+  const isNumber = (word: string): boolean => /name[ \t]*:/i.test(label) && /^\d+$/.test(word);
+  const words = Array.from(text.slice(start, end).matchAll(new RegExp(NAME_WORD, "g")))
+    .map((word): [number, number] => [start + word.index, endOfWordAt(text, start + word.index + word[0].length)])
+    .filter(
+      // "Patient Bill of Rights"
+      ([from, to]) =>
+        !leftIn(from, to) &&
+        !isNumber(text.slice(from, to)) &&
+        !isNotAName(text.slice(from, to), label) &&
+        (/^dear/i.test(label) || !/^[ \t]+of\b/i.test(text.slice(to, to + 9))),
+    );
+  return words.length === 0 ? null : [words[0][0], words[words.length - 1][1]];
+}
+
+// The ID after a label, or null for the rest of a sentence ("the group
+// number on your card") and for a company ("Group: Acme"). One with no digit
+// in it is one only in capitals, on the same line as "ID:" or "number:".
+function idIn(text: string, from: number, start: number, end: number): [number, number] | null {
+  const said = text.slice(start, end);
+  if (/\d/.test(said)) {
+    return /^[A-Za-z]*[a-z][A-Za-z]* /.test(said) ? null : [start, /[A-Za-z0-9]/.test(text.charAt(end)) ? end : endOfWordAt(text, end)];
+  }
+  const label = text.slice(from, start);
+  const named = /(?:id|number)[^\n]*[:#][^\n]*$/i.test(label);
+  return named && /^[A-Z]{3,}$/.test(said) && !isNotAName(said, label) ? [start, endOfWordAt(text, end)] : null;
+}
+
+// What the label rules find. The first of each kind is kept in the browser
+// for the finished appeal.
+function labelMatches(text: string, leftIn: (start: number, end: number) => boolean): Match[] {
+  const matches: Match[] = [];
+  for (let i = 0; i < scrubRegex.length; i++) {
+    const isName = scrubRegex[i][1] === "name";
+    let stored = false;
+    for (const match of Array.from(text.matchAll(scrubRegex[i][0]))) {
+      const end = match.index + match[0].length;
+      const start = end - match[1].length;
+      if (isName && !startsALabel(text, match.index)) {
+        continue;
+      }
+      const span = isName ? nameIn(text, start, end, match[0], leftIn) : idIn(text, match.index, start, end);
+      if (span === null || leftIn(span[0], span[1])) {
+        continue;
+      }
+      matches.push({ start: span[0], end: span[1], put: scrubRegex[i][2], sources: [scrubRegex[i][1]], weak: isName });
+      if (stored) {
+        continue;
+      }
+      stored = true;
+      // Don't log the match itself -- it is the patient name/ID being scrubbed.
+      console.debug("scrub: rule matched, storing under", scrubRegex[i][1]);
+      // Through the same helper as every other field on the page, so this
+      // respects the "Remember form data" setting and carries the same
+      // expiry. A bare setItem here wrote the name or the member id to the
+      // browser whatever the person had chosen.
+      try {
+        setLocalStorageItemWithTTL(scrubRegex[i][1], text.slice(span[0], span[1]));
+      } catch {
+        // Full storage: not remembered, but it still comes out of the letter.
+      }
+    }
+  }
+  return matches;
+}
 
 // Mapping from store_* input IDs to {{PLACEHOLDER}} format
 const storeIdToPlaceholder: Record<string, string> = {
@@ -108,13 +190,6 @@ function leftInTheLetter(node: HTMLInputElement): boolean {
 function removedFromTheLetter(node: HTMLInputElement): boolean {
   return (node.id.startsWith("store_") || node.id === "email") && typedIn(node);
 }
-
-// "the patient has tried" and "your inpatient stay" are prose, not a name
-// after a label: no colon, and a word in lower case after it. The "patient"
-// rules took "has" for a name, which was bearable behind a button and is not
-// now that every letter goes through them. A name the person typed comes out
-// of such a sentence all the same, as a typed value.
-const PATIENT_IN_PROSE = new RegExp("^[Pp][Aa][Tt][Ii]?[Ee][Nn][Tt][Ss]?\\s+\\p{Ll}", "u");
 
 // What is typed on the page now, as it is looked for in the letter.
 interface TypedFields {
@@ -162,40 +237,13 @@ function typedFields(): TypedFields {
   return { values: reservedTokens, sources };
 }
 
-// Where the text holds what is typed on the page now, and what goes there.
-// Nothing that lies in one of the `kept` texts.
-export function typedEdits(text: string, kept: string[] = [], fields: TypedFields = typedFields()): Edit[] {
-  const leaveIn = spansOf(text, kept);
-  return typedValueRuns(text, fields.values)
-    .filter((run) => !leaveIn.some(([from, to]) => from <= run.start && run.end <= to))
-    .map((run) => ({
-      start: run.start,
-      end: run.end,
-      put: run.placeholders.join(" "),
-      sources: run.values.flatMap((value) => fields.sources[value]),
-    }));
-}
-
 // The letter with the personal details that can be found in it taken out:
-// what follows a label ("Dear", "Patient:", "Group ID"), then what the
-// person typed in About you. Each one is added to `removals`, which says
-// where it now is in the text, so it can be shown and put back. Nothing that
-// lies in one of the `kept` texts, the ones the person put back, comes out.
-export function scrubLetter(
-  text: string,
-  earlier: Removal[] = [],
-  kept: string[] = [],
-): ChangedLetter {
-  let removals = earlier;
-  const moves: [number, number, number][] = [];
-  // Notes replacements made in one go in the text as it was before them.
-  // The text itself is changed with replace(), which is what
-  // tests/js/scrub_differential.cjs follows it by.
-  const record = (before: string, edits: Edit[]): void => {
-    const changed = takeOut(before, removals, edits);
-    removals = changed.removals;
-    moves.push(...changed.moves);
-  };
+// what the person typed in About you, what follows a label ("Dear",
+// "Patient:", "Group ID"), and what `earlier` says came out before. The text
+// is the letter as read, and all of them are looked for in it before any is
+// taken out. Nothing that lies in one of the `kept` texts, the ones the
+// person put back, comes out.
+export function scrubLetter(text: string, kept: string[] = [], earlier: Match[] = []): ChangedLetter {
   const fields = typedFields();
   // Log only sizes: the raw text and the reserved-token regexes contain PII.
   console.debug(
@@ -206,48 +254,28 @@ export function scrubLetter(
     "rules",
     scrubRegex.length,
   );
-  for (let i = 0; i < scrubRegex.length; i++) {
-    const before = text;
-    const leaveIn = spansOf(before, kept);
-    const taken: { start: number; end: number }[] = [];
-    // The matches, each with its label rule's token.
-    const found: [string, string][] = [];
-    text = before.replace(scrubRegex[i][0], (matched: string, token: string, start: number) => {
-      const end = start + matched.length;
-      if (PATIENT_IN_PROSE.test(matched) || leaveIn.some(([from, to]) => from <= start && end <= to)) {
-        return matched;
-      }
-      found.push([matched, token]);
-      taken.push({ start, end });
-      return scrubRegex[i][2];
-    });
-    record(
-      before,
-      taken.map((span) => ({ ...span, put: scrubRegex[i][2], sources: [scrubRegex[i][1]] })),
-    );
-    const match = found[0];
-    if (match !== undefined) {
-      // Don't log the match itself -- it is the patient name/ID being scrubbed.
-      console.debug("scrub: rule matched, storing under", scrubRegex[i][1]);
-      // Through the same helper as every other field on the page, so this
-      // respects the "Remember form data" setting and carries the same
-      // expiry. A bare setItem here wrote the name or the member id to the
-      // browser whatever the person had chosen.
-      try {
-        setLocalStorageItemWithTTL(scrubRegex[i][1], match[1]);
-      } catch {
-        // Full storage: not remembered, but it still comes out of the letter.
-      }
-    }
-  }
-  // Each value is looked for in the letter as the labels left it, and a
-  // match never ends inside a word, so a placeholder no longer needs a space
-  // in front of it to keep it off the rest of a word it was cut out of.
-  const edits = typedEdits(text, kept, fields);
-  record(text, edits);
-  text = takeOutRuns(
-    text,
-    edits.map(({ start, end, put }) => ({ start, end, placeholders: [put] })),
+  const keptSpans = spansOf(text, kept);
+  const leftIn = (start: number, end: number): boolean =>
+    keptSpans.some(([from, to]) => from <= start && end <= to);
+  const typed = findTypedValues(text, fields.values).map(
+    ({ start, end, value }): Match => ({
+      start,
+      end,
+      put: fields.values[value][1],
+      sources: fields.sources[value],
+      weak: false,
+    }),
   );
-  return { text, removals, moves };
+  const matches = labelMatches(text, leftIn)
+    .concat(typed, earlier)
+    .filter((one) => !leftIn(one.start, one.end));
+  const runs = joinMatches(text, matches);
+  return {
+    // With replace(), which is what tests/js/scrub_differential.cjs follows.
+    text: takeOutRuns(
+      text,
+      runs.map(({ start, end, put }) => ({ start, end, placeholders: [put] })),
+    ),
+    removals: asRemovals(text, runs),
+  };
 }

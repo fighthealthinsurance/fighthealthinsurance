@@ -10,24 +10,26 @@
 //
 // What the person puts back stays: that text is not taken out again until
 // they ask for it, or until most of the letter is replaced by another one.
-// Clearing or correcting an About you box puts nothing back, since that
-// could return a name to the letter unseen.
+// Clearing or correcting an About you box puts nothing back but words like
+// "a" and "the", since that could return a name to the letter unseen.
 
+import { isOrdinaryWord } from "./label_words";
 import {
   changedPart,
   type ChangedLetter,
-  type Edit,
   followTyping,
-  putBack,
-  replaceAs,
+  type Match,
+  movesBetween,
+  placesNow,
+  putAllBack,
   type Removal,
+  sameLetter,
   spansOf,
-  takeOut,
   whereTheyStood,
 } from "./letter_removals";
-import { scrubLetter, typedEdits } from "./scrub_scrub";
-import { setLocalStorageItemWithTTL } from "./shared";
-import { type TypedValue, typedValue, typedValueRuns } from "./typed_value_pattern";
+import { scrubLetter } from "./scrub_scrub";
+import { getLocalStorageItemWithTTL, setLocalStorageItemWithTTL } from "./shared";
+import { countPlaceholders, findTypedValues, type TypedValue, typedValue } from "./typed_value_pattern";
 
 // Called for each stretch of the letter this changes: where it was, how long
 // it is now, and the whole letter after.
@@ -57,13 +59,61 @@ let onEdit: EditListener = () => undefined;
 let removals: Removal[] = [];
 // Texts the person put back.
 let kept: string[] = [];
-// Each different text that was put back, by the person or for the on-device
-// model's pass, and what it came out as. The About you box it was typed in
-// may say something else by the time it has to come out again.
-let known: Removal[] = [];
+// Each different text that has come out, by what the letter said, and what
+// it came out as last. The About you box it was typed in may say something
+// else by the time it has to come out again.
+let known = new Map<string, What>();
 // The letter as this module last saw it.
 let lastSeen = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
+
+type What = Pick<Removal, "replacement" | "sources">;
+
+// Where the put back texts are kept, so a reload does not take them out
+// again. They are in the letter the browser keeps anyway. Under store_, which
+// "Remember what I typed" clears.
+const KEPT_KEY = "store_put_back";
+let keptIsStored = false;
+
+// Tells one letter from another without a second copy of it.
+function fingerprint(text: string): string {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+  }
+  return `${text.length}:${hash}`;
+}
+
+function storeKept(): void {
+  if (kept.length === 0 && !keptIsStored) {
+    return;
+  }
+  keptIsStored = kept.length > 0;
+  const texts = kept.map((text) => ({ text, was: known.get(text) }));
+  try {
+    setLocalStorageItemWithTTL(KEPT_KEY, JSON.stringify({ letter: fingerprint(lastSeen), texts }));
+  } catch {
+    // Full storage: remembered until the page is left.
+  }
+}
+
+function restoreKept(): void {
+  try {
+    const stored = JSON.parse(getLocalStorageItemWithTTL(KEPT_KEY) ?? "null");
+    if (stored === null || stored.letter !== fingerprint(lastSeen)) {
+      return;
+    }
+    for (const { text, was } of stored.texts as { text: string; was?: What }[]) {
+      kept.push(text);
+      if (was !== undefined) {
+        known.set(text, was);
+      }
+    }
+    keptIsStored = true;
+  } catch {
+    // Not in a shape this page wrote.
+  }
+}
 
 // Brings the removals up to date with what was typed since.
 function catchUp(box: HTMLTextAreaElement): void {
@@ -73,31 +123,42 @@ function catchUp(box: HTMLTextAreaElement): void {
   }
   removals = followTyping(lastSeen, now, removals);
   // Another letter: what was put back in the last one says nothing of it.
-  if (!sharesHalf(lastSeen, now)) {
+  if (!sameLetter(lastSeen, now)) {
     kept = [];
-    known = [];
+    known = new Map();
   }
   lastSeen = now;
+  storeKept();
 }
 
-// Whether at least half of the text before is still at the start or the end
-// of the text after.
-function sharesHalf(before: string, after: string): boolean {
-  const shortest = Math.min(before.length, after.length);
-  let same = 0;
-  while (same < shortest && before[same] === after[same]) {
-    same += 1;
+// The letter as it was read, with every detail in it. For finding who it is
+// about, which the letter in the box may no longer say.
+export function letterAsRead(box: HTMLTextAreaElement): string {
+  if (letter !== box) {
+    return box.value;
   }
-  let tail = 0;
-  while (tail < shortest - same && before[before.length - 1 - tail] === after[after.length - 1 - tail]) {
-    tail += 1;
+  catchUp(box);
+  return putAllBack(box.value, removals);
+}
+
+// Adds the text of a file to the end of the letter. That is not an edit of
+// what is there, which it would look like together with the next keystroke.
+export function whileAdding(add: () => void): void {
+  if (letter === null) {
+    add();
+    return;
   }
-  return (same + tail) * 2 >= before.length;
+  catchUp(letter);
+  add();
+  lastSeen = letter.value;
+  historyIsOurs = true;
 }
 
 // Puts a changed letter in the box, with the scroll and the cursor where
-// they were, and keeps it the way typing is kept.
+// they were, and keeps it the way typing is kept. Both the letter that is
+// there and the new one are the same as read.
 function apply(box: HTMLTextAreaElement, changed: ChangedLetter): void {
+  const moves = movesBetween(removals, changed.removals);
   removals = changed.removals;
   if (changed.text === box.value) {
     return;
@@ -107,7 +168,8 @@ function apply(box: HTMLTextAreaElement, changed: ChangedLetter): void {
   const cursor = [box.selectionStart, box.selectionEnd];
   box.value = changed.text;
   lastSeen = changed.text;
-  for (const [start, end, length] of changed.moves) {
+  historyIsOurs = true;
+  for (const [start, end, length] of moves) {
     onEdit(start, end, length, changed.text);
     for (const i of [0, 1]) {
       if (cursor[i] >= end) {
@@ -121,20 +183,48 @@ function apply(box: HTMLTextAreaElement, changed: ChangedLetter): void {
     box.setSelectionRange(cursor[0], cursor[1]);
   }
   box.scrollTop = scrolled;
+  storeLetter(box);
+}
+
+function storeLetter(box: HTMLTextAreaElement): void {
   try {
-    setLocalStorageItemWithTTL(box.id, changed.text);
+    setLocalStorageItemWithTTL(box.id, box.value);
   } catch {
     // Full storage: the letter on the page is changed all the same.
   }
 }
 
-// What a removed text comes out as, going by About you now, where that is
-// something else. A last name first typed in the first name box is out as
-// {{FIRST_NAME}}, and the finished appeal would have the first name there.
-function asTypedNow(one: Removal): { put: string; sources: string[] } | null {
-  const found = typedEdits(one.original);
-  const whole = found.length === 1 && found[0].start === 0 && found[0].end === one.original.length;
-  return whole && found[0].put !== one.replacement ? found[0] : null;
+// Whether an About you box, rather than a label, is why this came out.
+function wasTyped(one: Pick<Removal, "sources">): boolean {
+  return one.sources.some((source) => source === "email" || source.startsWith("store_"));
+}
+
+// What is out of the letter goes out again whatever About you says now,
+// except the ordinary words a half typed name took: "A" on the way to "Ann".
+// Those stay out only while a box still says so.
+function earlier(stood: Removal[]): Match[] {
+  return stood
+    .filter((one) => !(wasTyped(one) && isOrdinaryWord(one.original)))
+    .map(({ start, end, replacement, sources }) => ({ start, end, put: replacement, sources, weak: true }));
+}
+
+// Takes out what can be found in the letter as read, and these.
+function takeOutOf(box: HTMLTextAreaElement, read: string, these: Match[]): void {
+  const changed = scrubLetter(read, kept, these);
+  apply(box, changed);
+  for (const one of removals) {
+    known.set(one.original, one);
+  }
+  // One that came out in parts this time ("Ann Doe", first typed in one box)
+  // is known by those from now on.
+  const place = placesNow(removals);
+  for (const one of these) {
+    const now = changed.text.slice(place(one.start), place(one.end));
+    const original = read.slice(one.start, one.end);
+    if (now !== original && known.has(original) && countPlaceholders(now) > 0) {
+      known.set(original, { ...(known.get(original) as What), replacement: now });
+    }
+  }
 }
 
 // Takes out what can be found now.
@@ -148,8 +238,8 @@ export function takeOutDetails(): void {
     return;
   }
   catchUp(box);
-  apply(box, replaceAs(box.value, removals, asTypedNow));
-  apply(box, scrubLetter(box.value, removals, kept));
+  takeOutOf(box, putAllBack(box.value, removals), earlier(whereTheyStood(removals)));
+  storeKept();
   show();
 }
 
@@ -160,38 +250,25 @@ function takeOutSoon(): void {
   timer = setTimeout(takeOutDetails, AFTER_THE_PRESS_MS);
 }
 
-function remember(these: Removal[]): void {
-  for (const one of these) {
-    if (!known.some((other) => other.original === one.original && other.replacement === one.replacement)) {
-      known.push(one);
-    }
-  }
-}
-
-// Where these texts stand in the letter, to come out as they did before. Not
-// inside something About you has now ("Doe" in the street "5 Doe St"): that
-// comes out whole, in the pass that follows.
-function foundAgain(text: string, these: Removal[]): Edit[] {
+// Where these texts are in the letter as read, to come out as they did
+// before. IDs are left to their label: "55" alone may be anything.
+function foundAgain(read: string, these: [string, What][]): Match[] {
   const values: [TypedValue, string][] = [];
   const sources: string[][] = [];
-  for (const one of these) {
-    const value = typedValue(one.original);
-    if (value !== null) {
+  for (const [original, one] of these) {
+    const value = typedValue(original);
+    if (value !== null && (wasTyped(one) || one.sources.includes("name"))) {
       values.push([value, one.replacement]);
       sources.push(one.sources);
     }
   }
-  const leaveIn = spansOf(text, kept).concat(
-    typedEdits(text, kept).map((run): [number, number] => [run.start, run.end]),
-  );
-  return typedValueRuns(text, values)
-    .filter((run) => !leaveIn.some(([from, to]) => from <= run.start && run.end <= to))
-    .map((run) => ({
-      start: run.start,
-      end: run.end,
-      put: run.placeholders.join(" "),
-      sources: run.values.flatMap((value) => sources[value]),
-    }));
+  return findTypedValues(read, values).map(({ start, end, value }) => ({
+    start,
+    end,
+    put: values[value][1],
+    sources: sources[value],
+    weak: true,
+  }));
 }
 
 // Does something to the letter as it was read, with every detail back in it
@@ -208,36 +285,114 @@ export function withDetailsPutBack(work: () => void): void {
   }
   catchUp(box);
   const stood = whereTheyStood(removals);
-  remember(removals);
-  apply(box, putBack(box.value, removals, () => true));
-  const before = box.value;
+  const before = putAllBack(box.value, removals);
+  apply(box, { text: before, removals: [] });
   try {
     work();
   } finally {
-    const now = box.value;
-    const again: Edit[] = followTyping(before, now, stood).map((one) => ({
-      start: one.start,
-      end: one.end,
-      put: one.replacement,
-      sources: one.sources,
-    }));
-    if (now !== before) {
-      const [start, end] = changedPart(before, now).is;
-      const inTheNewText = foundAgain(now, known).filter(
-        (run) =>
-          run.start < end && run.end > start && !again.some((one) => one.start < run.end && one.end > run.start),
-      );
-      again.push(...inTheNewText);
-      again.sort((a, b) => a.start - b.start);
-    }
     // The model's reading of a page is not another letter, and its Undo
     // brings the old text back, so what is known, and what the person put
     // back, stay as they were.
-    const still = { known, kept };
-    catchUp(box);
-    ({ known, kept } = still);
-    apply(box, takeOut(now, [], again));
-    takeOutDetails();
+    const now = box.value;
+    lastSeen = now;
+    const again = earlier(followTyping(before, now, stood));
+    if (now !== before) {
+      const [start, end] = changedPart(before, now).is;
+      const typed = Array.from(known).filter(([text, one]) => wasTyped(one) && !isOrdinaryWord(text));
+      again.push(...foundAgain(now, typed).filter((one) => one.start < end && one.end > start));
+      if (!steppingBack) {
+        undone = [];
+        done = [];
+      }
+    }
+    takeOutOf(box, now, again);
+    storeLetter(box);
+    storeKept();
+    show();
+  }
+}
+
+// ---- Undo in the letter box
+//
+// Setting the box's value, as every pass does, breaks the browser's undo:
+// Ctrl+Z in the letter then does nothing there, or empties the box typed in
+// last. So the person's edits are noted as they make them, and once a script
+// has written to the box Ctrl+Z goes by these. Kept as they are in the letter
+// as read, so undoing one brings back no detail that has come out since.
+interface Step {
+  at: number;
+  was: string;
+  now: string;
+  when: number;
+}
+const MOST_STEPS = 200;
+const ONE_STEP_MS = 1000;
+let done: Step[] = [];
+let undone: Step[] = [];
+let historyIsOurs = false;
+let steppingBack = false;
+
+function noteStep(before: string, after: string): void {
+  if (before === after) {
+    return;
+  }
+  const { was, is } = changedPart(before, after);
+  const step: Step = {
+    at: was[0],
+    was: before.slice(was[0], was[1]),
+    now: after.slice(is[0], is[1]),
+    when: Date.now(),
+  };
+  undone = [];
+  const last = done[done.length - 1];
+  const goesOn = last !== undefined && step.when - last.when < ONE_STEP_MS;
+  if (goesOn && step.was === "" && step.now.length === 1 && step.at === last.at + last.now.length) {
+    last.now += step.now;
+    last.when = step.when;
+  } else if (goesOn && step.now === "" && last.now === "" && step.at + step.was.length === last.at) {
+    last.at = step.at;
+    last.was = step.was + last.was;
+    last.when = step.when;
+  } else {
+    done.push(step);
+    done = done.slice(-MOST_STEPS);
+  }
+}
+
+function stepBack(box: HTMLTextAreaElement, from: Step[], to: Step[]): void {
+  const step = from.pop();
+  if (step === undefined) {
+    return;
+  }
+  const read = letterAsRead(box);
+  if (read.slice(step.at, step.at + step.now.length) !== step.now) {
+    return;
+  }
+  to.push({ at: step.at, was: step.now, now: step.was, when: 0 });
+  steppingBack = true;
+  try {
+    withDetailsPutBack(() => {
+      box.value = read.slice(0, step.at) + step.was + read.slice(step.at + step.now.length);
+      // To the rest of the page it is an edit of the person's.
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  } finally {
+    steppingBack = false;
+  }
+  const cursor = placesNow(removals)(step.at + step.was.length);
+  box.setSelectionRange(cursor, cursor);
+}
+
+function onKey(box: HTMLTextAreaElement, event: KeyboardEvent): void {
+  const key = event.key.toLowerCase();
+  if (!historyIsOurs || !(event.ctrlKey || event.metaKey) || event.altKey || (key !== "z" && key !== "y")) {
+    return;
+  }
+  event.preventDefault();
+  if (key === "y" || event.shiftKey) {
+    stepBack(box, undone, done);
+  } else {
+    stepBack(box, done, undone);
   }
 }
 
@@ -303,9 +458,7 @@ function removedRow(text: string, original: string, group: Removal[]): HTMLEleme
       }
       catchUp(box);
       kept.push(original);
-      remember(group);
-      apply(box, putBack(box.value, removals, (one) => one.original === original));
-      show();
+      takeOutDetails();
     }),
   );
   return row;
@@ -325,12 +478,12 @@ function keptRow(original: string): HTMLElement {
       }
       catchUp(box);
       kept = kept.filter((one) => one !== original);
-      const these = known.filter((one) => one.original === original);
-      const clear = foundAgain(box.value, these).filter(
-        (run) => !removals.some((one) => one.start < run.end && one.end > run.start),
-      );
-      apply(box, takeOut(box.value, removals, clear));
-      takeOutDetails();
+      const was = known.get(original);
+      const read = putAllBack(box.value, removals);
+      const again = was === undefined ? [] : foundAgain(read, [[original, was]]);
+      takeOutOf(box, read, earlier(whereTheyStood(removals)).concat(again));
+      storeKept();
+      show();
     }),
   );
   return row;
@@ -347,10 +500,14 @@ function show(): void {
   const text = letter.value;
   const putBackHere = kept.filter((one) => spansOf(text, [one]).length > 0);
   const count = removals.length;
-  const words =
-    count > 0
-      ? `${count} personal ${count === 1 ? "detail" : "details"} removed from your letter.`
-      : "Nothing removed from your letter yet.";
+  // Ones with no record here: there when the page opened, or in a line the
+  // person has edited since.
+  const others = countPlaceholders(text) - countPlaceholders(removals.map((one) => one.replacement).join(" "));
+  const removed =
+    count > 0 ? `${count} personal ${count === 1 ? "detail" : "details"} removed from your letter.` : "";
+  const already =
+    others > 0 ? `${others} ${others === 1 ? "placeholder was" : "placeholders were"} already in your letter.` : "";
+  const words = [removed, already].filter((one) => one !== "").join(" ") || "Nothing removed from your letter yet.";
   // A live region: the same words again are not read out again.
   if (status.textContent !== words) {
     status.textContent = words;
@@ -406,10 +563,18 @@ export function setupRemoval(box: HTMLTextAreaElement, listener: EditListener): 
   letter = box;
   onEdit = listener;
   lastSeen = box.value;
+  restoreKept();
   setupPanel();
   // At each edit, so each is followed on its own: two edits seen as one
   // would cover everything between them.
-  box.addEventListener("input", () => catchUp(box));
+  box.addEventListener("input", () => {
+    if (!steppingBack) {
+      const before = putAllBack(lastSeen, removals);
+      catchUp(box);
+      noteStep(before, putAllBack(box.value, removals));
+    }
+  });
+  box.addEventListener("keydown", (event) => onKey(box, event));
   box.addEventListener("change", takeOutSoon);
   document.querySelectorAll("input").forEach((input) => {
     if (input.id.startsWith("store_") || input.id === "email") {

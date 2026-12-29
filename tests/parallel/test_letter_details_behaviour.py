@@ -1148,13 +1148,13 @@ def test_the_page_watches_the_box_after_both_restores():
     """What this browser kept for About you is in its fields before the
     letter is looked at, so it is never written over."""
     setup = _js_function((JS / "scrub.ts").read_text(), "function setupScrub")
-    watch = setup.index("watchLetterForDetails(letterBox, setLocalStorageItemWithTTL);")
+    watch = setup.index("watchLetterForDetails(letterBox, setLocalStorageItemWithTTL, letterAsRead);")
     assert setup.index("nodes.forEach(handleStorage);") < watch, setup
     assert setup.index("textareas.forEach") < watch, setup
     # And before the file button, Remove personal details and the submit
     # check, which a failed fill must not keep from being wired up.
     assert re.search(
-        r"try \{\s*watchLetterForDetails\(letterBox, setLocalStorageItemWithTTL\);"
+        r"try \{\s*watchLetterForDetails\(letterBox, setLocalStorageItemWithTTL, letterAsRead\);"
         r"\s*\} catch",
         setup,
     ), setup
@@ -1163,7 +1163,7 @@ def test_the_page_watches_the_box_after_both_restores():
 def test_a_file_read_here_fills_once_its_current_selection_is_done():
     reader = _js_function((JS / "scrub.ts").read_text(), "const recognizeEvent")
     fill = reader.index(
-        "fillDetailsFromLetter(textarea.value, setLocalStorageItemWithTTL);"
+        "fillDetailsFromLetter(letterAsRead(textarea), setLocalStorageItemWithTTL);"
     )
     assert reader.index("endOcr(selection);") < fill, reader
     superseded = reader.index("if (selection !== latestOcrSelection) {")

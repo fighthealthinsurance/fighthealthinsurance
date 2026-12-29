@@ -2,7 +2,7 @@ import { storeLocal, storeTextareaLocal, getLocalStorageItemWithTTL, setLocalSto
 
 import { type OnDeviceRead, containsNormalised, isAdvancedOCREnabled, recognize } from "./scrub_ocr";
 
-import { setupRemoval, takeOutDetails, withDetailsPutBack } from "./personal_details";
+import { letterAsRead, setupRemoval, takeOutDetails, whileAdding, withDetailsPutBack } from "./personal_details";
 
 import { setupSubmitBar } from "./submit_bar";
 
@@ -166,7 +166,9 @@ const recognizeEvent = async function (evt: Event) {
     // so the append lands on positions that are current.
     syncTracker(textarea.value);
     const wasLength = textarea.value.length;
-    addText(text);
+    whileAdding(() => {
+      addText(text);
+    });
     noteProgrammaticAppend(chunk, wasLength, textarea.value);
     pieces.push({ text, read });
   };
@@ -203,7 +205,7 @@ const recognizeEvent = async function (evt: Event) {
   // on-device model still run if the fill fails.
   if (ocrChars > 0) {
     try {
-      fillDetailsFromLetter(textarea.value, setLocalStorageItemWithTTL);
+      fillDetailsFromLetter(letterAsRead(textarea), setLocalStorageItemWithTTL);
     } catch (error) {
       noteAboutYouNotFilled(error);
     }
@@ -817,7 +819,7 @@ function setupScrub(): void {
   const letterBox = document.getElementById("denial_text") as HTMLTextAreaElement | null;
   if (letterBox != null) {
     try {
-      watchLetterForDetails(letterBox, setLocalStorageItemWithTTL);
+      watchLetterForDetails(letterBox, setLocalStorageItemWithTTL, letterAsRead);
     } catch (error) {
       noteAboutYouNotFilled(error);
     }

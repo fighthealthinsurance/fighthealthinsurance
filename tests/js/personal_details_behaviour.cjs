@@ -15,6 +15,11 @@
 //   ["press", label, about] a button in the list, by its accessible name
 //   ["swap", from, to]      the on-device model's pass: with every detail put
 //                           back, `from` in the letter becomes `to`
+//   ["append", text]        the text of a file is added to the letter
+//   ["fill"]                About you is filled in from the letter as read
+//   ["undo"], ["redo"]      Ctrl+Z and Ctrl+Y in the letter
+// `stored` ({key: raw string}) is what the browser kept from an earlier visit;
+// what it holds in the end is reported the same way.
 
 const path = require('path');
 const Module = require('module');
@@ -44,7 +49,7 @@ const logs = [];
 for (const level of ['debug', 'log', 'info', 'warn', 'error']) {
   console[level] = (...args) => logs.push(args.map(String).join(' '));
 }
-const store = new Map();
+const store = new Map(Object.entries(spec.stored || {}));
 global.window.localStorage = {
   getItem: (key) => (store.has(key) ? store.get(key) : null),
   setItem: (key, value) => store.set(key, String(value)),
@@ -59,6 +64,7 @@ Module._load = function (request, ...rest) {
 
 const doc = page.document;
 const box = doc.getElementById('denial_text');
+box.dispatchEvent = (event) => box.dispatch(event.type, event);
 box.value = spec.letter;
 for (const input of doc.querySelectorAll('input')) {
   input.value = (spec.typed || {})[input.id] || '';
@@ -77,6 +83,7 @@ function now() {
     status: doc.getElementById('personal_details_status').textContent,
     review: doc.getElementById('personal_details_review').hidden !== true,
     rows: list.querySelectorAll('li').map((row) => row.textContent),
+    fields: Object.fromEntries(doc.querySelectorAll('input').map((input) => [input.id, input.value])),
   };
 }
 
@@ -102,9 +109,26 @@ for (const [what, one, two] of spec.steps || []) {
       if (box.value.indexOf(one) < 0) throw new Error('not as it was read: ' + box.value);
       box.value = box.value.split(one).join(two);
     });
+  } else if (what === 'append') {
+    details.whileAdding(() => {
+      box.value += one;
+    });
+  } else if (what === 'fill') {
+    require(path.join(path.dirname(path.resolve(modulePath)), 'letter_details.js')).fillDetailsFromLetter(
+      details.letterAsRead(box),
+      () => undefined,
+    );
+    page.clock.advance(1000);
+  } else if (what === 'undo' || what === 'redo') {
+    let handled = false;
+    const preventDefault = () => {
+      handled = true;
+    };
+    box.dispatch('keydown', {key: what === 'undo' ? 'z' : 'y', ctrlKey: true, preventDefault});
+    if (!handled) throw new Error('left to the browser: ' + what);
   } else {
     throw new Error('unknown step ' + what);
   }
   states.push(now());
 }
-process.stdout.write(JSON.stringify({states, edits, logs}) + '\n');
+process.stdout.write(JSON.stringify({states, edits, logs, store: Object.fromEntries(store)}) + '\n');
