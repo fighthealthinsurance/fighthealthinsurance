@@ -297,6 +297,7 @@
                     </form>
                     <p class="dw-note" id="zip-status" role="status" aria-live="polite">Type a five-digit ZIP code.</p>
                     <ul class="dw-list" id="zip-results"></ul>
+                    {% include "partials/lookup_feedback.html" with lookup="practice-zips" %}
                     <p class="dw-note" id="zip-source"><span>(Tracker, Brown University, 2026. How sure: low for one ZIP code. A record is one location for one kind of care in the year of a deal)</span></p>
                     <noscript><p class="dw-note">The check needs JavaScript. The state table below works without it.</p></noscript>
                         </div>
@@ -340,6 +341,7 @@
                 </form>
                 <p class="dw-note" id="lookup-status" role="status" aria-live="polite">Pick a state to search.</p>
                 <ul class="pe-hits" id="lookup-results"></ul>
+                {% include "partials/lookup_feedback.html" with lookup="private-equity" %}
                 <noscript><p class="dw-note">The search needs JavaScript. The table below shows what the list holds.</p></noscript>
             </div>
             <div class="dw-two">
@@ -641,5 +643,6 @@
 <script src="{% versioned 'js/denial_watch_charts.js' %}" defer></script>
 {# The shared opener, so a link into the closed Sources and method opens it first. #}
 <script>document.addEventListener("DOMContentLoaded", () => { if (window.DWCharts) { window.DWCharts.foldLinks(); } });</script>
+<script src="{% versioned 'js/lookup_feedback.js' %}" defer></script>
 <script src="{% versioned 'js/private_equity.js' %}" defer></script>
 {% endblock content %}

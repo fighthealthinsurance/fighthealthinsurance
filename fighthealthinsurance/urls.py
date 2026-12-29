@@ -499,6 +499,7 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         views.PrivateEquityView.as_view(),
         name="private-equity",
     ),
+    path("lookup-count", views.count_lookup, name="lookup-count"),
     # Insurance navigation (very early): staying in network before care, and
     # letters for when the network fails you. Always routed, but 404 unless
     # AVOIDING_THE_BILLS_PAGE_ENABLED is on (Dev/Test).

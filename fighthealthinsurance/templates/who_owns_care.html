@@ -129,6 +129,7 @@
                 </form>
                 <p class="dw-note" id="owner-status" role="status" aria-live="polite">Pick a state, then type a name or city.</p>
                 <ul class="oc-hits" id="owner-results"></ul>
+                {% include "partials/lookup_feedback.html" with lookup="owners" %}
                 <noscript><p class="dw-note">The search needs JavaScript. <a href="https://www.medicare.gov/care-compare/">Medicare's Care Compare</a> shows the same owner type.</p></noscript>
             </div>
             <div class="fhi-cards" id="lookup-elsewhere">
@@ -317,5 +318,6 @@
 <script src="{% versioned 'js/denial_watch_charts.js' %}" defer></script>
 {# The shared opener, so a link into the closed Sources and method opens it first. #}
 <script>document.addEventListener("DOMContentLoaded", () => { if (window.DWCharts) { window.DWCharts.foldLinks(); } });</script>
+<script src="{% versioned 'js/lookup_feedback.js' %}" defer></script>
 <script src="{% versioned 'js/who_owns_care.js' %}" defer></script>
 {% endblock content %}

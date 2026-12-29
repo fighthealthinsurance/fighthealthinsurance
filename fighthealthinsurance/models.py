@@ -7803,6 +7803,27 @@ class McpClientConnectCount(models.Model):
         return f"McpClientConnectCount({self.hour:%Y-%m-%d %H}h {self.client!r}: {self.count})"
 
 
+class LookupCount(models.Model):
+    """Use of an ownership page lookup on one UTC day, by event
+    (lookup_counts.py). Names and counts only: never what was searched for,
+    and nothing about who searched."""
+
+    day = models.DateField()
+    lookup = models.CharField(max_length=32)
+    event = models.CharField(max_length=16)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["day", "lookup", "event"], name="lookup_count_day_lookup_event"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"LookupCount({self.day} {self.lookup} {self.event}: {self.count})"
+
+
 class AssistantContinueLink(models.Model):
     """The emailed link back to letters drafted for an assistant
     (assistant_continue.py). Only the token's digest is kept."""

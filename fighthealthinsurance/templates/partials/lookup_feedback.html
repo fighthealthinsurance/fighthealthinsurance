@@ -1,0 +1,19 @@
+{% comment %}
+"Did this help?" under a lookup's results (static/js/lookup_feedback.js shows
+it once a search has an answer). Pass `lookup`, a name in lookup_counts.LOOKUPS.
+The reasons are fixed choices: a text box would invite health details.
+{% endcomment %}
+<div class="fhi-helpful" data-lookup-feedback="{{ lookup }}" data-url="{% url 'lookup-count' %}" hidden>
+    <div class="fhi-helpful-row" data-ask role="group" aria-label="Did this help?">
+        <b>Did this help?</b>
+        <button class="fhi-button fhi-button-secondary" type="button" data-event="up"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 10v11H3V10z"/><path d="M7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.3 8a2 2 0 0 1-2 1.7H7"/></svg>Yes</button>
+        <button class="fhi-button fhi-button-neutral" type="button" data-event="down"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 14V3h4v11z"/><path d="M17 14l-4 8a3 3 0 0 1-3-3v-4H4.500a2 2 0 0 1-2-2.300l1.300-8A2 2 0 0 1 5.800 3H17"/></svg>No</button>
+    </div>
+    <div class="fhi-helpful-row" data-why role="group" aria-label="What went wrong?" tabindex="-1" hidden>
+        <b>Thanks. What went wrong?</b>
+        <button class="fhi-button fhi-button-neutral" type="button" data-event="not-listed">I couldn't find mine</button>
+        <button class="fhi-button fhi-button-neutral" type="button" data-event="unclear">Hard to follow</button>
+        <button class="fhi-button fhi-button-neutral" type="button" data-event="looks-wrong">Something looks wrong</button>
+    </div>
+    <p data-thanks tabindex="-1" hidden>Thank you. This helps us make it better.</p>
+</div>

@@ -777,6 +777,7 @@ class AdminStatusView(generic.TemplateView):
         ctx["models"] = self._model_status()
         ctx["jev"] = self._jev_status()
         ctx["mcp"] = self._mcp_status()
+        ctx["lookups"] = self._lookup_status()
         ctx["actors"] = self._actor_status()
         ctx["fax"] = self._fax_backend_status()
         ctx["fax_queue"] = self._fax_queue_status()
@@ -930,6 +931,23 @@ class AdminStatusView(generic.TemplateView):
         "TEMPORAL_APPEAL_JOURNEY_ENABLED",
         "TEMPORAL_PAYLOAD_KEY",
     )
+
+    @staticmethod
+    def _lookup_status() -> Dict[str, Any]:
+        """The ownership pages' lookups, as daily totals (lookup_counts.py)."""
+        from fighthealthinsurance import lookup_counts
+
+        out: Dict[str, Any] = {
+            "error": None,
+            "events": [label for _, label in lookup_counts.EVENTS],
+            "rows": [],
+        }
+        try:
+            out["rows"] = lookup_counts.summary()
+        except Exception as e:
+            logger.opt(exception=True).error("Could not read the lookup counts")
+            out["error"] = type(e).__name__
+        return out
 
     @classmethod
     def _mcp_status(cls) -> Dict[str, Any]:

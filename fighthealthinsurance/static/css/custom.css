@@ -828,6 +828,28 @@ li > a.link {
     color: #fff;
 }
 
+/* "Did this help?" under a lookup (partials/lookup_feedback.html). */
+.fhi-helpful {
+    margin-top: var(--fhi-space-4);
+    padding-top: var(--fhi-space-4);
+    border-top: 1px solid var(--fhi-line);
+}
+.fhi-helpful-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--fhi-space-2) var(--fhi-space-3);
+}
+.fhi-helpful p {
+    margin: 0;
+}
+/* On a phone the question sits above its buttons, so Yes and No share a line. */
+@media (max-width: 480px) {
+    .fhi-helpful-row b {
+        flex-basis: 100%;
+    }
+}
+
 /* A link to another organisation's site (a state's consumer assistance
    office, healthcare.gov): a blue edge and label, so it reads as a way out
    rather than a step on ours, and white on blue when hovered, 6.67:1. */

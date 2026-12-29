@@ -48,6 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const KINDS = { N: 'Nursing home', H: 'Hospital', C: 'Hospice', A: 'Home health agency' };
   const TYPES = { G: ['Government', 'oc-g'], N: ['Nonprofit', 'oc-n'], P: ['For-profit', 'oc-f'], U: ['Unclear', 'oc-o'], D: ['Not given', 'oc-o'] };
   const MAX = 40;
+  const feedback = window.lookupFeedback('owners');
   const files = new Map();
   const load = (st) => {
     if (!files.has(st)) {
@@ -60,6 +61,7 @@ document.addEventListener('DOMContentLoaded', () => {
     out.replaceChildren();
     const words = name.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hits = data.providers.filter(([k, n, c]) => (!kind.value || k === kind.value) && words.every((w) => `${n} ${c}`.toLowerCase().includes(w)));
+    feedback.finished(hits.length > 0, words.length ? [state.value, kind.value, ...words].join(' ') : '');
     if (!hits.length) { status.textContent = 'No match in Medicare\u2019s files for this state. Try fewer words, or the legal name.'; return; }
     const when = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     const dates = [...new Set(Object.values(data.as_of).map(when))].join(' and ');
@@ -92,8 +94,10 @@ document.addEventListener('DOMContentLoaded', () => {
     out.replaceChildren();
     status.textContent = 'Loading the list.';
     const st = state.value;
+    feedback.started();
     load(st).then((data) => { if (state.value === st) show(data); }, () => {
       files.delete(st);
+      feedback.failed();
       // An old state's failure must not write over the current state's results.
       if (state.value === st) status.textContent = 'The list didn\u2019t load. Reload the page to try again.';
     });
