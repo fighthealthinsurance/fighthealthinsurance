@@ -2,7 +2,7 @@ import {
   setLocalStorageItemWithTTL,
   type ScrubberStorageKey,
 } from "./shared";
-import { type ChangedLetter, type Edit, followEdit, type Removal, spansOf } from "./letter_removals";
+import { type ChangedLetter, type Edit, type Removal, spansOf, takeOut } from "./letter_removals";
 import { takeOutRuns, typedValue, typedValueRuns, type TypedValue } from "./typed_value_pattern";
 
 // The middle column is the storage key, typed so a new rule cannot store
@@ -116,28 +116,15 @@ function removedFromTheLetter(node: HTMLInputElement): boolean {
 // of such a sentence all the same, as a typed value.
 const PATIENT_IN_PROSE = new RegExp("^[Pp][Aa][Tt][Ii]?[Ee][Nn][Tt][Ss]?\\s+\\p{Ll}", "u");
 
-// The letter with the personal details that can be found in it taken out:
-// what follows a label ("Dear", "Patient:", "Group ID"), then what the
-// person typed in About you. Each one is added to `removals`, which says
-// where it now is in the text, so it can be shown and put back. Nothing that
-// lies in one of the `kept` texts, the ones the person put back, comes out.
-export function scrubLetter(
-  text: string,
-  earlier: Removal[] = [],
-  kept: string[] = [],
-): ChangedLetter {
-  let removals = earlier;
-  const moves: [number, number, number][] = [];
-  // Notes replacements made in one go. Last first, so the positions of the
-  // ones before stay as they were in the text.
-  const record = (before: string, edits: Edit[]): void => {
-    for (const edit of edits.slice().reverse()) {
-      [before, removals] = followEdit(before, removals, edit);
-      moves.push([edit.start, edit.end, edit.put.length]);
-    }
-  };
-  var reservedTokens: [TypedValue, string][] = [];
+// What is typed on the page now, as it is looked for in the letter.
+interface TypedFields {
+  values: [TypedValue, string][];
   // The id of the box, or boxes, each of those was typed in.
+  sources: string[][];
+}
+
+function typedFields(): TypedFields {
+  var reservedTokens: [TypedValue, string][] = [];
   const sources: string[][] = [];
   var nodes = document.querySelectorAll("input");
   for (let i = 0; i < nodes.length; i++) {
@@ -172,12 +159,50 @@ export function scrubLetter(
       }
     }
   }
+  return { values: reservedTokens, sources };
+}
+
+// Where the text holds what is typed on the page now, and what goes there.
+// Nothing that lies in one of the `kept` texts.
+export function typedEdits(text: string, kept: string[] = [], fields: TypedFields = typedFields()): Edit[] {
+  const leaveIn = spansOf(text, kept);
+  return typedValueRuns(text, fields.values)
+    .filter((run) => !leaveIn.some(([from, to]) => from <= run.start && run.end <= to))
+    .map((run) => ({
+      start: run.start,
+      end: run.end,
+      put: run.placeholders.join(" "),
+      sources: run.values.flatMap((value) => fields.sources[value]),
+    }));
+}
+
+// The letter with the personal details that can be found in it taken out:
+// what follows a label ("Dear", "Patient:", "Group ID"), then what the
+// person typed in About you. Each one is added to `removals`, which says
+// where it now is in the text, so it can be shown and put back. Nothing that
+// lies in one of the `kept` texts, the ones the person put back, comes out.
+export function scrubLetter(
+  text: string,
+  earlier: Removal[] = [],
+  kept: string[] = [],
+): ChangedLetter {
+  let removals = earlier;
+  const moves: [number, number, number][] = [];
+  // Notes replacements made in one go in the text as it was before them.
+  // The text itself is changed with replace(), which is what
+  // tests/js/scrub_differential.cjs follows it by.
+  const record = (before: string, edits: Edit[]): void => {
+    const changed = takeOut(before, removals, edits);
+    removals = changed.removals;
+    moves.push(...changed.moves);
+  };
+  const fields = typedFields();
   // Log only sizes: the raw text and the reserved-token regexes contain PII.
   console.debug(
     "scrub: text length",
     text.length,
     "reserved tokens",
-    reservedTokens.length,
+    fields.values.length,
     "rules",
     scrubRegex.length,
   );
@@ -218,18 +243,11 @@ export function scrubLetter(
   // Each value is looked for in the letter as the labels left it, and a
   // match never ends inside a word, so a placeholder no longer needs a space
   // in front of it to keep it off the rest of a word it was cut out of.
-  const leaveIn = spansOf(text, kept);
-  const runs = typedValueRuns(text, reservedTokens).filter(
-    (run) => !leaveIn.some(([from, to]) => from <= run.start && run.end <= to),
-  );
-  record(
+  const edits = typedEdits(text, kept, fields);
+  record(text, edits);
+  text = takeOutRuns(
     text,
-    runs.map((run) => ({
-      start: run.start,
-      end: run.end,
-      put: run.placeholders.join(" "),
-      sources: run.values.flatMap((value) => sources[value]),
-    })),
+    edits.map(({ start, end, put }) => ({ start, end, placeholders: [put] })),
   );
-  return { text: takeOutRuns(text, runs), removals, moves };
+  return { text, removals, moves };
 }

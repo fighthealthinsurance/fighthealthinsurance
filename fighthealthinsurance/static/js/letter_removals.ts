@@ -137,6 +137,37 @@ export function takeOut(text: string, removals: Removal[], edits: Edit[]): Chang
   return { text, removals, moves };
 }
 
+// The letter with other text in place of some of the removals, and why.
+export function replaceAs(
+  text: string,
+  removals: Removal[],
+  now: (removal: Removal) => { put: string; sources: string[] } | null,
+): ChangedLetter {
+  const made: Removal[] = [];
+  const moves: [number, number, number][] = [];
+  let out = "";
+  let at = 0;
+  for (const one of removals) {
+    const other = now(one);
+    const replacement = other === null ? one.replacement : other.put;
+    out += text.slice(at, one.start);
+    made.push({
+      ...one,
+      start: out.length,
+      end: out.length + replacement.length,
+      replacement,
+      sources: other === null ? one.sources : other.sources,
+    });
+    out += replacement;
+    at = one.end;
+    if (other !== null) {
+      // Last first, so each is where it was before the change.
+      moves.unshift([one.start, one.end, replacement.length]);
+    }
+  }
+  return { text: out + text.slice(at), removals: made, moves };
+}
+
 // The letter with some of the removals put back, and the ones that stay out.
 export function putBack(
   text: string,

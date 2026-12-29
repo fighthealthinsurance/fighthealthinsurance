@@ -308,7 +308,10 @@ export function typedValueRuns(text: string, values: [TypedValue, string][]): Ty
 
 // The text with those stretches taken out, each replaced by its
 // placeholders.
-export function takeOutRuns(text: string, runs: TypedValueRun[]): string {
+export function takeOutRuns(
+  text: string,
+  runs: Pick<TypedValueRun, "start" | "end" | "placeholders">[],
+): string {
   if (runs.length === 0) {
     return text;
   }

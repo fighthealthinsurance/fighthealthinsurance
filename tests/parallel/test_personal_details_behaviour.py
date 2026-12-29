@@ -240,6 +240,70 @@ def test_the_on_device_pass_leaves_in_what_the_person_put_back(compiled):
     assert state["letter"] == LETTER.replace("asthma", "eczema")
 
 
+def test_a_reading_that_replaces_most_of_the_letter_keeps_what_was_put_back(compiled):
+    reading = "Page one of a much longer reading: Ann has asthma."
+    state = last(
+        compiled,
+        ["type", "store_fname", "Ann"],
+        ["press", "Put back", "Ann"],
+        ["swap", "To Ann.", reading],
+        letter="To Ann.",
+    )
+    assert state["letter"] == reading
+
+
+def test_a_name_typed_in_the_wrong_box_gets_the_right_placeholder(compiled):
+    state = last(
+        compiled,
+        ["type", "store_fname", "Doe"],
+        ["type", "store_fname", "Ann"],
+        ["type", "store_lname", "Doe"],
+        letter="To Doe. Ann, denied.",
+    )
+    assert state["letter"] == "To {{LAST_NAME}}. {{FIRST_NAME}}, denied."
+    assert "Matched the last name you typed." in state["rows"][0]
+
+
+def test_a_removal_with_a_new_placeholder_can_still_be_put_back(compiled):
+    result = run(
+        compiled,
+        letter="To Doe. Ann, denied. Doe",
+        steps=[
+            ["type", "store_fname", "Doe"],
+            ["type", "store_fname", "Ann"],
+            ["type", "store_lname", "Doe"],
+            ["press", "Put back", "Doe"],
+        ],
+    )
+    assert result["states"][-1]["letter"] == "To Doe. {{FIRST_NAME}}, denied. Doe"
+    # And scrub.ts was told of every change.
+    length = len("To Doe. Ann, denied. Doe")
+    for start, end, now, _ in result["edits"]:
+        length += now - (end - start)
+    assert length == len(result["states"][-1]["letter"])
+
+
+@pytest.mark.parametrize(
+    "box, value, read, expected",
+    [
+        ("store_lname", "Doe", "For Doe.", "For {{LAST_NAME}}."),
+        ("store_street", "5 Doe St", "At 5 Doe St.", "At {{ADDRESS}}."),
+    ],
+)
+def test_a_reading_comes_out_as_the_fields_are_now(
+    compiled, box, value, read, expected
+):
+    state = last(
+        compiled,
+        ["type", "store_fname", "Doe"],
+        ["type", "store_fname", "Ann"],
+        ["type", box, value],
+        ["swap", "Denied.", read],
+        letter="To Doe. Denied.",
+    )
+    assert state["letter"].endswith(expected)
+
+
 def test_remove_again_works_after_the_field_is_emptied(compiled):
     state = last(
         compiled,

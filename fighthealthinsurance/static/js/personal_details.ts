@@ -19,12 +19,13 @@ import {
   type Edit,
   followTyping,
   putBack,
+  replaceAs,
   type Removal,
   spansOf,
   takeOut,
   whereTheyStood,
 } from "./letter_removals";
-import { scrubLetter } from "./scrub_scrub";
+import { scrubLetter, typedEdits } from "./scrub_scrub";
 import { setLocalStorageItemWithTTL } from "./shared";
 import { type TypedValue, typedValue, typedValueRuns } from "./typed_value_pattern";
 
@@ -127,6 +128,15 @@ function apply(box: HTMLTextAreaElement, changed: ChangedLetter): void {
   }
 }
 
+// What a removed text comes out as, going by About you now, where that is
+// something else. A last name first typed in the first name box is out as
+// {{FIRST_NAME}}, and the finished appeal would have the first name there.
+function asTypedNow(one: Removal): { put: string; sources: string[] } | null {
+  const found = typedEdits(one.original);
+  const whole = found.length === 1 && found[0].start === 0 && found[0].end === one.original.length;
+  return whole && found[0].put !== one.replacement ? found[0] : null;
+}
+
 // Takes out what can be found now.
 export function takeOutDetails(): void {
   if (timer !== undefined) {
@@ -138,6 +148,7 @@ export function takeOutDetails(): void {
     return;
   }
   catchUp(box);
+  apply(box, replaceAs(box.value, removals, asTypedNow));
   apply(box, scrubLetter(box.value, removals, kept));
   show();
 }
@@ -157,7 +168,9 @@ function remember(these: Removal[]): void {
   }
 }
 
-// Where these texts stand in the letter, to come out as they did before.
+// Where these texts stand in the letter, to come out as they did before. Not
+// inside something About you has now ("Doe" in the street "5 Doe St"): that
+// comes out whole, in the pass that follows.
 function foundAgain(text: string, these: Removal[]): Edit[] {
   const values: [TypedValue, string][] = [];
   const sources: string[][] = [];
@@ -168,7 +181,9 @@ function foundAgain(text: string, these: Removal[]): Edit[] {
       sources.push(one.sources);
     }
   }
-  const leaveIn = spansOf(text, kept);
+  const leaveIn = spansOf(text, kept).concat(
+    typedEdits(text, kept).map((run): [number, number] => [run.start, run.end]),
+  );
   return typedValueRuns(text, values)
     .filter((run) => !leaveIn.some(([from, to]) => from <= run.start && run.end <= to))
     .map((run) => ({
@@ -216,10 +231,11 @@ export function withDetailsPutBack(work: () => void): void {
       again.sort((a, b) => a.start - b.start);
     }
     // The model's reading of a page is not another letter, and its Undo
-    // brings the old text back, so what is known stays known.
-    const stillKnown = known;
+    // brings the old text back, so what is known, and what the person put
+    // back, stay as they were.
+    const still = { known, kept };
     catchUp(box);
-    known = stillKnown;
+    ({ known, kept } = still);
     apply(box, takeOut(now, [], again));
     takeOutDetails();
   }
