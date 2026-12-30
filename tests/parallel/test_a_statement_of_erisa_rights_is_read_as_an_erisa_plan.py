@@ -626,10 +626,6 @@ class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
             "ERISA does not apply - governmental plans are exempt.",
             # The plan itself, named after plans in general.
             "ERISA does not apply to governmental plans such as this plan.",
-            "ERISA does not apply to governmental plans like this one.",
-            "ERISA does not apply to governmental plans, like this one.",
-            "ERISA does not apply to church plans such as ours.",
-            "Church plans such as ours are not subject to ERISA.",
         ):
             with self.subTest(words):
                 self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))

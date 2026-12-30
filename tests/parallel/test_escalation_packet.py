@@ -816,35 +816,10 @@ class AppealLevelTest(TestCase):
             "Your request to expedite your appeal has been denied. We will "
             "decide your appeal within 30 days.",
             "The service is not medically necessary. Late appeals are denied.",
-            "Your request for an expedited review of your appeal has been "
-            "denied. We will decide your appeal within 30 days.",
-            "Your request to expedite the review of your appeal has been denied.",
-            "Your request for expedited handling of your appeal was denied "
-            "because your condition is not urgent.",
-            "Your request to expedite processing of the appeal is denied.",
-            "Your request to expedite  your appeal is denied.",
-            "Your request to expedite\nyour appeal is denied.",
-            "Your expedited review request for your appeal has been denied.",
-            "Your request for an expedited decision on your appeal has been denied.",
-            "Your request for an\nexpedited review of your appeal has been denied.",
-            "Your request for an expedited review of\nyour appeal has been denied.",
         ):
             with self.subTest(text=text):
                 denial = _FakeDenial(denial_text=text)
                 self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
-
-    def test_a_denied_appeal_beside_an_expedite_request_is_second_level(self):
-        for text in (
-            "We granted your request to expedite, and your appeal was denied.",
-            "Following your request for an expedited appeal, we denied your appeal.",
-            "Following your request for an expedited appeal we denied your appeal.",
-            "Expedited Appeal Request Decision - Your appeal was denied.",
-            "Expedited Appeal Request\nYour appeal was denied.",
-            "In response to your expedited appeal request your appeal has been denied.",
-        ):
-            with self.subTest(text=text):
-                denial = _FakeDenial(denial_text=text)
-                self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
 
     def test_rights_for_after_an_appeal_is_denied_are_still_first_level(self):
         for notice in (

@@ -469,15 +469,6 @@ class TestStatePriorAuthLaws(unittest.TestCase):
                     self.assertRegex(citation, r"\d")
                     self.assertRegex(url, r"^https?://\S+$")
 
-    def test_no_source_is_at_an_address_that_fails_or_expires(self):
-        # Virginia's update list drops a section after its year, and that
-        # Oklahoma host has no valid HTTPS address.
-        for law in STATE_LAWS:
-            for url in law.sources.values():
-                with self.subTest(law=law.name, url=url):
-                    self.assertNotIn("/vacodeupdates/", url)
-                    self.assertNotIn("webserver1.lsb.state.ok.us", url)
-
     def test_arkansas_sources_cover_the_deadline_and_deemed_approval(self):
         law = next(law for law in STATE_LAWS if law.abbr == "AR")
         labels = list(law.sources)

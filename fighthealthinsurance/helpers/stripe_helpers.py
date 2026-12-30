@@ -34,54 +34,6 @@ def _session_id(session: Any) -> Optional[str]:
     return getattr(session, "id", None)
 
 
-def _session_metadata(session: Any) -> Any:
-    """The session's metadata, from a Stripe object or a dict."""
-    try:
-        return session.metadata
-    except (AttributeError, TypeError):
-        return session["metadata"]
-
-
-def _subscription_already_paid(metadata: Any) -> bool:
-    """Whether an expired checkout was for a professional subscription that has
-    since been paid for in another checkout, so there is nothing to finish: its
-    domain is active with a subscription, or the professional has an active
-    domain. A check that can't be made counts as not paid."""
-    if metadata.get("payment_type") != "professional_domain_subscription":
-        return False
-    domain_id = metadata.get("domain_id")
-    if domain_id:
-        try:
-            domain = UserDomain.objects.get(id=domain_id)
-            if domain.active and domain.stripe_subscription_id:
-                logger.info(
-                    f"Domain {domain_id} is already active with subscription, ignoring expired checkout"
-                )
-                return True
-        except UserDomain.DoesNotExist:
-            logger.info(
-                f"Domain {domain_id} no longer exists, might have been recreated"
-            )
-    professional_id = metadata.get("professional_id")
-    if professional_id:
-        try:
-            if UserDomain.objects.filter(
-                professionaldomainrelation__professional_id=professional_id,
-                professionaldomainrelation__active_domain_relation=True,
-                active=True,
-            ).exists():
-                logger.info(
-                    f"Professional {professional_id} already has active domains, ignoring expired checkout"
-                )
-                return True
-        except Exception as e:
-            logger.opt(exception=True).warning(
-                "Error checking for active domains for professional "
-                f"{professional_id}: {e}"
-            )
-    return False
-
-
 class StripeWebhookHelper:
     """Helper class for processing Stripe webhook events."""
 
@@ -104,7 +56,11 @@ class StripeWebhookHelper:
                 email it had was neither sent nor kept.
         """
         try:
-            metadata = _session_metadata(session)
+            # Handle both Stripe object and dict access patterns
+            try:
+                metadata = session.metadata
+            except (AttributeError, TypeError):
+                metadata = session["metadata"]
 
             payment_type: Optional[str] = None
             if "payment_type" in metadata:
@@ -261,7 +217,11 @@ class StripeWebhookHelper:
         """
         try:
             logger.debug(f"Checkout session expired: {session}")
-            metadata = _session_metadata(session)
+            # Handle both Stripe object and dict access patterns
+            try:
+                metadata = session.metadata
+            except (AttributeError, TypeError):
+                metadata = session["metadata"]
             payment_type = metadata.get("payment_type")
             item = "Fight Health Insurance"
 
@@ -269,8 +229,20 @@ class StripeWebhookHelper:
                 item = "Fight Health Insurance Fax"
             elif payment_type == "professional_domain_subscription":
                 item = "Fight Health Insurance Professional Domain Subscription"
-                if _subscription_already_paid(metadata):
-                    return
+                # Check if the domain is already active (due to another checkout session)
+                domain_id = metadata.get("domain_id")
+                if domain_id:
+                    try:
+                        domain = UserDomain.objects.get(id=domain_id)
+                        if domain.active and domain.stripe_subscription_id:
+                            logger.info(
+                                f"Domain {domain_id} is already active with subscription, ignoring expired checkout"
+                            )
+                            return
+                    except UserDomain.DoesNotExist:
+                        logger.info(
+                            f"Domain {domain_id} no longer exists, might have been recreated"
+                        )
 
             # Try to extract email from various session locations
             email: Optional[str] = None
@@ -322,6 +294,33 @@ class StripeWebhookHelper:
                     f"{mask_email_for_logging(email)}"
                 )
                 return
+
+            # For professional domain subscriptions, check if the user has successfully
+            # created a domain in another session
+            if payment_type == "professional_domain_subscription" and metadata.get(
+                "professional_id"
+            ):
+                try:
+                    professional_id = metadata.get("professional_id")
+                    professional = ProfessionalUser.objects.get(id=professional_id)
+                    if professional:
+                        # Check if the user has active domains
+                        active_domains = UserDomain.objects.filter(
+                            professionaldomainrelation__professional=professional,
+                            professionaldomainrelation__active_domain_relation=True,
+                            active=True,
+                        ).exists()
+
+                        if active_domains:
+                            logger.info(
+                                f"User {professional} already has active domains, not creating LostStripeSession"
+                            )
+                            return
+                except Exception as e:
+                    logger.opt(exception=True).warning(
+                        "Error checking for active domains for user "
+                        f"{mask_email_for_logging(email)}: {e}"
+                    )
 
             # Client IP/ASN was stamped into the session metadata at checkout
             # creation (tracking_metadata_for_request); surface it onto its own
@@ -397,18 +396,7 @@ class StripeWebhookHelper:
         retry_of = None if created else webhook_event.created_at
         try:
             if webhook_event.email_queued:
-                if (
-                    event.type == "checkout.session.expired"
-                    and _subscription_already_paid(_session_metadata(event.data.object))
-                ):
-                    # Paid for in another checkout since the email was kept.
-                    logger.info(
-                        f"Dropping the kept email for stripe event {event_id}: "
-                        "already paid"
-                    )
-                    unsent_emails_for(reference).delete()
-                else:
-                    send_again_for(reference)
+                send_again_for(reference)
             elif event.type == "checkout.session.completed":
                 StripeWebhookHelper.handle_checkout_session_completed(
                     request, event.data.object, retry_of=retry_of

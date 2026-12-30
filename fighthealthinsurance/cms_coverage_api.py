@@ -440,7 +440,6 @@ class NCDDocument:
     document_display_id: str
     title: str
     last_updated: Optional[str] = None
-    url_path: Optional[str] = None
     document_version: Optional[int] = None
     chapter: Optional[str] = None
 
@@ -820,7 +819,6 @@ def _parse_ncd_record(record: object) -> Optional[NCDDocument]:
             document_display_id=str(record.get("document_display_id", "")),
             title=str(title),
             last_updated=record.get("last_updated"),
-            url_path=record.get("url"),
             document_version=record.get("document_version"),
             chapter=record.get("chapter"),
         )
@@ -1106,17 +1104,6 @@ class CMSCoverageClient:
                 self._client = client
                 self._client_loop = loop
             return client
-
-    async def close(self) -> None:
-        with self._client_lock:
-            client, client_loop = self._client, self._client_loop
-            self._client = None
-            self._client_loop = None
-        if client is None or client.is_closed:
-            return
-        # Only the loop that opened the connections can close them.
-        if client_loop is None or client_loop is asyncio.get_running_loop():
-            await client.aclose()
 
     async def _get_data(
         self, path: str, params: Optional[Dict[str, Any]], label: str

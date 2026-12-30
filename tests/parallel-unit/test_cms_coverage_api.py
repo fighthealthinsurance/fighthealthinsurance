@@ -65,7 +65,6 @@ class TestNCDDocument:
             document_id=108,
             document_display_id="100.3",
             title="Esophageal pH",
-            url_path="/data/ncd?ncdid=108&ncdver=1",
             document_version=1,
         )
         assert doc.public_url == (
@@ -92,7 +91,6 @@ class TestNCDDocument:
             document_id=220,
             document_display_id="220.5",
             title="Magnetic Resonance Imaging",
-            url_path="/data/ncd?ncdid=220&ncdver=1",
         )
         text = doc.as_citation(medicare_plan=False)
         assert "220.5" in text
@@ -496,23 +494,6 @@ class TestClientPerEventLoop:
         built[0].get.assert_awaited_once()
         built[1].get.assert_not_awaited()
 
-    def test_close_leaves_a_client_from_another_loop_unawaited(self, built):
-        client = CMSCoverageClient(base_url="http://test.invalid")
-        _run_on_a_new_loop(client._get_client())
-        _run_on_a_new_loop(client.close())
-        built[0].aclose.assert_not_awaited()
-        assert client._client is None
-
-    def test_close_closes_a_client_of_the_running_loop(self, built):
-        client = CMSCoverageClient(base_url="http://test.invalid")
-
-        async def open_and_close():
-            await client._get_client()
-            await client.close()
-
-        _run_on_a_new_loop(open_and_close())
-        built[0].aclose.assert_awaited_once()
-
 
 class TestLoadReport:
     def _client(self, payload):
@@ -633,7 +614,6 @@ class TestGetCMSCoverageCitations:
             document_id=220,
             document_display_id="220.5",
             title="Magnetic Resonance Imaging",
-            url_path="/data/ncd?ncdid=220&ncdver=1",
         )
         # Both the procedure and the diagnosis match the same NCD.
         mock_client.load_report = AsyncMock(return_value=([ncd], True))

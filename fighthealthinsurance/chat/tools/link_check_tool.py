@@ -66,8 +66,8 @@ _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 # Many titles come in parts: "Page not found | CMS", "Agency :: Access Denied".
 # These two mark where a part starts and ends. A dash splits parts only with a
 # space before it, so a section number like "15-404" stays whole.
-_PART_START = r"(?:^|[|:!]|\s[–—-])[^\w§]*"
-_PART_END = r"\W*(?:$|[|–—]|::|\s-\s)"
+_PART_START = r"(?:^|[|:!·•]|\s[–—-])[^\w§]*"
+_PART_END = r"\W*(?:$|[|–—·•]|::|\s-\s)"
 # A page that answers 200 but tells the reader it wasn't found. "404" and "not
 # found" also turn up in the titles of real pages ("20 CFR § 404.1520", Social
 # Security's disability rules; "Provider not found in your directory?"), so

@@ -132,8 +132,7 @@ class FaxFollowUpView(generic.FormView):
     with a send still under way gets a page that says so in place of the
     form, and a POST for it sends nothing. A number the fax was already
     re-sent to MAX_RESENDS_PER_NUMBER times is a form error, so the person
-    can try a different number, and so is a new number that a daily limit
-    stops a direct fax going to (SendFaxHelper.direct_resend_refusal).
+    can try a different number.
     """
 
     template_name = "faxfollowup.html"
@@ -244,17 +243,10 @@ class FaxFollowUpView(generic.FormView):
         )
         return self.form_invalid(form)
 
-    def daily_limit_reached(self, form, refusal: str):
-        form.add_error("fax_phone", refusal)
-        return self.form_invalid(form)
-
     def form_valid(self, form):
         fax_phone = form.cleaned_data["fax_phone"]
         if SendFaxHelper.resend_limit_reached(self.fax, fax_phone):
             return self.number_used_up(form)
-        daily_limit = SendFaxHelper.direct_resend_refusal(self.fax, fax_phone)
-        if daily_limit is not None:
-            return self.daily_limit_reached(form, daily_limit)
         sent = SendFaxHelper.resend(
             fax_phone=fax_phone,
             uuid=str(self.fax.uuid),
@@ -262,19 +254,14 @@ class FaxFollowUpView(generic.FormView):
         )
         if not sent:
             # Delivered, past the window, a send under way since dispatch
-            # looked, or another submit used up the number's last try or the
-            # day's last direct fax. No refusal now means that send has just
-            # finished.
+            # looked, or another submit used up the number's last try. No
+            # refusal now means that send has just finished.
             self.fax.refresh_from_db()
             refusal = SendFaxHelper.resend_refusal(self.fax)
             if refusal is None and SendFaxHelper.resend_limit_reached(
                 self.fax, fax_phone
             ):
                 return self.number_used_up(form)
-            if refusal is None:
-                daily_limit = SendFaxHelper.direct_resend_refusal(self.fax, fax_phone)
-                if daily_limit is not None:
-                    return self.daily_limit_reached(form, daily_limit)
             return self.refused(refusal or RESEND_IN_PROGRESS)
         return render(
             self.request,
@@ -373,16 +360,12 @@ class FaxPaymentCancelledView(View):
                 "email": fax.email,
                 "semi_sekret": denial.semi_sekret,
                 "fax_phone": fax.destination or denial.appeal_fax_number,
-                # The insurer as the person typed it on the fax form, from the
-                # reference or the staged fax, and whether the health history
-                # went, from the reference: the staged fax keeps the history's
-                # text but not the choice. The page fills their name in from
+                # The insurer as the person typed it on the fax form, and
+                # whether the health history went, from the reference: the
+                # staged fax keeps the history's text but not that choice.
+                # Their name is not kept anywhere; the page fills it in from
                 # what this browser holds.
-                "insurance_company": (
-                    choices.get("insurer")
-                    or fax.insurance_company
-                    or denial.insurance_company
-                ),
+                "insurance_company": choices.get("insurer") or denial.insurance_company,
                 "include_provided_health_history": choices.get(
                     "include_history", False
                 ),

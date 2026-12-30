@@ -19,6 +19,7 @@ SCANNED = [
     REPO / "fighthealthinsurance" / "static" / "state_help.json",
     REPO / "fighthealthinsurance" / "static" / "denial_watch.json",
     REPO / "fighthealthinsurance" / "financial_assistance_directory.py",
+    REPO / "fighthealthinsurance" / "state_laws.py",
     REPO / "fighthealthinsurance" / "fixtures" / "insurance_companies.yaml",
     REPO / "scripts" / "denial_watch",
 ]
@@ -63,6 +64,10 @@ DEAD = [
     "https://dlr.sd.gov/insurance/consumers/file_complaint.aspx",
     "https://difi.az.gov/consumers/file-complaint",
     "https://www.ldi.la.gov/onlineservices/ConsumerComplaint",
+    # State law sources: Virginia's update list drops a section after its
+    # year, and that Oklahoma host has no valid HTTPS address.
+    "/vacodeupdates/",
+    "webserver1.lsb.state.ok.us",
 ]
 
 
@@ -92,6 +97,7 @@ class OutsideLinksNotKnownDeadTest(unittest.TestCase):
             "privacy_policy.html",
             "state_reports.csv",
             "insurance_companies.yaml",
+            "state_laws.py",
         ):
             self.assertIn(name, names)
 

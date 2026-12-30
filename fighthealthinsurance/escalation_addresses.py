@@ -423,8 +423,7 @@ _APPEAL_UPHELD_RE = re.compile(
     # first-level word before "appeal", so it does not match here.
     # The person's own appeal, and not a request to hurry it: "your request
     # to expedite your appeal is denied" decides no appeal, nor does "late
-    # appeals are denied". The lookbehind also reads across a wrapped line;
-    # _appeal_already_decided catches the longer ways to say it.
+    # appeals are denied".
     r"|(?<!expedite\s)\b(?:your|the|this)\s+(?:(?:first|1st|initial)[- ]level\s+"
     r"|level[- ](?:1|one|i)\s+)?appeal\s+(?:was|has\s+been|is)\s+"
     r"(?:also\s+)?denied\b"
@@ -623,31 +622,6 @@ def _later_level_decided(denial_text: str) -> bool:
 # external review after your appeal is denied" says what comes next, not
 # that it was denied.
 _NOT_YET_BEFORE_RE = re.compile(r"\b(?:when|after|until)\s+$", re.IGNORECASE)
-# A request to hurry the appeal: "your request for an expedited review of
-# your appeal has been denied" refuses the hurry and leaves the appeal open.
-_EXPEDITE_REQUEST_RE = re.compile(
-    r"\brequest\b.*\bexpedit|\bexpedit\w*\b.*\brequest\b", re.IGNORECASE
-)
-# "your appeal" is part of that request, not a new statement after it: "in
-# response to your expedited appeal request your appeal was denied" is a
-# decision.
-_GOVERNS_APPEAL_RE = re.compile(
-    r"\b(?:of|for|on|to|regarding|about|with|expedite|expediting)\s+$",
-    re.IGNORECASE,
-)
-# A line break inside a paragraph, which a wrapped sentence runs across.
-_WRAPPED_LINE_RE = re.compile(r"[ \t\r]*(?<!\n)\n(?![ \t\r]*\n)[ \t]*")
-
-
-def _refuses_only_the_hurry(denial_text: str, start: int) -> bool:
-    """Whether "your appeal is denied" at *start* ends a request to expedite
-    that appeal, so what was denied is the request. Only its own part of the
-    clause counts, read across wrapped lines: "we granted your request to
-    expedite, and your appeal was denied" is a decision."""
-    before = denial_text[max(0, start - _CLAUSE_LOOKBACK_CHARS) : start]
-    clause = _CLAUSE_BREAK_RE.split(_WRAPPED_LINE_RE.sub(" ", before))[-1]
-    part = _SUBCLAUSE_BREAK_RE.split(clause)[-1]
-    return bool(_EXPEDITE_REQUEST_RE.search(part) and _GOVERNS_APPEAL_RE.search(part))
 
 
 def _appeal_already_decided(denial_text: str) -> bool:
@@ -657,13 +631,9 @@ def _appeal_already_decided(denial_text: str) -> bool:
         # "After your first-level appeal was denied, you asked..." tells what
         # happened, so "was" still counts.
         if "was" not in words.split() and _NOT_YET_BEFORE_RE.search(
-            denial_text, 0, match.start()
-        ):
-            continue
-        # Only "your appeal is denied" can have the request as its subject
-        # ("we denied your appeal" cannot).
-        if words.endswith("denied") and _refuses_only_the_hurry(
-            denial_text, match.start()
+            denial_text,
+            max(0, match.start() - _CLAUSE_LOOKBACK_CHARS),
+            match.start(),
         ):
             continue
         return True

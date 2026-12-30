@@ -430,16 +430,6 @@ def _would_be(lead: str, names_plan: bool) -> bool:
 _EXAMPLE = re.compile(
     r"\s*(?:such\s+as|including|like|e\.\s?g\.|for\s+example)\b", re.IGNORECASE
 )
-#: This file's plan, as an example names it: "like this one", "such as ours".
-_OWN_EXAMPLE = re.compile(
-    _OWN_PLAN.pattern + r"|\b(?:this|our)\s+one\b|\bours\b", re.IGNORECASE
-)
-
-
-def _gives_own_plan(words: str) -> bool:
-    """Whether ``words``, right after plans in general, give this file's plan
-    as an example of them: "such as this Plan", "like this one"."""
-    return bool(_EXAMPLE.match(words) and _OWN_EXAMPLE.search(words))
 
 
 def _of_something_else(lead: str, rest: str) -> bool:
@@ -455,7 +445,8 @@ def _of_something_else(lead: str, rest: str) -> bool:
     after, _, more = rest.partition(",")
     # An example set off by a comma names the plan too: "to governmental
     # plans, such as this Plan".
-    if _gives_own_plan(more.partition(",")[0]):
+    example = more.partition(",")[0]
+    if _EXAMPLE.match(example) and _OWN_PLAN.search(example):
         return False
     for first, clause in ((True, before), (False, after)):
         if _OWN_PLAN.search(clause):
@@ -466,8 +457,6 @@ def _of_something_else(lead: str, rest: str) -> bool:
             return True
         plans = _PLANS.search(clause)
         if plans:
-            if _gives_own_plan(clause[plans.end() :]):
-                return False
             # Before the words, or between them and the plans they speak of.
             said = clause if first else before + " " + clause[: plans.end()]
             return not _OURS.search(said)

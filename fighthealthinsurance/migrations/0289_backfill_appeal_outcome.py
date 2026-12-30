@@ -73,12 +73,10 @@ def backfill(apps, schema_editor):
     # Denial.appeal_result used to keep the LAST reply, so "do not know yet"
     # at 90 days erased a win reported at 30. Replay each denial's replies in
     # order under the rule that now applies (AppealOutcome.supersedes) and
-    # keep the most definite, with its answer and the day it came. The same
-    # outcome reported again keeps its first day, as Denial.record_outcome
-    # does, so a letter picked in between is not taken for the one it is
-    # about. Each batch locks its denials and reads their replies under the
-    # lock, so a reply stored while this runs is replayed with the rest, and a
-    # reply the new code stores after its batch sees the replayed outcome.
+    # keep the most definite, with its answer and the day it came. Each batch
+    # locks its denials and reads their replies under the lock, so a reply
+    # stored while this runs is replayed with the rest, and a reply the new
+    # code stores after its batch sees the replayed outcome.
     #
     # An outcome with appeal_outcome_at set was written by the new code (or
     # by an earlier run of this replay), which already weighed the replies
@@ -115,8 +113,6 @@ def backfill(apps, schema_editor):
                     continue
                 kept = best.get(denial_id)
                 if kept is None or RANK[outcome] >= RANK[kept[0]]:
-                    if kept is not None and kept[0] == outcome:
-                        day = kept[2]
                     best[denial_id] = (outcome, answer, day)
             for denial_id, (outcome, answer, day) in best.items():
                 if denial_id not in locked:

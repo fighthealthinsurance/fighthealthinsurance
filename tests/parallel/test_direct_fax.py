@@ -237,9 +237,7 @@ class DirectFaxViewTest(TestCase):
 
 
 class DirectFaxFollowUpPageTest(TestCase):
-    """The follow-up link's page for a direct fax: a new number is held to
-    the direct fax page's daily limits, and nothing calls the fax an
-    appeal."""
+    """The follow-up link's page for a direct fax never calls it an appeal."""
 
     OTHER_NUMBER = "415-555-0177"
 
@@ -250,15 +248,6 @@ class DirectFaxFollowUpPageTest(TestCase):
                 date=timezone.now() - timedelta(days=days_ago)
             )
         return fax
-
-    def fill_the_number(self, number):
-        for i in range(DIRECT_FAX_PER_NUMBER):
-            email = f"other{i}@example.com"
-            direct_fax_row(
-                email=email,
-                hashed_email=Denial.get_hashed_email(email),
-                destination=number,
-            )
 
     def open(self, fax):
         return self.client.get(
@@ -276,88 +265,6 @@ class DirectFaxFollowUpPageTest(TestCase):
                 reverse("fax-followup-page"), {"fax_phone": number, "fax_ref": ref}
             )
         return response, dispatch
-
-    def test_a_number_at_its_daily_limit_is_a_form_error(self):
-        fax = self.failed_fax()
-        self.fill_the_number(self.OTHER_NUMBER)
-        response, dispatch = self.resend(fax, "1 (415) 555-0177")
-        self.assertContains(response, "faxes to that number")
-        dispatch.assert_not_called()
-        fax.refresh_from_db()
-        self.assertEqual(fax.destination, NUMBER)
-
-    def test_resend_itself_refuses_a_number_at_its_daily_limit(self):
-        # As when another fax takes the last place after the page's check.
-        fax = self.failed_fax()
-        self.fill_the_number(self.OTHER_NUMBER)
-        with patch(DISPATCH) as dispatch:
-            sent = SendFaxHelper.resend(
-                self.OTHER_NUMBER, str(fax.uuid), fax.hashed_email
-            )
-        self.assertFalse(sent)
-        dispatch.assert_not_called()
-
-    def test_losing_the_last_place_to_another_fax_is_a_form_error(self):
-        fax = self.failed_fax()
-
-        def another_takes_it(**_kwargs):
-            self.fill_the_number(self.OTHER_NUMBER)
-            return False
-
-        with patch.object(SendFaxHelper, "resend", side_effect=another_takes_it):
-            response, _dispatch = self.resend(fax, self.OTHER_NUMBER)
-        self.assertContains(response, "faxes to that number")
-
-    def test_a_new_number_under_the_limit_is_sent_to(self):
-        fax = self.failed_fax()
-        _response, dispatch = self.resend(fax, self.OTHER_NUMBER)
-        dispatch.assert_called_once()
-
-    def test_a_persons_last_fax_of_the_day_can_go_to_a_corrected_number(self):
-        # The fax itself is one of the day's, so correcting its number is not
-        # one more.
-        for i in range(DIRECT_FAX_PER_EMAIL - 1):
-            direct_fax_row(destination=f"415-555-01{i:02d}")
-        _response, dispatch = self.resend(self.failed_fax(), self.OTHER_NUMBER)
-        dispatch.assert_called_once()
-
-    def test_an_older_fax_is_held_to_the_persons_daily_limit(self):
-        fax = self.failed_fax(days_ago=2)
-        for i in range(DIRECT_FAX_PER_EMAIL):
-            direct_fax_row(destination=f"415-555-01{i:02d}")
-        response, dispatch = self.resend(fax, self.OTHER_NUMBER)
-        self.assertContains(response, "the most we can send for one person")
-        dispatch.assert_not_called()
-
-    def test_the_number_on_file_can_be_tried_again_at_its_daily_limit(self):
-        fax = self.failed_fax()
-        self.fill_the_number(NUMBER)
-        _response, dispatch = self.resend(fax, NUMBER)
-        dispatch.assert_called_once()
-
-    def test_an_appeal_fax_has_no_daily_limit(self):
-        fax = self.failed_fax(direct=False)
-        self.fill_the_number(self.OTHER_NUMBER)
-        _response, dispatch = self.resend(fax, self.OTHER_NUMBER)
-        dispatch.assert_called_once()
-
-    def test_an_older_fax_sent_to_a_new_number_today_counts_toward_its_limit(self):
-        for i in range(DIRECT_FAX_PER_NUMBER):
-            email = f"other{i}@example.com"
-            fax = self.failed_fax(
-                days_ago=2, email=email, hashed_email=Denial.get_hashed_email(email)
-            )
-            self.resend(fax, self.OTHER_NUMBER)
-        refusal = SendFaxHelper.direct_fax_refusal(EMAIL, self.OTHER_NUMBER)
-        self.assertIn("faxes to that number", refusal or "")
-
-    def test_retrying_older_faxes_takes_none_of_the_persons_places_today(self):
-        for i in range(DIRECT_FAX_PER_EMAIL):
-            number = f"415-555-01{i:02d}"
-            fax = self.failed_fax(days_ago=2, destination=number)
-            _response, dispatch = self.resend(fax, number)
-            dispatch.assert_called_once()
-        self.assertIsNone(SendFaxHelper.direct_fax_refusal(EMAIL, self.OTHER_NUMBER))
 
     def test_the_form_asks_for_a_fax_number_not_one_for_appeals(self):
         response = self.open(self.failed_fax())

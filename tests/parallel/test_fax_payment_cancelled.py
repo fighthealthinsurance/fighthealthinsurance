@@ -107,13 +107,6 @@ class FaxPaymentCancelledViewTest(TestCase):
         self.assertEqual(form.initial["insurance_company"], "Example Health of Ohio")
         self.assertTrue(form.initial["include_provided_health_history"])
 
-    def test_the_insurer_kept_on_the_fax_comes_back_without_choices(self):
-        FaxesToSend.objects.update(insurance_company="Example Health of Ohio")
-        form = self.get(mint(self.client, self.fax.uuid, self.hashed_email)).context[
-            "fax_form"
-        ]
-        self.assertEqual(form.initial["insurance_company"], "Example Health of Ohio")
-
     def test_without_choices_the_history_box_starts_unticked(self):
         form = self.get(mint(self.client, self.fax.uuid, self.hashed_email)).context[
             "fax_form"

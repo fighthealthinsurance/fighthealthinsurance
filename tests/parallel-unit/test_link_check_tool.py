@@ -296,6 +296,7 @@ async def test_a_real_page_that_shares_words_with_an_error_page_works(title):
         "Page no longer available",
         "The page you're looking for was not found",
         "Article Not Found | Example Health",
+        "Not Found · GitHub",
         "Not Found (404)",
         "File or directory not found.",
     ],

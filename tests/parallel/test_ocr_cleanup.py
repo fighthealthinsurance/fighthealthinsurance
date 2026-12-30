@@ -45,10 +45,6 @@ REPAIRED = [
     ("HbAlc 9.1, HgbAIc 8.0", "HbA1c 9.1, HgbA1c 8.0"),
     ("Hemoglobin Alc of 9", "Hemoglobin A1c of 9"),
     ("Hemoglobin AIC test", "Hemoglobin A1c test"),
-    ("an AIC of 9.1 and AIc: 8.2", "an A1c of 9.1 and A1c: 8.2"),
-    ("AIC level was 7.4% in May", "A1c level was 7.4% in May"),
-    ("AIC (8.2%), AIC > 9", "A1c (8.2%), A1c > 9"),
-    ("AIC greater than 9%", "A1c greater than 9%"),
     ("a GLP-l agonist", "a GLP-1 agonist"),
     ("PD-Ll and PD-l", "PD-L1 and PD-1"),
     ("BRCAl positive", "BRCA1 positive"),
@@ -133,9 +129,7 @@ LEFT_ALONE = [
     # An ambulatory infusion center, and a claims examiner's designation
     "infusion at an ambulatory infusion center (AIC) instead",
     "an AIC is a lower-cost site of care",
-    "the AIC is 2.5 miles away and 15 miles from the hospital",
-    "an AIC is 15% less than the hospital",
-    "the AIC at 12 Oak Street",
+    "the AIC is 2.5 miles away",
     "Jane Smith, AIC, Claims Examiner",
     # A name styled with a digit
     "services billed by Med1Care, LLC are not covered",

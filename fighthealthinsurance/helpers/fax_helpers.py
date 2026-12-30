@@ -41,10 +41,7 @@ from fighthealthinsurance.temporal_client import (
 # The direct fax page (fax_views.DirectFaxView) faxes a PDF anyone uploads to
 # any number, so it is held to limits the appeal fax needs no limit for: an
 # open "fax this anywhere" form is a way to spam fax lines, and every page
-# costs us. Each limit counts direct faxes staged in DIRECT_FAX_WINDOW. The
-# one for a number also counts older faxes last tried in it: the follow-up
-# link can send one to a new number, which is held to the same limits
-# (SendFaxHelper.direct_resend_refusal).
+# costs us. Each limit counts direct faxes staged in DIRECT_FAX_WINDOW.
 DIRECT_FAX_WINDOW = timedelta(days=1)
 # From one email address, and to one fax number (by its digits).
 DIRECT_FAX_PER_EMAIL = 3
@@ -73,7 +70,6 @@ RESEND_DELIVERED = "delivered"
 RESEND_EXPIRED = "expired"
 RESEND_IN_PROGRESS = "in_progress"
 RESEND_LIMIT_REACHED = "limit_reached"
-RESEND_DAILY_LIMIT = "daily_limit"
 
 # How many times the follow-up link re-sends one fax to the same number. A
 # number that failed this often is most likely wrong, or the machine there
@@ -267,13 +263,12 @@ class SendFaxHelper:
         ``fax_number`` right now, in words for the page, or None when it can.
         See DIRECT_FAX_PER_EMAIL, DIRECT_FAX_PER_NUMBER and
         DIRECT_FAX_DAILY_LIMIT. ``exclude_pk`` is the asking request's own
-        row (stage_direct_fax's reservation, or the fax direct_resend_refusal
-        is asked about), which is not counted against it."""
-        cutoff = timezone.now() - DIRECT_FAX_WINDOW
-        direct = FaxesToSend.objects.filter(direct=True)
+        reservation (stage_direct_fax), which is not counted against it."""
+        recent = FaxesToSend.objects.filter(
+            direct=True, date__gte=timezone.now() - DIRECT_FAX_WINDOW
+        )
         if exclude_pk is not None:
-            direct = direct.exclude(pk=exclude_pk)
-        recent = direct.filter(date__gte=cutoff)
+            recent = recent.exclude(pk=exclude_pk)
         daily_limit = getattr(
             settings, "DIRECT_FAX_DAILY_LIMIT", DIRECT_FAX_DAILY_LIMIT
         )
@@ -290,37 +285,17 @@ class SendFaxHelper:
                 "try again tomorrow."
             )
         key = cls.resend_number_key(fax_number)
-        # An older fax tried again today reached this number today too.
-        tried = direct.filter(
-            Q(date__gte=cutoff) | Q(attempting_to_send_as_of__gte=cutoff)
-        )
         to_number = sum(
             1
-            for destination in tried.values_list("destination", flat=True)
+            for destination in recent.values_list("destination", flat=True)
             if cls.resend_number_key(destination) == key
         )
         if to_number >= DIRECT_FAX_PER_NUMBER:
             return (
                 f"We've already sent {DIRECT_FAX_PER_NUMBER} faxes to that "
-                "number today. Please try again tomorrow."
+                "number from this page today. Please try again tomorrow."
             )
         return None
-
-    @classmethod
-    def direct_resend_refusal(
-        cls, fax: FaxesToSend, fax_phone: Optional[str]
-    ) -> Optional[str]:
-        """Why the follow-up link can't send this direct fax to ``fax_phone``
-        today, in words for the page, or None when it can.
-
-        A new number is held to the direct fax page's own daily limits
-        (direct_fax_refusal). Trying the number on file again is left to
-        MAX_RESENDS_PER_NUMBER, and an appeal fax has no daily limit."""
-        if not fax.direct or cls.resend_number_key(fax_phone) == cls.resend_number_key(
-            fax.destination
-        ):
-            return None
-        return cls.direct_fax_refusal(fax.email, fax_phone or "", exclude_pk=fax.pk)
 
     @classmethod
     def stage_direct_fax(
@@ -541,9 +516,8 @@ class SendFaxHelper:
         Returns:
             True if resend was initiated, False when resend_refusal turns it
             down (the fax was delivered, is older than FAX_RESEND_WINDOW, or
-            a send may still be running for it), when it was already
-            re-sent to fax_phone MAX_RESENDS_PER_NUMBER times, or when a
-            daily limit stops a direct fax (direct_resend_refusal)
+            a send may still be running for it), or when it was already
+            re-sent to fax_phone MAX_RESENDS_PER_NUMBER times
         """
         # The row is locked from the count check to the write, so two
         # submits can't both count against the same last try.
@@ -556,8 +530,6 @@ class SendFaxHelper:
             refusal = cls.resend_refusal(f)
             if refusal is None and cls.resend_limit_reached(f, fax_phone):
                 refusal = RESEND_LIMIT_REACHED
-            if refusal is None and cls.direct_resend_refusal(f, fax_phone):
-                refusal = RESEND_DAILY_LIMIT
             if refusal is not None:
                 logger.info(f"Fax uuid={uuid} not re-sent: {refusal}")
                 return False

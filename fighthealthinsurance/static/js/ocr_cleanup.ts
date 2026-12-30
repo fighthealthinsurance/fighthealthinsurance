@@ -174,16 +174,6 @@ function repairTerms(text: string): string {
   });
 }
 
-// "AIC" is also an ambulatory infusion center and a claims examiner's
-// designation, so it is A1c only when a lab value follows: "AIC of 9", "AIC
-// was 7.4%", "AIC > 9". "2.5 miles", "15% less" and "12 Oak Street" are about
-// the center.
-const TO_LAB_VALUE =
-  /(?: (?:level|value|result|reading)s?)?(?: (?:of|is|was|at))?(?: (?:less than|greater than|above|below|over))?[ :=(<>≤≥]{0,3}/;
-const LAB_VALUE =
-  /\d{1,2}(?:\.\d+(?: ?%)?| ?%)(?!\d| ?%| (?:miles?|less|lower|cheaper|more|higher)\b)|\d{1,2}(?! ?[A-Za-z\d%]|[.,/-]\d)/;
-const A1C_WITH_VALUE = new RegExp(`\\bAI[cC]\\b(?=${TO_LAB_VALUE.source}(?:${LAB_VALUE.source}))`, "g");
-
 // Terms with a digit in them, where the letter is the misread. Each pattern
 // spells out enough of the term that nothing else fits. The ICD-10 label
 // comes first: the code repair below looks for it. With one group in the
@@ -191,8 +181,8 @@ const A1C_WITH_VALUE = new RegExp(`\\bAI[cC]\\b(?=${TO_LAB_VALUE.source}(?:${LAB
 const MIXED_TERMS: [RegExp, string][] = [
   [/\b[I1l]CD([- ]?)[1Il][0Oo]\b/g, "ICD$110"],
   [/\bH(g?)bA[lI1][cC]\b/g, "H$1bA1c"],
-  [A1C_WITH_VALUE, "A1c"],
-  // "Alc" alone may be short for alcohol.
+  // "Alc" alone may be short for alcohol, and "AIC" is also an ambulatory
+  // infusion center and a claims examiner's designation.
   [/\b(hemoglobin|glycated|glycosylated) A[lI][cC]\b/gi, "$1 A1c"],
   [/\b(vitamin B-?)[lI]2\b/gi, "$112"],
   [/\bGLP(-?)[lI]\b/g, "GLP$11"],

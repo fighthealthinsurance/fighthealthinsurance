@@ -14,7 +14,7 @@ It's been about 30 days since you used Fight Health Insurance. We're checking in
   <li>If you <strong>haven't heard back</strong>, call your insurance company and ask for a status update on your appeal. Have your reference number or claim number ready.</li>
   <li>If your appeal was <strong>approved</strong>, congratulations. We'd love to hear about it.</li>
 {% if appeal_level == "first" %}
-  <li>If your first-level appeal was <strong>denied</strong>, check the decision letter for your next step and its deadline. That step is usually an external review by an independent reviewer, though some plans, mostly employer plans, have a second-level appeal first, and we can help you write that. Don't give up.</li>
+  <li>If your first-level appeal was <strong>denied</strong>, check the decision letter for your next step and its deadline. That step is usually an external review by an independent reviewer (a state fair hearing for Medicaid), though some plans, mostly employer plans, have a second-level appeal first, and we can help you write that. Don't give up.</li>
 {% elif appeal_level == "final" %}
   <li>If your appeal was <strong>denied again</strong>, an external review by an independent reviewer is usually your next step, and you can file a complaint with {% if state_regulator %}your state's insurance regulator{% else %}the agency that oversees your plan{% endif %}. Don't give up.</li>
 {% elif appeal_level == "second" %}
