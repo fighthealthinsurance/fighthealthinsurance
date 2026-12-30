@@ -13,7 +13,10 @@ from fighthealthinsurance.denial_history_consent import (
 from fighthealthinsurance.cms_coverage_api import (
     NCD_CITATION_MARKER,
     get_cms_coverage_citations,
+    get_lcd_citations,
     is_retired_ncd_title,
+    matcher_stamp,
+    without_lcd_citations,
 )
 from fighthealthinsurance.ecri_guidelines_helper import ECRIGuidelinesHelper
 from fighthealthinsurance.extralink_context_helper import (
@@ -34,7 +37,7 @@ from fighthealthinsurance.models import (
 )
 from fighthealthinsurance.utils import best_within_timelimit
 
-# Refresh CMS coverage cache entries that are older than this. NCD/LCD
+# Refresh CMS coverage cache entries that are older than this. NCD
 # documents change rarely, so a long TTL is fine; we just don't want
 # entries to live forever in case the public URLs or titles change.
 _CMS_CACHE_TTL = datetime.timedelta(days=30)
@@ -45,21 +48,37 @@ def _cached_cms_citations(value: Any) -> Optional[List[str]]:
     NCD matcher, or None when it must be looked up again.
 
     The field stays a plain list of citation strings, which every version
-    of this code can read. The older matcher wrote only non-empty lists
+    of this code can read. The first matcher wrote only non-empty lists
     whose citations lack NCD_CITATION_MARKER; those are looked up again. It
-    never wrote an empty list, so a fresh [] is a finished lookup by the
-    current matcher that found nothing.
+    never wrote an empty list, so a fresh [] is a finished lookup that found
+    nothing. Whether the list is the current matcher's at all is the
+    caller's check (its matcher stamp).
     """
     if not isinstance(value, list):
         return None
     if not value:
         return []
     if all(
-        isinstance(c, str) and NCD_CITATION_MARKER in c and not is_retired_ncd_title(c)
+        isinstance(c, str) and NCD_CITATION_MARKER in c
+        # The title comes before the marker; the NCD's own text, quoted
+        # after it, may say "retired" about something else.
+        and not is_retired_ncd_title(c.split(NCD_CITATION_MARKER)[0])
         for c in value
     ):
         return list(value)
     # A retired NCD, cached before they were left out: look it up again.
+    return None
+
+
+def _denial_state(denial: Optional[Denial]) -> Optional[str]:
+    """The state on the denial, for picking the Medicare contractor's local
+    coverage policies. ``your_state`` is the column of record."""
+    if denial is None:
+        return None
+    for field in ("your_state", "state"):
+        value = getattr(denial, field, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     return None
 
 
@@ -489,13 +508,19 @@ class MLCitationsHelper:
         procedure_opt: Optional[str] = None,
         diagnosis_opt: Optional[str] = None,
         max_results: int = 3,
+        state_opt: Optional[str] = None,
     ) -> List[str]:
-        """Pull CMS Medicare Coverage Database citations for procedure/diagnosis.
+        """Pull CMS Medicare Coverage Database citations for procedure/diagnosis:
+        national coverage determinations (NCDs), then the local ones (LCDs)
+        of the Medicare contractor for the denial's state, when it has one.
 
-        Results are cached in CMSCoverageCache keyed by procedure+diagnosis
+        NCD results are cached in CMSCoverageCache keyed by procedure+diagnosis
         with a 30-day TTL. Two parallel cached lists are kept — generic and
         Medicare-binding — and the right one is returned based on the
-        denial's plan_source.
+        denial's plan_source. LCD results depend on the state too and come
+        from the client's in-memory copy of that state's list.
+
+        ``max_results`` caps the NCDs; at most two LCDs follow them.
 
         Returns an empty list if procedure and diagnosis are both missing
         or the CMS API is unreachable.
@@ -511,9 +536,84 @@ class MLCitationsHelper:
             return []
 
         medicare_plan = await _denial_is_medicare_plan(denial)
+        state = _denial_state(denial) if denial is not None else state_opt
+        ncd_citations, lcd_citations = await asyncio.gather(
+            cls._ncd_citations(procedure, diagnosis, medicare_plan, max_results),
+            cls._lcd_citations(procedure, diagnosis, state, medicare_plan),
+        )
+        return [*ncd_citations, *(c for c in lcd_citations if c not in ncd_citations)]
+
+    @staticmethod
+    async def _store_citations(
+        rows: Any, field: str, citations: List[str], denial: Denial
+    ) -> tuple[List[str], int]:
+        """Write ``citations`` to ``field`` of ``rows``; returns what was
+        written and how many rows took it.
+
+        LCDs are one state's, and some readers take the stored list as it
+        stands, so a list holding LCDs is written only where the denial's
+        state is still the one this run was handed. The test is part of the
+        update itself: a state change landing between a check and a write
+        would otherwise leave the old state's LCDs on the row. Where the
+        state has moved, the list goes in without its LCDs.
+        """
+        kept = without_lcd_citations(citations)
+        if kept is None:
+            return citations, await rows.aupdate(**{field: citations})
+        same_state = rows.filter(your_state=denial.your_state, state=denial.state)
+        if await same_state.aupdate(**{field: citations}):
+            return citations, 1
+        return kept, await rows.aupdate(**{field: kept})
+
+    @classmethod
+    async def _with_current_lcds(
+        cls, denial: Denial, citations: List[str]
+    ) -> List[str]:
+        """A stored citation list with its LCDs replaced by the ones for the
+        denial's state as it is now (none, without a state)."""
+        kept = without_lcd_citations(citations)
+        kept = list(citations) if kept is None else kept
+        procedure = denial.procedure.strip().lower() if denial.procedure else ""
+        diagnosis = denial.diagnosis.strip().lower() if denial.diagnosis else ""
+        state = _denial_state(denial)
+        if not state or not (procedure or diagnosis):
+            return kept
+        medicare_plan = await _denial_is_medicare_plan(denial)
+        lcds = await cls._lcd_citations(procedure, diagnosis, state, medicare_plan)
+        return [*kept, *(c for c in lcds if c not in kept)]
+
+    @staticmethod
+    async def _lcd_citations(
+        procedure: str, diagnosis: str, state: Optional[str], medicare_plan: bool
+    ) -> List[str]:
+        """The state's LCD citations; [] without a state or on any failure."""
+        if not state:
+            return []
+        try:
+            return list(
+                await get_lcd_citations(
+                    procedure=procedure or None,
+                    diagnosis=diagnosis or None,
+                    state=state,
+                    medicare_plan=medicare_plan,
+                )
+            )
+        except Exception as e:
+            logger.debug(f"CMS LCD citation fetch failed ({type(e).__name__})")
+            return []
+
+    @staticmethod
+    async def _ncd_citations(
+        procedure: str, diagnosis: str, medicare_plan: bool, max_results: int
+    ) -> List[str]:
+        """The NCD citations, from CMSCoverageCache when it holds a fresh
+        answer from the current matcher, else looked up and stored."""
         cache_field = "medicare_citations" if medicare_plan else "generic_citations"
         timestamp_field = (
             "medicare_updated_at" if medicare_plan else "generic_updated_at"
+        )
+        stamp_field = (
+            "medicare_matcher_stamp" if medicare_plan else "generic_matcher_stamp"
         )
 
         cache_entry: Optional[CMSCoverageCache] = None
@@ -525,17 +625,23 @@ class MLCitationsHelper:
             logger.debug(f"Could not read CMSCoverageCache ({type(e).__name__})")
 
         if cache_entry is not None:
-            cached = _cached_cms_citations(getattr(cache_entry, cache_field))
             variant_updated_at = getattr(cache_entry, timestamp_field, None)
+            # A list from an older matcher answers nothing: its stamp is
+            # blank, an older version's, or left behind by a later write
+            # from code that doesn't know the stamp (see matcher_stamp).
+            current = variant_updated_at is not None and getattr(
+                cache_entry, stamp_field, None
+            ) == matcher_stamp(variant_updated_at)
+            cached = _cached_cms_citations(getattr(cache_entry, cache_field))
             fresh = (
                 variant_updated_at is not None
                 and (timezone.now() - variant_updated_at) < _CMS_CACHE_TTL
             )
-            # None is an entry from the older matcher, which took one shared
-            # title word as a match: look it up again. An empty list is a
+            # None is an entry that can't be used as it stands (see
+            # _cached_cms_citations): look it up again. An empty list is a
             # finished lookup that found nothing; ``fresh`` also means this
             # variant's timestamp was set, which the field default never is.
-            if cached is not None and fresh:
+            if current and cached is not None and fresh:
                 logger.debug(
                     f"Using {len(cached)} cached CMS citations "
                     f"(cache entry {cache_entry.pk}, variant {cache_field}, "
@@ -570,11 +676,16 @@ class MLCitationsHelper:
             # the variant timestamp explicitly because `aupdate` bypasses
             # `auto_now`.
             now = timezone.now()
+            defaults: dict[str, Any] = {
+                cache_field: citations,
+                timestamp_field: now,
+                stamp_field: matcher_stamp(now),
+            }
             try:
                 await CMSCoverageCache.objects.aupdate_or_create(
                     procedure=procedure,
                     diagnosis=diagnosis,
-                    defaults={cache_field: citations, timestamp_field: now},
+                    defaults=defaults,
                 )
             except Exception as e:
                 logger.debug(
@@ -746,7 +857,12 @@ class MLCitationsHelper:
         # with the backend still down, found nothing again.
         if denial.ml_citation_context is not None:
             logger.debug(f"Citations already exist for denial {denial.denial_id}")
-            return cast(List[str], denial.ml_citation_context)
+            # Its LCDs are taken out when the state changes, so the ones for
+            # the state as it is now are put (back) here; the lookup is
+            # served from the per-state list held in process.
+            return await cls._with_current_lcds(
+                denial, cast(List[str], denial.ml_citation_context)
+            )
 
         elif (
             denial.candidate_ml_citation_context is not None
@@ -764,7 +880,12 @@ class MLCitationsHelper:
             # same "done, found nothing"; it is handed back without a store,
             # since citations stays [] and nothing was generated.
             logger.debug(f"Using candidate citations for denial {denial.denial_id}")
-            citations = cast(List[str], denial.candidate_ml_citation_context)
+            # The candidates were chosen for the procedure and diagnosis,
+            # checked above. Their LCDs were also chosen for a state, and
+            # the state is often only known, or corrected, after them.
+            citations = await cls._with_current_lcds(
+                denial, cast(List[str], denial.candidate_ml_citation_context)
+            )
 
         else:
             # Setup timeout based on whether this is speculative or not
@@ -848,7 +969,10 @@ class MLCitationsHelper:
                         f"{denial.denial_id} as found empty ({type(e).__name__})"
                     )
                 return citations
-            if await rows.aupdate(**{field: citations}):
+            citations, stored = await cls._store_citations(
+                rows, field, citations, denial
+            )
+            if stored:
                 logger.debug(
                     f"Stored {len(citations)} citations for denial {denial.denial_id}"
                 )

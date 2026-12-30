@@ -70,6 +70,7 @@ from fhi_users.audit import TrackingInfo
 from fhi_users.models import ProfessionalUser, UserDomain
 from fighthealthinsurance import regulator_routing
 from fighthealthinsurance import stripe_utils
+from fighthealthinsurance.cms_coverage_api import without_lcd_citations
 from fighthealthinsurance.context_barrier import warm_then_fetch
 from fighthealthinsurance.exec import bridge_executor
 from fighthealthinsurance.context_utils import (
@@ -2251,6 +2252,9 @@ class FindNextStepsHelper:
         # interaction, and the full-row save this replaced always touched it.
         denial.save(update_fields=sorted(changed_fields | {"last_interaction"}))
 
+        if (denial.your_state or denial.state) != prior_state:
+            _drop_lcd_citations(denial)
+
         # The letter alone often doesn't say who regulates the plan; what the
         # person just told us about it (where the coverage comes from, their
         # state, their employer) often does. Look again when that changed.
@@ -3504,6 +3508,10 @@ class DenialCreatorHelper:
                             f"while this request ran; its own decision is dropped"
                         )
                         denial.refresh_from_db(fields=["your_state", "state"])
+                    else:
+                        # The review step only sees a state change it makes
+                        # itself; this one is made here.
+                        _drop_lcd_citations(denial)
         # Optionally:
         # Fire off some async requests to the model to extract info.
         # denial_id = denial.denial_id
@@ -8702,3 +8710,41 @@ class EscalationPacketHelper:
         # Only these: the packet page may be refreshing the contact details.
         escalation.save(update_fields=["letter_text", "chosen", "edited", "mod_date"])
         return escalation
+
+
+def _drop_lcd_citations(denial: Denial) -> None:
+    """Take the Medicare local coverage citations (LCDs) out of a denial's
+    stored citation lists, after its state changed: LCDs are one state's,
+    and the old state's would be cited as that state's in the letter. The
+    citation step adds the new state's (MLCitationsHelper._with_current_lcds).
+
+    The lists are read again under a row lock rather than taken from the
+    copy the request loaded: another request may have cleared them since
+    (consent to use the health history withdrawn, a new letter), and writing
+    the loaded copy back would restore what it removed.
+    """
+    columns = ("ml_citation_context", "candidate_ml_citation_context")
+    try:
+        with transaction.atomic():
+            row = (
+                Denial.objects.select_for_update()
+                .filter(pk=denial.pk)
+                .values(*columns)
+                .first()
+            )
+            if row is None:
+                return
+            changed = {
+                column: kept
+                for column in columns
+                if (kept := without_lcd_citations(row[column])) is not None
+            }
+            if changed:
+                Denial.objects.filter(pk=denial.pk).update(**changed)
+        for column in columns:
+            setattr(denial, column, changed.get(column, row[column]))
+    except Exception as e:
+        logger.warning(
+            f"Could not drop the old state's Medicare local coverage citations "
+            f"for denial {denial.denial_id} ({type(e).__name__})"
+        )

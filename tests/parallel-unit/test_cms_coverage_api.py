@@ -533,6 +533,7 @@ class TestGetCMSCoverageCitations:
     @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
     async def test_returns_empty_when_search_returns_nothing(self, mock_get_client):
         mock_client = MagicMock()
+        mock_client.fetch_ncd_text = AsyncMock(return_value="")
         mock_client.load_report = AsyncMock(return_value=([], True))
         mock_get_client.return_value = mock_client
 
@@ -545,6 +546,7 @@ class TestGetCMSCoverageCitations:
     @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
     async def test_dedupes_across_keywords_by_document_id(self, mock_get_client):
         mock_client = MagicMock()
+        mock_client.fetch_ncd_text = AsyncMock(return_value="")
 
         ncd = NCDDocument(
             document_id=220,
@@ -570,6 +572,7 @@ class TestGetCMSCoverageCitations:
         # The report is loaded once, so a failure can't fall on the
         # procedure search alone while the diagnosis search succeeds.
         mock_client = MagicMock()
+        mock_client.fetch_ncd_text = AsyncMock(return_value="")
         ncd = NCDDocument(
             document_id=11, document_display_id="20.29", title="Hyperbaric Oxygen"
         )
@@ -588,6 +591,7 @@ class TestGetCMSCoverageCitations:
     @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
     async def test_lookup_on_an_invalid_report_is_incomplete(self, mock_get_client):
         mock_client = MagicMock()
+        mock_client.fetch_ncd_text = AsyncMock(return_value="")
         mock_client.load_report = AsyncMock(return_value=([], False))
         mock_get_client.return_value = mock_client
 
@@ -610,6 +614,10 @@ class TestGetCMSCoverageCitations:
                 _make_response(
                     200, _ncd_payload([_ncd_record(title="Hyperbaric Oxygen")])
                 ),
+                # The matched NCD's text, read for its excerpt.
+                _make_response(
+                    200, _ncd_payload([{"indications_limitations": "Covered."}])
+                ),
             ]
         )
         client._client = mock_http
@@ -631,6 +639,7 @@ class TestGetCMSCoverageCitations:
     @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
     async def test_medicare_plan_uses_binding_language(self, mock_get_client):
         mock_client = MagicMock()
+        mock_client.fetch_ncd_text = AsyncMock(return_value="")
         ncd = NCDDocument(
             document_id=220,
             document_display_id="220.5",
@@ -644,3 +653,740 @@ class TestGetCMSCoverageCitations:
 
         assert "bound" in medicare[0]
         assert "bound" not in commercial[0]
+
+
+def _docs(*titles):
+    return [
+        NCDDocument(document_id=i, document_display_id=str(i), title=t)
+        for i, t in enumerate(titles, start=1)
+    ]
+
+
+def _titles(docs, keyword, max_results=5):
+    return [d.title for d in _filter_by_keyword(docs, keyword, max_results)]
+
+
+class TestAbbreviations:
+    def test_an_abbreviation_finds_the_title_that_spells_it_out(self):
+        docs = _docs("Magnetic Resonance Imaging", "Acupuncture")
+        assert _titles(docs, "MRI") == ["Magnetic Resonance Imaging"]
+        assert _titles(docs, "MRI brain") == ["Magnetic Resonance Imaging"]
+
+    def test_a_spelled_out_query_finds_the_abbreviated_title(self):
+        docs = _docs("Lumbar MRI", "Acupuncture")
+        assert _titles(docs, "magnetic resonance imaging of the lumbar spine") == [
+            "Lumbar MRI"
+        ]
+
+    def test_an_abbreviation_is_one_word_not_the_words_it_stands_for(self):
+        # Half of "MRI brain", as before abbreviations were spelled out.
+        docs = _docs("MRI for Spinal Cord")
+        assert _titles(docs, "MRI brain") == []
+
+    def test_an_abbreviation_alone_finds_a_longer_title_about_it(self):
+        docs = _docs(
+            "Continuous Positive Airway Pressure (CPAP) Therapy For "
+            "Obstructive Sleep Apnea (OSA)",
+            "Air-Fluidized Bed",
+        )
+        assert len(_titles(docs, "CPAP")) == 1
+
+    def test_a_four_letter_abbreviation_is_learned_from_the_titles(self):
+        docs = _docs("Left Atrial Appendage Closure (LAAC)")
+        assert _titles(docs, "LAAC") == ["Left Atrial Appendage Closure (LAAC)"]
+
+    def test_a_three_letter_abbreviation_is_not_learned_from_the_titles(self):
+        # "CAR" is a word; a car accident is not CAR T-cell therapy.
+        docs = _docs("Chimeric Antigen Receptor (CAR) T-cell Therapy")
+        assert _titles(docs, "injuries from a car accident") == []
+
+    def test_a_title_abbreviation_that_is_a_word_is_not_learned(self):
+        docs = _docs("Transcutaneous Electrical Nerve Stimulators (TENS)")
+        assert _titles(docs, "tens of visits") == []
+        assert len(_titles(docs, "TENS unit")) == 1
+
+    def test_an_abbreviation_two_titles_spell_differently_is_not_learned(self):
+        from fighthealthinsurance.cms_coverage_api import _title_acronyms
+
+        assert _title_acronyms(
+            ["Some Test Of Pain (STOP)", "Second Trial Of Pacing (STOP)"]
+        ) == {}
+
+    def test_letters_that_are_not_initials_define_nothing(self):
+        from fighthealthinsurance.cms_coverage_api import _title_acronyms
+
+        assert _title_acronyms(
+            ["Positron Emission Tomography (NaF-18)", "PET Scans (RETIRED)"]
+        ) == {}
+
+
+class TestLayTermsAndPhrases:
+    def test_a_lay_term_finds_the_title_in_cms_words(self):
+        docs = _docs(
+            "Bariatric Surgery for Treatment of Co-Morbid Conditions Related "
+            "to Morbid Obesity",
+            "Total Knee Arthroplasty",
+        )
+        assert len(_titles(docs, "gastric bypass")) == 1
+        assert _titles(docs, "knee replacement") == ["Total Knee Arthroplasty"]
+
+    def test_a_title_holding_the_whole_query_matches(self):
+        # One specific word beside a generic one: the token rule alone
+        # found nothing for "bariatric surgery".
+        docs = _docs(
+            "Bariatric Surgery for Treatment of Co-Morbid Conditions Related "
+            "to Morbid Obesity"
+        )
+        assert len(_titles(docs, "bariatric surgery")) == 1
+
+    def test_the_whole_query_must_be_consecutive_in_the_title(self):
+        docs = _docs("Speech Generating Devices", "Knee Replacement Surgery")
+        assert _titles(docs, "speech therapy") == []
+        assert _titles(docs, "knee surgery") == []
+
+    def test_pet_is_a_scan_only_when_called_one(self):
+        docs = _docs("Positron Emission Tomography (FDG) for Oncologic Conditions")
+        assert len(_titles(docs, "PET scan")) == 1
+        assert _titles(docs, "pet therapy") == []
+
+    def test_one_specific_word_beside_a_generic_one_must_open_the_title(self):
+        docs = _docs(
+            "Fecal Occult Blood Test",
+            "Epidural Steroid Injections for Pain Management",
+            "Hospital and Skilled Nursing Facility Admission Diagnostic Procedures",
+        )
+        assert _titles(docs, "blood test") == []
+        assert _titles(docs, "pain management") == []
+        assert _titles(docs, "diagnostic procedure") == []
+
+    def test_an_abbreviation_alone_may_sit_anywhere_in_the_title(self):
+        assert _titles(_docs("Lumbar MRI"), "MRI") == ["Lumbar MRI"]
+
+
+class TestReviewRegressions:
+    def test_a_one_word_long_form_is_known(self):
+        assert _titles(_docs("Electromyography"), "EMG") == ["Electromyography"]
+
+    def test_dxa_and_dexa_are_one_thing(self):
+        docs = _docs("DEXA Scan for Osteoporosis", "Bone (Mineral) Density Studies")
+        assert set(_titles(docs, "DXA")) == set(_titles(docs, "DEXA")) != set()
+
+    def test_a_comparison_is_not_taken_for_a_tag(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "&lt;p&gt;Covered if BMI &lt; 35 and age &gt; 18.&lt;/p&gt;<!-- x -->"
+        assert clean_policy_text(raw) == "Covered if BMI < 35 and age > 18."
+
+    def test_not_excluded_is_not_non_coverage(self):
+        text = "Covered when the criteria are met. " * 30 + (
+            "Patients with diabetes are not excluded."
+        )
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" not in citation
+
+    @pytest.mark.asyncio
+    async def test_a_malformed_version_is_not_asked_for(self):
+        client = CMSCoverageClient(base_url="http://test.invalid")
+        client._client = MagicMock(is_closed=False, get=AsyncMock())
+        ncd = NCDDocument(1, "1.1", "MRI", document_version=[])  # type: ignore[arg-type]
+        assert await client.fetch_ncd_text(ncd) is None
+        client._client.get.assert_not_awaited()
+
+    def test_a_comparison_against_a_word_is_not_taken_for_a_tag(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "&lt;P class='x'&gt;BMI &lt;baseline and age &gt; 18.&lt;br/&gt;&lt;/P&gt;"
+        assert clean_policy_text(raw) == "BMI <baseline and age > 18."
+
+    def test_a_spelled_out_sibling_title_is_not_matched_on_the_spelling(self):
+        docs = _docs(
+            "Magnetic Resonance Imaging for Spinal Cord",
+            "Magnetic Resonance Imaging",
+        )
+        assert _titles(docs, "MRI brain") == ["Magnetic Resonance Imaging"]
+
+    def test_two_writes_in_one_second_do_not_share_a_stamp(self):
+        import datetime
+
+        from fighthealthinsurance.cms_coverage_api import matcher_stamp
+
+        first = datetime.datetime(2026, 1, 1, 12, 0, 0, 1, tzinfo=datetime.UTC)
+        assert matcher_stamp(first) != matcher_stamp(first.replace(microsecond=2))
+
+    def test_a_comparison_against_a_tag_name_is_not_taken_for_a_tag(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "&lt;p class=&quot;x&quot;&gt;BMI &lt;i and age &gt; 18.&lt;/p&gt;"
+        assert clean_policy_text(raw) == "BMI <i and age > 18."
+
+    def test_many_attributes_on_something_that_is_no_tag_do_not_hang(self):
+        # A quoted value could also be read as an unquoted one, so a run of
+        # attributes with no closing ">" was tried every which way.
+        import time
+
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "<p" + ' x="a"' * 40 + "<"
+        started = time.monotonic()
+        clean_policy_text(raw)
+        assert time.monotonic() - started < 1
+
+    def test_no_patient_is_excluded_is_not_non_coverage(self):
+        text = "Covered when the criteria are met. " * 30 + "No patient is excluded."
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" not in citation
+
+    def test_a_dexa_query_finds_a_dxa_title(self):
+        assert _titles(_docs("DXA Scan for Osteoporosis"), "DEXA") == [
+            "DXA Scan for Osteoporosis"
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_report_that_came_in_pages_is_not_complete(self):
+        payload = _ncd_payload([_lcd_record()])
+        payload["meta"] = {"next_token": "abc"}
+        client = CMSCoverageClient(base_url="http://test.invalid")
+        client._client = MagicMock(
+            is_closed=False, get=AsyncMock(return_value=_make_response(200, payload))
+        )
+        records, complete = await client.load_lcd_report(6)
+        assert len(records) == 1 and complete is False
+
+    def test_text_without_a_space_is_still_cut(self):
+        from fighthealthinsurance.cms_coverage_api import EXCERPT_CUT, _excerpt
+
+        assert _excerpt("x" * 900) == "x" * 700 + EXCERPT_CUT
+
+    def test_non_coverage_right_at_the_cut_is_flagged(self):
+        text = "word " * 139 + "Non-covered indications: " + "x" * 50
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" in citation
+
+
+class TestSiblingTitles:
+    """Words we add to the query (an abbreviation spelled out, CMS's term
+    for a lay one) must not find the policy next door."""
+
+    def test_knee_and_hip(self):
+        docs = _docs(
+            "Total Knee Arthroplasty",
+            "Total Hip Arthroplasty",
+            "Total Joint Arthroplasty",
+        )
+        assert _titles(docs, "knee replacement") == ["Total Knee Arthroplasty"]
+        assert _titles(docs, "hip replacement") == ["Total Hip Arthroplasty"]
+        assert _titles(docs, "ankle joint replacement") == [
+            "Total Joint Arthroplasty"
+        ]
+
+    def test_aortic_and_tricuspid_valves(self):
+        docs = _docs(
+            "Transcatheter Aortic Valve Replacement (TAVR)",
+            "Transcatheter Tricuspid Valve Replacement (TTVR)",
+        )
+        assert _titles(docs, "TAVR") == ["Transcatheter Aortic Valve Replacement (TAVR)"]
+
+    def test_vagus_and_other_nerve_stimulation(self):
+        docs = _docs(
+            "Vagus Nerve Stimulation (VNS)",
+            "Sacral Nerve Stimulation For Urinary Incontinence",
+            "Electrical Nerve Stimulators",
+        )
+        assert _titles(docs, "VNS") == ["Vagus Nerve Stimulation (VNS)"]
+
+    def test_ct_is_not_every_title_with_computed_tomography_in_it(self):
+        docs = _docs(
+            "Computed Tomography",
+            "Single Photon Emission Computed Tomography (SPECT)",
+            "Lung Cancer Screening with Low Dose Computed Tomography (LDCT)",
+        )
+        for query in ("CT", "CT scan", "cat scan", "chest CT"):
+            assert _titles(docs, query) == ["Computed Tomography"], query
+        assert _titles(docs, "PET scan") == []
+
+    def test_assist_devices(self):
+        docs = _docs("Ventricular Assist Devices", "Respiratory Assist Devices")
+        assert _titles(docs, "LVAD") == ["Ventricular Assist Devices"]
+
+    def test_a_spelled_out_abbreviation_still_finds_a_title_it_covers(self):
+        docs = _docs("Bone (Mineral) Density Studies", "Glucose Monitors")
+        assert _titles(docs, "DEXA") == ["Bone (Mineral) Density Studies"]
+        assert _titles(docs, "CGM") == ["Glucose Monitors"]
+
+    def test_mra_finds_the_mri_policy_that_covers_it(self):
+        docs = _docs("Magnetic Resonance Imaging", "MR-guided Focused Ultrasound")
+        assert _titles(docs, "MRA") == ["Magnetic Resonance Imaging"]
+
+
+class TestPolicyText:
+    def test_escaped_html_becomes_plain_text(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = (
+            "&lt;p&gt;&lt;strong&gt;B.&amp;nbsp;Nationally Covered "
+            "Indications&lt;&sol;strong&gt;&lt;&sol;p&gt;\r\n&lt;p&gt;The "
+            "patient&amp;#39;s BMI is &amp;ge; 35.&lt;&sol;p&gt;"
+        )
+        assert clean_policy_text(raw) == (
+            "B. Nationally Covered Indications The patient's BMI is ≥ 35."
+        )
+
+    def test_anything_but_text_is_empty(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        assert clean_policy_text(None) == ""
+        assert clean_policy_text(12) == ""
+
+    def test_citation_quotes_an_excerpt_and_says_it_is_one(self):
+        ncd = NCDDocument(document_id=1, document_display_id="20.29", title="HBO")
+        citation = ncd.as_citation(text="Covered for acute carbon monoxide.")
+        assert '"Covered for acute carbon monoxide."' in citation
+        assert "An excerpt only" in citation
+        assert NCD_CITATION_MARKER in citation
+
+    def test_citation_without_text_is_the_bare_pointer(self):
+        ncd = NCDDocument(document_id=1, document_display_id="20.29", title="HBO")
+        assert "Excerpt" not in ncd.as_citation()
+        assert "Excerpt" not in ncd.as_citation(text="")
+
+    def test_a_long_text_is_cut_at_a_sentence(self):
+        from fighthealthinsurance.cms_coverage_api import NCD_EXCERPT_CHARS
+
+        sentence = "Coverage applies when the criteria are met. "
+        text = sentence * 40
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        quoted = citation.split('Coverage": "')[1].split('" (An excerpt')[0]
+        assert len(quoted) <= NCD_EXCERPT_CHARS + len(" [...]")
+        # Marked where it stops, so it can't read as the whole text.
+        assert quoted.endswith("met. [...]")
+
+    def test_a_list_is_not_cut_at_a_semicolon_as_if_it_ended_there(self):
+        text = "Must meet all of the following: " + "one more criterion; " * 60
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        quoted = citation.split('Coverage": "')[1].split('" (An excerpt')[0]
+        assert quoted.endswith(" [...]")
+        assert not quoted.endswith("; [...]")
+
+    def test_a_text_that_fits_is_not_marked_as_cut(self):
+        citation = NCDDocument(1, "1.1", "X").as_citation(text="Covered for A.")
+        assert "[...]" not in citation
+
+    @pytest.mark.parametrize(
+        "later",
+        [
+            "Hemoperfusion is not a covered service.",
+            "It will not be covered in these patients.",
+            "It is not considered reasonable and necessary.",
+            "Claims are denied as not reasonable and necessary.",
+            "Reimbursement may not be made for this use.",
+        ],
+    )
+    def test_other_wordings_of_non_coverage_are_flagged(self, later):
+        text = "Covered for A. " * 60 + later
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" in citation
+
+    def test_non_covered_uses_past_the_excerpt_are_flagged(self):
+        text = "Covered for A. " * 60 + "C. Nationally Non-Covered Indications."
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" in citation
+        short = NCDDocument(1, "1.1", "X").as_citation(text="This is not covered.")
+        assert "also lists" not in short
+
+    def test_double_quotes_in_the_text_do_not_end_the_quotation(self):
+        citation = NCDDocument(1, "1.1", "X").as_citation(text='The "device" is covered.')
+        assert "\"The 'device' is covered.\"" in citation
+
+
+class TestFetchNCDText:
+    def _client(self, *responses):
+        client = CMSCoverageClient(base_url="http://test.invalid")
+        client._client = MagicMock(is_closed=False, get=AsyncMock(side_effect=responses))
+        return client
+
+    @pytest.mark.asyncio
+    async def test_reads_the_text_by_id_and_version_and_keeps_it(self):
+        client = self._client(
+            _make_response(
+                200,
+                _ncd_payload([{"indications_limitations": "&lt;p&gt;Covered.&lt;&sol;p&gt;"}]),
+            )
+        )
+        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+
+        assert await client.fetch_ncd_text(ncd) == "Covered."
+        assert await client.fetch_ncd_text(ncd) == "Covered."
+
+        client._client.get.assert_awaited_once_with(
+            "/v1/data/ncd", params={"ncdid": 177, "ncdver": 6}
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_failed_read_is_none_and_is_tried_again(self):
+        client = self._client(
+            httpx.RequestError("outage"),
+            _make_response(200, _ncd_payload([{"indications_limitations": ""}])),
+        )
+        ncd = NCDDocument(177, "220.2", "MRI", document_version=6)
+        assert await client.fetch_ncd_text(ncd) is None
+        assert await client.fetch_ncd_text(ncd) == ""
+
+    @pytest.mark.asyncio
+    async def test_a_record_without_the_text_field_is_not_kept_as_empty(self):
+        client = self._client(
+            _make_response(200, _ncd_payload([{}])),
+            _make_response(200, _ncd_payload([{"indications_limitations": "Covered."}])),
+        )
+        ncd = NCDDocument(177, "220.2", "MRI", document_version=6)
+        assert await client.fetch_ncd_text(ncd) is None
+        assert await client.fetch_ncd_text(ncd) == "Covered."
+
+    @pytest.mark.asyncio
+    async def test_an_ncd_without_a_version_is_not_asked_for(self):
+        client = self._client()
+        assert await client.fetch_ncd_text(NCDDocument(1, "1.1", "MRI")) is None
+        client._client.get.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
+    async def test_citations_carry_the_excerpt(self, mock_get_client):
+        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+        mock_client = MagicMock()
+        mock_client.load_report = AsyncMock(return_value=([ncd], True))
+        mock_client.fetch_ncd_text = AsyncMock(return_value="MRI is covered when.")
+        mock_get_client.return_value = mock_client
+
+        result = await get_cms_coverage_citations("MRI brain", None)
+
+        assert '"MRI is covered when."' in result[0]
+        assert result.complete
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
+    async def test_an_unread_text_still_cites_but_is_incomplete(self, mock_get_client):
+        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+        mock_client = MagicMock()
+        mock_client.load_report = AsyncMock(return_value=([ncd], True))
+        mock_client.fetch_ncd_text = AsyncMock(return_value=None)
+        mock_get_client.return_value = mock_client
+
+        result = await get_cms_coverage_citations("MRI", None)
+
+        assert len(result) == 1 and "Excerpt" not in result[0]
+        assert not result.complete
+
+    @pytest.mark.asyncio
+    @patch("fighthealthinsurance.cms_coverage_api.NCD_TEXT_SECONDS", 0.01)
+    @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
+    async def test_a_slow_text_does_not_hold_the_citation_back(self, mock_get_client):
+        import asyncio
+
+        async def slow(_ncd):
+            await asyncio.sleep(5)
+            return "too late"
+
+        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+        mock_client = MagicMock()
+        mock_client.load_report = AsyncMock(return_value=([ncd], True))
+        mock_client.fetch_ncd_text = slow
+        mock_get_client.return_value = mock_client
+
+        result = await get_cms_coverage_citations("MRI", None)
+
+        assert len(result) == 1 and "Excerpt" not in result[0]
+        assert not result.complete
+
+
+def _lcd_record(
+    document_id=36575,
+    title="Total Knee Arthroplasty",
+    contractor="Noridian Healthcare Solutions, LLC\r\n(MAC - Part A, MAC - Part B)",
+    note="",
+    retirement_date="N/A",
+):
+    return {
+        "document_id": document_id,
+        "document_version": 4,
+        "document_display_id": f"L{document_id}",
+        "document_type": "LCD",
+        "note": note,
+        "title": title,
+        "contractor_name_type": contractor,
+        "retirement_date": retirement_date,
+        "url": (
+            "https://www.cms.gov/medicare-coverage-database/view/lcd.aspx"
+            f"?lcdid={document_id}&ver=4"
+        ),
+    }
+
+
+class TestLCDDocument:
+    def test_parses_a_report_record(self):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        lcd = _parse_lcd_record(_lcd_record())
+        assert lcd.document_id == 36575
+        assert lcd.document_display_id == "L36575"
+        assert lcd.contractor == (
+            "Noridian Healthcare Solutions, LLC (MAC - Part A, MAC - Part B)"
+        )
+        assert lcd.url.endswith("lcdid=36575&ver=4")
+        assert lcd.citable
+
+    def test_two_contractors_are_kept_apart(self):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        lcd = _parse_lcd_record(
+            _lcd_record(
+                contractor="CGS Administrators, LLC\r\n(DME MAC)\r\n\r\n"
+                "Noridian Healthcare Solutions, LLC\r\n(DME MAC)"
+            )
+        )
+        assert lcd.contractor == (
+            "CGS Administrators, LLC (DME MAC); "
+            "Noridian Healthcare Solutions, LLC (DME MAC)"
+        )
+
+    def test_a_url_that_is_not_cms_is_dropped(self):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        record = _lcd_record()
+        record["url"] = "https://example.com/lcd"
+        assert _parse_lcd_record(record).url == ""
+
+    def test_malformed_records_are_not_records(self):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        assert _parse_lcd_record("nope") is None
+        assert _parse_lcd_record({"title": "No id"}) is None
+        assert _parse_lcd_record({"document_id": "x", "title": "Bad id"}) is None
+
+    @pytest.mark.parametrize(
+        "note,retirement_date",
+        [
+            ("Retired", "01/22/2026"),
+            ("Future(Notice Ends 01/23/2027)", "N/A"),
+            ("", "02/05/2026"),
+        ],
+    )
+    def test_retired_and_future_lcds_are_never_matched(self, note, retirement_date):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        lcd = _parse_lcd_record(_lcd_record(note=note, retirement_date=retirement_date))
+        assert not lcd.citable
+        assert _filter_by_keyword([lcd], "total knee arthroplasty", 3) == []
+
+    def test_an_lcd_whose_notice_period_ended_is_in_force(self):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        assert _parse_lcd_record(_lcd_record(note="(Notice Ended 10/11/2026)")).citable
+
+    def test_citation_names_the_state_the_contractor_and_the_lcd(self):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        citation = _parse_lcd_record(_lcd_record()).as_citation("California")
+        assert "Local Coverage Determination" in citation
+        assert "L36575" in citation
+        assert "Noridian Healthcare Solutions" in citation
+        assert "lists for California" in citation
+        # The list is CMS's; whether this contractor is the patient's is
+        # for whoever cites it to check.
+        assert "the named contractor is the one for the patient's area" in citation
+        assert NCD_CITATION_MARKER in citation
+        assert "422.101" not in citation
+
+    def test_medicare_citation_gives_the_rule_that_binds_the_plan(self):
+        from fighthealthinsurance.cms_coverage_api import _parse_lcd_record
+
+        citation = _parse_lcd_record(_lcd_record()).as_citation(
+            "California", medicare_plan=True
+        )
+        assert "42 CFR 422.101(b)(3)" in citation
+        assert "generally required to follow" in citation
+
+    def test_lcds_with_one_title_share_a_citation(self):
+        from fighthealthinsurance.cms_coverage_api import (
+            _fold_same_titles,
+            _parse_lcd_record,
+        )
+
+        records = [
+            _parse_lcd_record(_lcd_record(36861, "Polysomnography", "Noridian")),
+            _parse_lcd_record(_lcd_record(36839, "Polysomnography", "WPS")),
+            _parse_lcd_record(_lcd_record(1, "Polysomnography", note="Retired")),
+            _parse_lcd_record(_lcd_record(2, "Cataract Surgery")),
+        ]
+        folded = _fold_same_titles(records)
+
+        assert [d.title for d in folded] == ["Polysomnography", "Cataract Surgery"]
+        citation = folded[0].as_citation("Texas")
+        assert "L36861, Noridian" in citation and "L36839, WPS" in citation
+        assert "L1," not in citation
+        # The report's own records are not changed by folding.
+        assert records[0].same_title == []
+
+
+class TestResolveState:
+    @pytest.mark.parametrize(
+        "value,expected",
+        [
+            ("CA", (6, "California")),
+            (" ca ", (6, "California")),
+            ("New  York", (41, "New York")),
+            ("district of columbia", (10, "District of Columbia")),
+            ("PR", (46, "Puerto Rico")),
+        ],
+    )
+    def test_abbreviations_and_names(self, value, expected):
+        from fighthealthinsurance.cms_coverage_api import resolve_state
+
+        assert resolve_state(value) == expected
+
+    @pytest.mark.parametrize("value", [None, "", "ZZ", "Atlantis", 6, MagicMock()])
+    def test_anything_else_is_no_state(self, value):
+        from fighthealthinsurance.cms_coverage_api import resolve_state
+
+        assert resolve_state(value) is None
+
+    def test_every_state_id_is_used_once(self):
+        from fighthealthinsurance.cms_coverage_api import _STATES
+
+        ids = [state_id for state_id, _name in _STATES.values()]
+        assert len(ids) == len(set(ids)) == 56
+
+
+class TestLCDLookup:
+    def _client(self, *responses):
+        client = CMSCoverageClient(base_url="http://test.invalid")
+        client._client = MagicMock(is_closed=False, get=AsyncMock(side_effect=responses))
+        return client
+
+    @pytest.mark.asyncio
+    async def test_asks_for_one_states_active_lcds_and_keeps_them(self):
+        client = self._client(_make_response(200, _ncd_payload([_lcd_record()])))
+
+        first = await client.load_lcd_report(6)
+        second = await client.load_lcd_report(6)
+
+        assert first == second
+        assert [d.document_id for d in first[0]] == [36575] and first[1]
+        client._client.get.assert_awaited_once_with(
+            "/v1/reports/local-coverage-final-lcds",
+            params={"state_id": 6, "status": "A"},
+        )
+
+    @pytest.mark.asyncio
+    async def test_each_state_has_its_own_list(self):
+        client = self._client(
+            _make_response(200, _ncd_payload([_lcd_record(1, "Cataract Surgery")])),
+            _make_response(200, _ncd_payload([_lcd_record(2, "Lumbar MRI")])),
+        )
+        california, _ = await client.load_lcd_report(6)
+        texas, _ = await client.load_lcd_report(51)
+        assert [d.title for d in california] == ["Cataract Surgery"]
+        assert [d.title for d in texas] == ["Lumbar MRI"]
+
+    @pytest.mark.asyncio
+    async def test_an_outage_serves_the_last_list_as_incomplete(self):
+        client = self._client(
+            _make_response(200, _ncd_payload([_lcd_record()])),
+            httpx.RequestError("outage"),
+        )
+        await client.load_lcd_report(6)
+        records, at, complete = client._lcd_report_cache[6]
+        client._lcd_report_cache[6] = (records, at - client._LCD_REPORT_TTL - 1, complete)
+
+        records, valid = await client.load_lcd_report(6)
+
+        assert len(records) == 1 and not valid
+
+    @pytest.mark.asyncio
+    async def test_an_outage_with_no_list_is_empty_and_incomplete(self):
+        client = self._client(_make_response(503, {}))
+        assert await client.load_lcd_report(6) == ([], False)
+
+    @pytest.mark.asyncio
+    async def test_citations_for_a_state(self):
+        from fighthealthinsurance.cms_coverage_api import get_lcd_citations
+
+        client = self._client(
+            _make_response(
+                200,
+                _ncd_payload([_lcd_record(), _lcd_record(2, "Cataract Surgery")]),
+            )
+        )
+        with patch(
+            "fighthealthinsurance.cms_coverage_api.get_cms_coverage_client",
+            return_value=client,
+        ):
+            result = await get_lcd_citations("knee replacement", "arthritis", "CA")
+
+        assert len(result) == 1 and result.complete
+        assert "Total Knee Arthroplasty" in result[0]
+        assert "for California" in result[0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("state", [None, "", "Atlantis"])
+    async def test_without_a_known_state_nothing_is_asked(self, state):
+        from fighthealthinsurance.cms_coverage_api import get_lcd_citations
+
+        with patch(
+            "fighthealthinsurance.cms_coverage_api.get_cms_coverage_client"
+        ) as mock_get_client:
+            result = await get_lcd_citations("knee replacement", None, state)
+
+        assert result == [] and result.complete
+        mock_get_client.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_failed_list_is_an_incomplete_empty_lookup(self):
+        from fighthealthinsurance.cms_coverage_api import get_lcd_citations
+
+        client = self._client(httpx.TimeoutException("slow"))
+        with patch(
+            "fighthealthinsurance.cms_coverage_api.get_cms_coverage_client",
+            return_value=client,
+        ):
+            result = await get_lcd_citations("knee replacement", None, "TX")
+
+        assert result == [] and not result.complete
+
+    @pytest.mark.asyncio
+    async def test_a_contractor_listed_everywhere_is_local_only_at_home(self):
+        from fighthealthinsurance.cms_coverage_api import get_lcd_citations
+
+        wps = "WPS Insurance Corporation\r\n(MAC - Part A, MAC - Part B)"
+        payload = _ncd_payload(
+            [
+                _lcd_record(39905, "Cataract Surgery", wps),
+                _lcd_record(34203, "Cataract Surgery in Adults", "Noridian"),
+            ]
+        )
+        client = self._client(
+            _make_response(200, payload), _make_response(200, payload)
+        )
+        with patch(
+            "fighthealthinsurance.cms_coverage_api.get_cms_coverage_client",
+            return_value=client,
+        ):
+            california = await get_lcd_citations("cataract surgery", None, "CA")
+            missouri = await get_lcd_citations("cataract surgery", None, "MO")
+
+        assert len(california) == 1 and "L34203" in california[0]
+        assert any("L39905" in c for c in missouri)
+
+
+def test_without_lcd_citations():
+    from fighthealthinsurance.cms_coverage_api import (
+        LCD_CITATION_PREFIX,
+        _parse_lcd_record,
+        without_lcd_citations,
+    )
+
+    lcd = _parse_lcd_record(_lcd_record()).as_citation("Texas")
+    assert lcd.startswith(LCD_CITATION_PREFIX)
+    assert without_lcd_citations(["A study", lcd, {"x": 1}]) == ["A study", {"x": 1}]
+    # Nothing to take out, or not a list: nothing to write back.
+    assert without_lcd_citations(["A study"]) is None
+    assert without_lcd_citations([]) is None
+    assert without_lcd_citations(None) is None
