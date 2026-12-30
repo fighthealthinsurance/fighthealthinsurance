@@ -7,15 +7,17 @@ actually applies. Every entry is a real, sourced statute or rule; we cite by
 name and effective date and never invent section numbers, quotations, or dates.
 
 Scope is intentionally bounded: we only inject this block for states where we
-have a verified hook, so the vast majority of appeals are unaffected. The
-``source_url`` field is for our own documentation/tests and is *not* rendered
-into the prompt (to avoid the model parroting URLs it cannot verify).
+have a verified hook, which is now most of them. The ``source_url`` field is
+for our own documentation/tests and is *not* rendered into the prompt (to avoid
+the model parroting URLs it cannot verify).
 """
 
 import datetime
 import re
 from dataclasses import dataclass
 from typing import Iterable, Optional
+
+from fighthealthinsurance.state_laws import STATE_LAWS
 
 # Plan programs, as far as intake and the denial tell us: the plan source
 # ("How do you get your insurance?"), the carrier's TPA flag, and whether the
@@ -79,10 +81,17 @@ class RegulatoryHook:
     # law and the ACA appeal rules do not bind Medicare, Medicaid, VA or FEHB
     # coverage, so for those only hooks written for the program are listed.
     public_programs: frozenset[str] = frozenset()
+    # Public programs this hook reaches as well as private coverage: a state
+    # law whose own text covers Medicaid managed care. Federal rules keep
+    # state law off Medicare Advantage (42 C.F.R. 422.402), so never list it.
+    also_public_programs: frozenset[str] = frozenset()
     # Whether the hook also reaches plans sold on the federal marketplace
     # (HealthCare.gov). Not a public program, so kept apart from
     # public_programs; a state's own marketplace is not covered.
     federal_marketplace: bool = False
+    # Whether the law covers a government employer's own plan and nothing
+    # else, so it is left out once the plan is known to be another kind.
+    government_employer_only: bool = False
     # The summary in plain words for the person themselves, as the public MCP
     # server shows it: what the law says and what an appeal can ask for,
     # never instructions for drafting a letter. ``summary`` stays the
@@ -112,11 +121,12 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
     RegulatoryHook(
         name="CMS Interoperability and Prior Authorization Final Rule (CMS-0057-F)",
         summary=(
-            "Impacted payers must send a specific reason for every "
-            "prior-authorization denial of an item or service (prescription "
-            "drugs are outside this rule) and publicly report PA approval, "
-            "denial, and appeal metrics. Use it to demand the specific denial "
-            "rationale and the exact criteria applied."
+            "Medicare Advantage, Medicaid, CHIP and HealthCare.gov plans only, and "
+            "not HealthCare.gov plans in a state that runs its own exchange on that "
+            "site. They must send a specific reason for every prior-authorization denial of an "
+            "item or service (prescription drugs are outside this rule) and "
+            "publicly report PA approval, denial, and appeal metrics. Use it to "
+            "demand the specific denial rationale and the exact criteria applied."
         ),
         jurisdiction="US",
         effective="finalized 2024; compliance phasing in through 2026-2027",
@@ -132,7 +142,8 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
         federal_marketplace=True,
         plain_summary=(
             "Medicare Advantage plans, Medicaid and CHIP plans, and plans "
-            "sold on HealthCare.gov must give a specific reason for every "
+            "sold on HealthCare.gov (except in a state that runs its own "
+            "exchange on that site) must give a specific reason for every "
             "prior authorization denial of an item or service (prescription "
             "drugs are outside this rule), and publicly report their prior "
             "authorization approval, denial and appeal numbers. An appeal can "
@@ -174,6 +185,50 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
         ),
     ),
     RegulatoryHook(
+        name="Medicaid managed care authorization rule (42 C.F.R. § 438.210)",
+        summary=(
+            "Medicaid managed care plans only, not fee-for-service Medicaid. "
+            "A denial or reduction must be decided by someone with "
+            "appropriate expertise in the enrollee's needs. The plan's "
+            "definition of medically necessary services may be no more "
+            "restrictive than the state Medicaid program's, and it may not "
+            "arbitrarily deny or reduce a required service solely because of "
+            "the diagnosis, type of illness, or condition. An expedited "
+            "request must be decided within 72 hours, and a standard one "
+            "within the state's limit, at most 7 calendar days (14 for a "
+            "rating period that started before 2026); either may be extended "
+            "by up to 14 days in some cases. A request for a covered "
+            "outpatient drug must get a response within 24 hours. Ask for the "
+            "reviewer's expertise and how the plan's criteria compare with "
+            "the state's. Claim a missed deadline only where the dates show "
+            "it and no extension applies. Some plans that combine Medicare "
+            "and Medicaid follow Medicare timelines instead."
+        ),
+        jurisdiction="US",
+        effective="in force",
+        # 438.210(a)(3)(ii), (a)(5)(i), (b)(3) and (d); (d)(3) takes the drug
+        # deadline from 42 U.S.C. 1396r-8(d)(5)(A), and (d)(4) sends integrated
+        # dual-eligible plans to 422.629-422.634.
+        source_url="https://www.ecfr.gov/current/title-42/section-438.210",
+        applies_to_self_insured=False,
+        public_programs=frozenset({MEDICAID}),
+        plain_summary=(
+            "For Medicaid managed care plans, not fee-for-service Medicaid: "
+            "someone with the right expertise must make any decision to deny "
+            "or reduce care. The plan may not define medically necessary care "
+            "more narrowly than the state's Medicaid program does, or "
+            "arbitrarily deny a required service solely because of a "
+            "diagnosis or condition. An urgent request must be decided within "
+            "72 hours, and a standard one within the state's limit, at most 7 "
+            "calendar days (14 in some older plan years); either can "
+            "sometimes be extended by up to 14 days. A request for most "
+            "covered prescription drugs must get a response within 24 hours. "
+            "Some plans "
+            "that combine Medicare and Medicaid follow Medicare timelines "
+            "instead."
+        ),
+    ),
+    RegulatoryHook(
         name="ACA internal appeal and external review rights (45 C.F.R. § 147.136)",
         summary=(
             "Non-grandfathered group health plans and health insurers must "
@@ -212,246 +267,32 @@ FEDERAL_HOOKS: tuple[RegulatoryHook, ...] = (
 )
 
 
-# AI-oversight states: laws requiring human clinical review and barring AI as
-# the sole basis for a medical-necessity/utilization-review denial (per the
-# KFF federal/state tracker, enacted as of April 2026). We name them
-# descriptively and point to the tracker rather than inventing per-state
-# statute numbers we have not individually verified.
-_AI_OVERSIGHT_STATES: tuple[tuple[str, str], ...] = (
-    ("CA", "California"),
-    ("TX", "Texas"),
-    ("IL", "Illinois"),
-    ("AL", "Alabama"),
-    ("UT", "Utah"),
-    # Washington (SB 5395) and Maryland (HB 1563) are intentionally absent
-    # here: each has an explicit, individually-verified hook below with a known
-    # bill number and effective date, so listing them generically would
-    # duplicate those entries.
+# Said to the model after every state law, never shown to people.
+_ONLY_WHERE_SUPPORTED = (
+    "Cite only the part the record supports, and claim a missed deadline only "
+    "where the dates show it."
 )
 
-_KFF_AI_TRACKER_URL = (
-    "https://www.kff.org/patient-consumer-protections/"
-    "regulation-of-ai-in-prior-authorization-and-claims-review-a-look-at-"
-    "federal-and-state-consumer-protections/"
-)
-
-
-# Explicit, individually-sourced state reforms.
-_EXPLICIT_STATE_HOOKS: tuple[RegulatoryHook, ...] = (
+STATE_HOOKS: tuple[RegulatoryHook, ...] = tuple(
     RegulatoryHook(
-        name="Massachusetts prior-authorization elimination regulation",
-        summary=(
-            "Massachusetts has eliminated prior authorization for a defined set "
-            "of essential services (including cancer imaging, chronic-disease "
-            "medications, maternity care, and primary care). For a "
-            "fully-insured Massachusetts plan, demand that a denied service "
-            "within the regulation be processed without prior authorization."
-        ),
-        jurisdiction="MA",
-        effective="effective June 5, 2026",
-        source_url=(
-            "https://www.mass.gov/news/governor-healey-announces-final-regs-"
-            "that-eliminate-prior-authorization-requirements-for-routine-and-"
-            "essential-health-care"
-        ),
+        name=law.name,
+        summary=f"{law.text} {_ONLY_WHERE_SUPPORTED}",
+        plain_summary=law.text,
+        jurisdiction=law.abbr,
+        effective=law.effective,
+        effective_date=law.effective_date,
+        source_url=next(iter(law.sources.values())),
         applies_to_self_insured=False,
-        plain_summary=(
-            "Massachusetts has ended prior authorization for a defined set of "
-            "essential services, including cancer imaging, chronic-disease "
-            "medications, maternity care and primary care. For a fully insured "
-            "Massachusetts plan, a denied service on that list should be "
-            "handled without prior authorization."
+        also_public_programs=(
+            frozenset({MEDICAID}) if law.medicaid_managed_care else frozenset()
         ),
-    ),
-    RegulatoryHook(
-        name="West Virginia continuity-of-care prior-authorization law",
-        summary=(
-            "A patient already approved for a treatment may switch to a "
-            "medically equivalent alternative of equal or lesser cost without "
-            "a new prior authorization. Cite it where a new PA is being "
-            "demanded for an equivalent therapy."
-        ),
-        jurisdiction="WV",
-        effective="effective June 10, 2026",
-        source_url=(
-            "https://kffhealthnews.org/news/article/prior-authorization-"
-            "insurance-delays-coverage-denials-state-laws-west-virginia/"
-        ),
-        applies_to_self_insured=False,
-        plain_summary=(
-            "Someone already approved for a treatment may switch to a "
-            "medically equivalent alternative of equal or lower cost without "
-            "a new prior authorization. It matters when a plan asks for a new "
-            "prior authorization for an equivalent therapy."
-        ),
-    ),
-    RegulatoryHook(
-        name="Washington prior-authorization AI-oversight and transparency law",
-        summary=(
-            "An AI or algorithm may not be the sole basis to deny, delay, or "
-            "modify care; a licensed provider must make any medical-necessity "
-            "adverse determination, the tool must account for the patient's "
-            "individual clinical condition (not just group data), and the "
-            "denial notice must disclose the credentials, board certifications, "
-            "and specialty of the provider who had clinical oversight. Demand "
-            "that human reviewer's clinical rationale and credentials, and "
-            "confirmation that AI was not the sole basis for the denial."
-        ),
-        jurisdiction="WA",
-        effective="effective June 11, 2026",
-        # Washington SB 5395 (2026); effective date and provisions confirmed via
-        # the bill sponsor's office and a state-law summary (Holland & Knight,
-        # May 2026). Per this module's convention we render a descriptive name
-        # rather than the bill number into the prompt.
-        source_url=(
-            "https://senatedemocrats.wa.gov/orwall/2026/03/25/orwall-bill-to-"
-            "improve-prior-authorization-transparency-signed-into-law/"
-        ),
-        applies_to_self_insured=False,
-        plain_summary=(
-            "An AI tool or algorithm may not be the only basis for denying, "
-            "delaying or changing care. A licensed provider must make any "
-            "medical-necessity denial, the tool must account for the person's "
-            "own clinical condition (not just group data), and the denial "
-            "notice must give the credentials, board certifications and "
-            "specialty of the provider who oversaw the decision. An appeal can "
-            "ask for that reviewer's clinical reasoning and credentials, and "
-            "for confirmation that AI was not the only basis for the denial."
-        ),
-    ),
-    RegulatoryHook(
-        name=("Maryland utilization-review human-determination and AI-reporting law"),
-        summary=(
-            "Only a licensed health-care professional may render an adverse "
-            "(medical-necessity) determination, and the carrier must report to "
-            "the Insurance Commissioner each quarter whether AI was used in its "
-            "adverse decisions. Demand confirmation that a licensed professional "
-            "-- not an algorithm -- made this determination, and that the "
-            "carrier is recording its AI use as the law requires."
-        ),
-        jurisdiction="MD",
-        effective="effective June 1, 2026",
-        # Maryland HB 1563 (2026); text/effective date per mgaleg.maryland.gov
-        # and the Holland & Knight state-law roundup (May 2026). Descriptive
-        # name per this module's convention (bill number kept out of the prompt).
-        source_url=(
-            "https://mgaleg.maryland.gov/mgawebsite/Legislation/Details/HB1563"
-        ),
-        applies_to_self_insured=False,
-        plain_summary=(
-            "Only a licensed health care professional may make a "
-            "medical-necessity denial, and the insurer must report to the "
-            "state Insurance Commissioner every quarter whether it used AI in "
-            "its denials. An appeal can ask for confirmation that a licensed "
-            "professional, not an algorithm, made the decision, and that the "
-            "insurer is reporting its AI use as the law requires."
-        ),
-    ),
-    RegulatoryHook(
-        name="Indiana law restricting AI as the sole basis for claim downcoding",
-        summary=(
-            "An AI or algorithm may not be the sole basis to downcode a claim "
-            "(reduce a billed code to a lower-paying one) without review by a "
-            "qualified health professional. Cite it where a claim was downcoded "
-            "or a service reclassified to a lower level: demand confirmation "
-            "that a qualified human reviewed the change and that AI was not the "
-            "sole basis for it."
-        ),
-        jurisdiction="IN",
-        effective="effective July 1, 2026",
-        effective_date=datetime.date(2026, 7, 1),
-        # Indiana HB 1271 (2026); effective July 1, 2026 per the Holland & Knight
-        # state-law roundup (May 2026). Downcoding-specific -- the only hook here
-        # aimed at code reduction rather than outright denial. Gated by
-        # effective_date so it is not cited before it is in force.
-        source_url="https://legiscan.com/IN/bill/HB1271/2026",
-        applies_to_self_insured=False,
-        plain_summary=(
-            "An AI tool or algorithm may not be the only basis for downcoding "
-            "a claim (changing a billed code to a lower-paying one) without "
-            "review by a qualified health professional. It matters when a "
-            "claim was downcoded or a service moved to a lower level, and an "
-            "appeal can ask for confirmation that a qualified person reviewed "
-            "the change."
-        ),
-    ),
-    RegulatoryHook(
-        name="Georgia AI utilization-review oversight law",
-        summary=(
-            "An AI or algorithm may not be the sole basis for an adverse "
-            "utilization-review determination; a qualified human must review. "
-            "It may apply only to health plans or policies issued, delivered, "
-            "or renewed on or after its effective date, so confirm the plan was "
-            "issued or renewed under the new law before relying on it, and "
-            "demand a qualified human reviewer where it applies."
-        ),
-        jurisdiction="GA",
-        effective="effective January 1, 2027",
-        effective_date=datetime.date(2027, 1, 1),
-        # Georgia SB 544 (2026); effective Jan 1, 2027 per the Holland & Knight
-        # state-law roundup (May 2026). Gated by effective_date so we do not
-        # cite a not-yet-in-force law (consistent with this module's "cite only
-        # where it actually applies" framing); the summary also flags that it
-        # may bind only newly issued/renewed plans.
-        source_url="https://legiscan.com/GA/bill/SB544/2026",
-        applies_to_self_insured=False,
-        plain_summary=(
-            "An AI tool or algorithm may not be the only basis for a "
-            "utilization-review denial; a qualified person must review it. It "
-            "may apply only to plans issued, delivered or renewed on or after "
-            "January 1, 2027, so it is worth checking when the plan was issued "
-            "or renewed."
-        ),
-    ),
-)
-
-# Per-state AI-oversight hooks, generated from the KFF tracker list.
-_AI_OVERSIGHT_HOOKS: tuple[RegulatoryHook, ...] = tuple(
-    RegulatoryHook(
-        name=(
-            f"{state_name} law restricting AI as the sole basis for a "
-            "medical-necessity or coverage denial"
-        ),
-        summary=(
-            "State law requires that AI or an algorithm not be the sole basis "
-            "for a medical-necessity or utilization-review denial and that a "
-            "qualified human clinician make the determination. Demand "
-            "confirmation that a human reviewer applied the patient's full "
-            "clinical picture."
-        ),
-        jurisdiction=abbr,
-        effective="enacted as of 2025-2026 (see KFF tracker)",
-        source_url=_KFF_AI_TRACKER_URL,
-        applies_to_self_insured=False,
-        plain_summary=(
-            f"{state_name} law says AI or an algorithm may not be the only "
-            "basis for a medical-necessity or utilization-review denial, and a "
-            "qualified human clinician must make the decision. An appeal can "
-            "ask for confirmation that a human reviewer looked at the person's "
-            "full clinical picture."
-        ),
+        government_employer_only=law.government_employer_only,
     )
-    for abbr, state_name in _AI_OVERSIGHT_STATES
+    for law in STATE_LAWS
 )
-
-STATE_HOOKS: tuple[RegulatoryHook, ...] = (
-    *_EXPLICIT_STATE_HOOKS,
-    *_AI_OVERSIGHT_HOOKS,
-)
-
 
 _STATE_NAME_TO_ABBR: dict[str, str] = {
-    "massachusetts": "MA",
-    "west virginia": "WV",
-    "california": "CA",
-    "texas": "TX",
-    "illinois": "IL",
-    "alabama": "AL",
-    "utah": "UT",
-    "washington": "WA",
-    "maryland": "MD",
-    "indiana": "IN",
-    "georgia": "GA",
+    law.state.lower(): law.abbr for law in STATE_LAWS
 }
 
 
@@ -485,10 +326,19 @@ def _hook_in_effect(hook: RegulatoryHook, today: datetime.date) -> bool:
     """A hook is citable only once it is in force.
 
     Hooks with no ``effective_date`` are already in force and always pass;
-    future-dated laws (e.g. IN HB 1271, GA SB 544) are withheld until their
+    future-dated laws (e.g. IN HB 1271, GA SB 444) are withheld until their
     effective date so we never cite a law before it applies.
     """
     return hook.effective_date is None or today >= hook.effective_date
+
+
+def _leaves_out_known_plan(hook: RegulatoryHook, keys: set[str]) -> bool:
+    """Whether the plan is known to be a kind the hook's own scope excludes."""
+    return (
+        hook.government_employer_only
+        and bool(keys & (PRIVATE_COVERAGE | {ERISA_LETTER}))
+        and GOVERNMENT not in keys
+    )
 
 
 def applicable_hooks(
@@ -524,17 +374,22 @@ def applicable_hooks(
     # tie-break the plan-law block uses (review).
     public_only = bool(public) and not keys & PRIVATE_COVERAGE
     if public_only:
-        hooks = [h for h in hooks if h.public_programs & public]
+        hooks = [
+            h for h in hooks if (h.public_programs | h.also_public_programs) & public
+        ]
     else:
         # Drop rules written only for a public program the patient doesn't
-        # have (none known, or Original Medicare beside an employer plan).
+        # have (none known, or Original Medicare beside an employer plan). One
+        # that also reaches HealthCare.gov plans stays for marketplace
+        # coverage, and while the kind of plan is unknown.
         hooks = [
             h
             for h in hooks
             if not h.public_programs
-            or h.federal_marketplace
+            or (h.federal_marketplace and (not keys or MARKETPLACE in keys))
             or h.public_programs & public
         ]
+    hooks = [h for h in hooks if not _leaves_out_known_plan(h, keys)]
     if self_insured is True:
         hooks = [h for h in hooks if h.applies_to_self_insured]
     return hooks
@@ -553,15 +408,16 @@ def get_regulatory_citation_context(
 
     ``programs`` is classify_plan()'s result. For a public program (Medicare
     Advantage, Original Medicare, Medicaid, VA, FEHB) only hooks that declare
-    they reach it are kept, because state insurance law and the ACA appeal
+    they reach it are kept, because most state insurance law and the ACA appeal
     rules do not bind such coverage and the plan-law block says so; listing
     them here too would put two contradicting instructions in one prompt
     (review). With nothing left, no block.
 
-    Returns ``None`` unless the state has at least one verified hook, so the
-    overwhelming majority of appeals are unaffected. ``denial_text`` /
-    ``procedure`` / ``diagnosis`` are accepted for future service-specific
-    refinement and are intentionally unused today.
+    Returns ``None`` unless the state has at least one verified hook, which
+    most states now have. Medicaid is the exception: the federal Medicaid
+    rules are listed whatever the state, and alone where it has no hook.
+    ``denial_text`` / ``procedure`` / ``diagnosis`` are accepted for future
+    service-specific refinement and are intentionally unused today.
 
     When ``self_insured`` is ``True`` (a self-funded ERISA employer plan), hooks
     that do not reach such plans are dropped — state insurance mandates and
@@ -571,19 +427,20 @@ def get_regulatory_citation_context(
     rely on a protection that does not apply to them.
     """
     abbr = _normalize_state(state)
-    if not abbr:
-        return None
     today = as_of or datetime.date.today()
-    if not any(
-        h.jurisdiction == abbr and _hook_in_effect(h, today) for h in STATE_HOOKS
-    ):
-        return None
-
     # A set first: programs may be a one-shot iterable, and it is read twice.
     keys = set(programs)
+    has_state_hook = any(
+        h.jurisdiction == abbr and _hook_in_effect(h, today) for h in STATE_HOOKS
+    )
+    if not has_state_hook and MEDICAID not in keys:
+        return None
+
     hooks = applicable_hooks(
         abbr, programs=keys, self_insured=self_insured, as_of=today
     )
+    if not has_state_hook:
+        hooks = [h for h in hooks if MEDICAID in h.public_programs]
     if not hooks:
         return None
     public = keys & PUBLIC_PROGRAMS
@@ -591,12 +448,44 @@ def get_regulatory_citation_context(
 
     bullet_lines = "\n".join(f"- {h.name} ({h.effective}): {h.summary}" for h in hooks)
 
+    # A state's only law may not reach this plan (West Virginia's covers the
+    # state employee plan alone), and then no state law is listed.
+    if any(h.jurisdiction != "US" for h in hooks):
+        state_laws_note = (
+            "the state laws listed above generally apply to fully-insured "
+            "plans; self-insured (ERISA) employer plans are typically exempt, so "
+            "confirm the plan type before relying on a state mandate."
+        )
+    else:
+        state_laws_note = (
+            "no state law is listed, because none we have checked reaches this "
+            "kind of plan, so do not cite a state mandate."
+        )
     label = (
         next(PROGRAM_LABELS[k] for k in _PROGRAM_ORDER if k in public)
         if public
         else None
     )
-    if public_only:
+    if MEDICAID in public and (public_only or not has_state_hook):
+        # A state law reaches Medicaid managed care only when it says so
+        # (Indiana's does; North Dakota's and Virginia's leave Medicaid out).
+        medicaid_terms = (
+            "The ACA appeal rules do not bind it, and a state insurance law "
+            "reaches Medicaid only where that law says so. Rely only on the "
+            "Medicaid rules listed and on the program's own appeal process, "
+            "and use any state law listed only if the denial is from a "
+            "Medicaid managed care plan."
+        )
+        if keys & (PUBLIC_PROGRAMS | PRIVATE_COVERAGE) - {MEDICAID}:
+            caveat = (
+                "Note: Medicaid is one of the coverages given. If the denial is "
+                f"from the Medicaid plan: {medicaid_terms} If it is from the other "
+                "coverage, leave the Medicaid rules out and use the rules written "
+                "for that coverage."
+            )
+        else:
+            caveat = f"Note: this is Medicaid coverage. {medicaid_terms}"
+    elif public_only:
         caveat = (
             f"Note: this is {label} coverage. State insurance mandates and the "
             "ACA appeal rules do not bind it; only the federal rules written "
@@ -605,13 +494,16 @@ def get_regulatory_citation_context(
         )
     elif public:
         caveat = (
-            "Note: the state laws listed above generally apply to fully-insured "
-            "plans; self-insured (ERISA) employer plans are typically exempt, so "
-            "confirm the plan type before relying on a state mandate. More than "
+            f"Note: {state_laws_note} More than "
             f"one coverage source was given: the state and ACA items above reach "
             f"the private plan, not the {label} coverage, so apply them only if "
             "the denial concerns the private plan."
         )
+        if any(h.also_public_programs & public for h in hooks):
+            caveat += (
+                " The exception is a state law whose summary says it reaches "
+                "Medicaid managed care."
+            )
     elif self_insured is True:
         caveat = (
             "Note: this appears to be a self-insured (ERISA) employer plan. "
@@ -622,11 +514,7 @@ def get_regulatory_citation_context(
             "obligations."
         )
     else:
-        caveat = (
-            "Note: the state laws listed above generally apply to fully-insured "
-            "plans; self-insured (ERISA) employer plans are typically exempt, so "
-            "confirm the plan type before relying on a state mandate."
-        )
+        caveat = f"Note: {state_laws_note}"
         if not keys and self_insured is None:
             # No plan-type evidence at all: 147.136 binds group health plans
             # (non-federal governmental plans included; self-insured ones use

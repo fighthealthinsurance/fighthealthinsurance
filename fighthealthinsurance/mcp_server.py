@@ -596,8 +596,8 @@ LAWS_FRAMING = (
 )
 MEDICAID_LAWS_NOTE = (
     "This is Medicaid coverage. Medicaid has its own federal appeal rules, "
-    "and the ACA appeal rules do not apply to it, so only federal rules "
-    "written for Medicaid are listed, if any. In some states a Medicaid "
+    "and the ACA appeal rules do not apply to it, so only rules that reach "
+    "Medicaid are listed, if any. In some states a Medicaid "
     "managed care plan is also licensed by the state, and then the state's "
     "own rules, such as an independent external review, may apply too. The "
     "state's Medicaid office or its Medicaid managed care ombudsman can say "
@@ -618,10 +618,10 @@ def _laws_for_plan(
     public = [k for k in programs if k in PUBLIC_PROGRAMS]
     notes: list[str] = []
     if public and public[0] == MEDICAID:
-        # The appeal prompt's caveat says state law does not bind Medicaid.
-        # Said to the person, that overstates: many states license their
-        # Medicaid managed care plans (California's through DMHC, whose
-        # independent medical review Medi-Cal members can ask for).
+        # The appeal prompt's caveat says state law reaches Medicaid only
+        # where it says so. Said to the person, that overstates: many states
+        # license their Medicaid managed care plans (California's through
+        # DMHC, whose independent medical review Medi-Cal members can ask for).
         notes.append(MEDICAID_LAWS_NOTE)
     elif public:
         # applicable_hooks already kept only the rules written for it.
@@ -631,6 +631,13 @@ def _laws_for_plan(
             "rules written for it are listed, if any; its own appeal process "
             "is what to follow."
         )
+        if any(h.jurisdiction != "US" for h in hooks):
+            # Medicaid given second: its state laws are listed too.
+            notes.append(
+                "Medicaid was also given, so any state law listed is one that "
+                "covers Medicaid managed care plans, not the "
+                f"{PROGRAM_LABELS[public[0]]} coverage."
+            )
     elif MARKETPLACE in keys:
         hooks = [h for h in hooks if not h.public_programs or h.federal_marketplace]
         if any(h.federal_marketplace for h in hooks):
