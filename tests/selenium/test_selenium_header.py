@@ -441,8 +441,9 @@ class SeleniumTestDropdownLinksGoSomewhere(FHISeleniumBase, StaticLiveServerTest
             top, header = self.execute_script(read, target)
             if top == was and top < header + 100:
                 break
-        assert header - 1 <= top < header + 100, (
-            f"{page}#{target} stopped at {top:.0f}px; the header ends at {header:.0f}px"
+        # The gap is --fhi-space-6, give or take a pixel of rounding.
+        assert abs(top - header - 24) <= 1, (
+            f"{page}#{target} stopped {top - header:.1f}px below the header, not 24px"
         )
 
     def test_a_jump_lands_below_the_header_on_a_desktop(self):
