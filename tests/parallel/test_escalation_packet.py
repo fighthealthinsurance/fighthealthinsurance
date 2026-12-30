@@ -831,6 +831,7 @@ class AppealLevelTest(TestCase):
             "You must wait until your appeal is denied before requesting a hearing.",
             "You can request a State Fair Hearing after the appeal is denied.",
             "You can ask for an external review after\nthis appeal is denied.",
+            "You can ask for an external review after we uphold our decision.",
         ):
             with self.subTest(notice=notice):
                 denial = _FakeDenial(

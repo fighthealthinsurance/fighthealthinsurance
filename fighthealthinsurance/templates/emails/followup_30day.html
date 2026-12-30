@@ -5,7 +5,7 @@
 <p>
 It's been about 30 days since you used Fight Health Insurance. We're checking in to see how things are going.
 </p>
-{% if selected_appeal and appeal_level == "final" %}
+{% if selected_appeal and appeal_level == "final" or generated_proposals and appeal_level == "final" %}
 {% include "emails/partials/appeal_level.html" with brief=True %}
 <p>
 <strong>Have you asked for an external review, or had one?</strong> Because your internal appeals looked done, that was the usual next step: a review by an independent reviewer (a state fair hearing for Medicaid). Here are some tips:

@@ -919,10 +919,13 @@ class TestFollowUpEmailAppealLevel:
 
     @pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
     @pytest.mark.parametrize("ext", ["html", "txt"])
+    @pytest.mark.parametrize("selected_appeal", [True, None])
     def test_with_internal_appeals_done_nothing_waits_on_the_insurers_answer(
-        self, template, ext
+        self, selected_appeal, template, ext
     ):
-        body = _render_followup(template, ext, appeal_level="final")
+        body = _render_followup(
+            template, ext, appeal_level="final", selected_appeal=selected_appeal
+        )
         assert "heard back from your insurance company" not in body
         assert "contacting your insurance company again" not in body
 

@@ -628,11 +628,12 @@ def _appeal_already_decided(denial_text: str) -> bool:
     """Whether the letter says an appeal on this denial was upheld once."""
     for match in _own_voice_matches(_APPEAL_UPHELD_RE, denial_text):
         words = match.group(0).lower()
-        # Only "is" or "has been denied" can speak of a denial to come: "after
-        # your first-level appeal was denied, you asked..." and "after we
-        # upheld our decision" tell what happened.
+        # Only the present tense can speak of a denial to come ("after your
+        # appeal is denied", "after we uphold our decision"): "after your
+        # first-level appeal was denied, you asked..." and "after we upheld
+        # our decision" tell what happened.
         if (
-            words.endswith("denied")
+            words.endswith(("denied", "uphold"))
             and "was" not in words.split()
             and _NOT_YET_BEFORE_RE.search(
                 denial_text,
