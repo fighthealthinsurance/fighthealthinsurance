@@ -835,7 +835,12 @@ class MLCitationsHelper:
         # with the backend still down, found nothing again.
         if denial.ml_citation_context is not None:
             logger.debug(f"Citations already exist for denial {denial.denial_id}")
-            return cast(List[str], denial.ml_citation_context)
+            # Its LCDs are taken out when the state changes, so the ones for
+            # the state as it is now are put (back) here; the lookup is
+            # served from the per-state list held in process.
+            return await cls._with_current_lcds(
+                denial, cast(List[str], denial.ml_citation_context)
+            )
 
         elif (
             denial.candidate_ml_citation_context is not None

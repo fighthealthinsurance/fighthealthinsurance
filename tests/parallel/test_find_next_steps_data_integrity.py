@@ -95,6 +95,28 @@ class FindNextStepsDataIntegrityTest(TestCase):
         assert self.denial.ml_citation_context == ["A study"]
         assert self.denial.candidate_ml_citation_context == []
 
+    def test_a_changed_state_does_not_restore_citations_cleared_meanwhile(self):
+        # Another request (consent withdrawn, say) cleared the lists after
+        # this one loaded the denial: the state change must not write the
+        # loaded copy back.
+        from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
+
+        texas = f"{LCD_CITATION_PREFIX} — a policy CMS lists for Texas"
+        Denial.objects.filter(pk=self.denial.pk).update(
+            your_state="TX", state="TX", ml_citation_context=["From history", texas]
+        )
+        real_save = Denial.save
+
+        def cleared_just_before_the_save(instance, *args, **kwargs):
+            Denial.objects.filter(pk=instance.pk).update(ml_citation_context=None)
+            return real_save(instance, *args, **kwargs)
+
+        with patch.object(Denial, "save", cleared_just_before_the_save):
+            self._find_next_steps(your_state="CA")
+
+        self.denial.refresh_from_db()
+        assert self.denial.ml_citation_context is None
+
     def test_an_unchanged_state_leaves_the_stored_citations_alone(self):
         from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
 

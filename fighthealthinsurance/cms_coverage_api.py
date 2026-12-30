@@ -501,7 +501,7 @@ _NON_COVERED_RE = re.compile(
     r"|\bnot (?:be |a |considered )?covered\b"
     r"|\bnot (?:considered )?reasonable and necessary\b"
     r"|\bmay not be made\b"
-    r"|\bexcluded\b",
+    r"|\b(?:is|are) excluded\b",
     re.IGNORECASE,
 )
 
@@ -1191,7 +1191,8 @@ class CMSCoverageClient:
 
         Sends CMS the NCD's id and version, nothing else.
         """
-        if ncd.document_version is None:
+        if not isinstance(ncd.document_version, (int, str)):
+            # None, or something a malformed record put there.
             return None
         key = (ncd.document_id, ncd.document_version)
         if key in self._ncd_text_cache:

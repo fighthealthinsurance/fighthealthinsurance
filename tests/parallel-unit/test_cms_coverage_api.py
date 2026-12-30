@@ -777,6 +777,22 @@ class TestReviewRegressions:
         raw = "&lt;p&gt;Covered if BMI &lt; 35 and age &gt; 18.&lt;/p&gt;<!-- x -->"
         assert clean_policy_text(raw) == "Covered if BMI < 35 and age > 18."
 
+    def test_not_excluded_is_not_non_coverage(self):
+        text = "Covered when the criteria are met. " * 30 + (
+            "Patients with diabetes are not excluded."
+        )
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" not in citation
+
+    @pytest.mark.asyncio
+    async def test_a_malformed_version_is_not_asked_for(self):
+        client = CMSCoverageClient()
+        client._client = MagicMock()
+        client._client.get = AsyncMock()
+        ncd = NCDDocument(1, "1.1", "MRI", document_version=[])  # type: ignore[arg-type]
+        assert await client.fetch_ncd_text(ncd) is None
+        client._client.get.assert_not_awaited()
+
     def test_text_without_a_space_is_still_cut(self):
         from fighthealthinsurance.cms_coverage_api import EXCERPT_CUT, _excerpt
 
