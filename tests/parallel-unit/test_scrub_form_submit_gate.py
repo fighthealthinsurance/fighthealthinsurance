@@ -389,7 +389,7 @@ def test_a_dropped_denial_file_is_read_like_a_chosen_one():
     tpl = (TEMPLATES / "scrub.html").read_text()
     box = tpl.index('class="fhi-letter-box"')
     assert "data-file-drop" in tpl[box : tpl.index("\n", box)]
-    assert tpl.index('id="denial_text"', box) < tpl.index("letter_box_pick", box)
+    assert tpl.index("letter_box_pick", box) < tpl.index('id="denial_text"', box)
     setup = _js_function((JS / "scrub.ts").read_text(), "function setupScrub")
     assert 'const elm = document.getElementById("uploader");' in setup, setup
     assert 'elm.addEventListener("change", recognizeEvent);' in setup, setup

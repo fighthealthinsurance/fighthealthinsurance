@@ -178,20 +178,32 @@ class TheIntakePageAsksForTheLetterFirstTest(TestCase):
 
     def test_the_hidden_file_input_is_drawn_as_a_button_that_says_what_it_does(self):
         """The input itself is hidden from sight, so its label is the only
-        part of it anyone sees; without the label the control is gone. It
-        has two sets of words, and the page's styles show one: Choose a file
-        while the box is empty, Add a page once there is text in it."""
+        part of it anyone sees; without the label the control is gone. It has
+        one set of words, whether or not there is text in the box."""
         button = self.main.find("label", attrs={"for": "uploader"})
         self.assertIsNotNone(button)
         self.assertIn("fhi-button", button.get("class", []))
         self.assertEqual(
-            button.find(class_="fhi-letter-box-choose").get_text(" ", strip=True),
-            "Choose a file or take a photo",
+            button.get_text(" ", strip=True), "Choose a file or take a photo"
         )
-        self.assertEqual(
-            button.find(class_="fhi-letter-box-more").get_text(" ", strip=True),
-            "Add a page",
-        )
+
+    def test_the_file_bar_does_not_depend_on_the_text(self):
+        """The button used to move and change its words once there was text in
+        the box, which read as the file option going away."""
+        bar = self.main.find(class_="fhi-letter-box-bar")
+        self.assertIsNotNone(bar)
+        self.assertEqual(bar.find_next_sibling().get("id"), "denial_text")
+        css = (JS.parent / "css" / "custom.css").read_text()
+        selectors = [
+            selector
+            for selector in (
+                rule.rsplit("*/", 1)[-1] for rule in re.findall(r"[^{}]*\{", css)
+            )
+            if re.search("fhi-letter-box|uploader|denial_text", selector)
+        ]
+        self.assertTrue(selectors, "no styles for the letter box were found")
+        for selector in selectors:
+            self.assertNotIn("placeholder-shown", selector)
 
     def test_the_file_button_is_inside_the_letter_box(self):
         """One box takes the letter every way: typed or pasted, or as a file
@@ -203,14 +215,11 @@ class TheIntakePageAsksForTheLetterFirstTest(TestCase):
         self.assertIn(box, self.main.find("label", attrs={"for": "uploader"}).parents)
 
     def test_the_box_says_how_to_fill_it_while_it_is_empty(self):
-        """The prompt over the empty box; the placeholder says the same to a
-        screen reader, and the button reads what the file is for."""
-        prompt = self.main.find(class_="fhi-letter-box-prompt")
-        self.assertIsNotNone(prompt)
-        self.assertIn("or paste the letter's text", prompt.get_text())
+        """The placeholder offers pasting, and the bar above it says what
+        the file button is for."""
         self.assertEqual(
             self.main.find(id="denial_text").get("placeholder"),
-            "Paste the letter's text here",
+            "Or paste the letter's text here",
         )
         note = self.main.find(id="uploader").get("aria-describedby")
         self.assertEqual(

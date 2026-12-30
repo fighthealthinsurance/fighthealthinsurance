@@ -56,10 +56,10 @@ const INTAKE_MARKUP = `
     <h2>Your denial letter</h2>
     <div class="fhi-field-group">
       <div class="fhi-letter-box" data-file-drop="">
-        <textarea name="denial_text" id="denial_text" class="fhi-field"></textarea>
-        <div class="fhi-letter-box-over">
+        <div class="fhi-letter-box-bar">
           <input id="uploader" type="file" multiple="true" class="fhi-visually-hidden" />
         </div>
+        <textarea name="denial_text" id="denial_text" class="fhi-field"></textarea>
       </div>
     </div>
   </section>
