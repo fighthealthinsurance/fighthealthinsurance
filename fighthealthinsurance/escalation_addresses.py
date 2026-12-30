@@ -628,12 +628,17 @@ def _appeal_already_decided(denial_text: str) -> bool:
     """Whether the letter says an appeal on this denial was upheld once."""
     for match in _own_voice_matches(_APPEAL_UPHELD_RE, denial_text):
         words = match.group(0).lower()
-        # "After your first-level appeal was denied, you asked..." tells what
-        # happened, so "was" still counts.
-        if "was" not in words.split() and _NOT_YET_BEFORE_RE.search(
-            denial_text,
-            max(0, match.start() - _CLAUSE_LOOKBACK_CHARS),
-            match.start(),
+        # Only "is" or "has been denied" can speak of a denial to come: "after
+        # your first-level appeal was denied, you asked..." and "after we
+        # upheld our decision" tell what happened.
+        if (
+            words.endswith("denied")
+            and "was" not in words.split()
+            and _NOT_YET_BEFORE_RE.search(
+                denial_text,
+                max(0, match.start() - _CLAUSE_LOOKBACK_CHARS),
+                match.start(),
+            )
         ):
             continue
         return True

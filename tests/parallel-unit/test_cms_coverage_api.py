@@ -451,7 +451,7 @@ class TestClientPerEventLoop:
         clients = []
 
         def build(**_kwargs):
-            http = MagicMock(is_closed=False, aclose=AsyncMock())
+            http = MagicMock(is_closed=False)
             clients.append(http)
             return http
 

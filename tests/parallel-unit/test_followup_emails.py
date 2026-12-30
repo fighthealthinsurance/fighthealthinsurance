@@ -899,6 +899,33 @@ class TestFollowUpEmailAppealLevel:
         )
         assert "now is a good time" not in body
 
+    @pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_later_emails_do_not_call_external_review_the_next_step_after_one(
+        self, template, ext
+    ):
+        """The 7-day email already sent them to it."""
+        body = _render_followup(template, ext, appeal_level="final")
+        assert "usually your next step" not in body
+        assert "you can take it to court" in body
+
+    @pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_later_emails_still_remind_someone_who_has_not_asked_for_a_review(
+        self, template, ext
+    ):
+        body = _render_followup(template, ext, appeal_level="final")
+        assert "haven't asked for one yet" in body
+
+    @pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_with_internal_appeals_done_nothing_waits_on_the_insurers_answer(
+        self, template, ext
+    ):
+        body = _render_followup(template, ext, appeal_level="final")
+        assert "heard back from your insurance company" not in body
+        assert "contacting your insurance company again" not in body
+
     @pytest.mark.parametrize("template", FOLLOWUP_TEMPLATES)
     @pytest.mark.parametrize("ext", ["html", "txt"])
     def test_no_level_is_named_without_a_letter_to_read(self, template, ext):

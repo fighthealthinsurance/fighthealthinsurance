@@ -846,6 +846,10 @@ class AppealLevelTest(TestCase):
                 APPEAL_LEVEL_SECOND,
             ),
             (
+                "After we upheld our original decision, you asked for another review.",
+                APPEAL_LEVEL_SECOND,
+            ),
+            (
                 "After second-level review, the denial is upheld.",
                 APPEAL_LEVEL_FINAL,
             ),

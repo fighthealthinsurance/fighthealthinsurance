@@ -9,10 +9,11 @@ are kept apart because they mean different things:
 - choice: the drafts on one page, picked or passed over. Plentiful, but it is
   what people like, not what insurers accept.
 
-Each word gets the log of how much more often it occurs in the better letters,
-under a Dirichlet prior shaped like the pooled letters, so a word seen a few
-times starts from "no difference". A letter scores the average over its words,
-so a long letter does not win by length.
+Each word gets the log of how much more often it occurs in the better letters.
+Every word starts with the same PRIOR_COUNT uses that say "no difference", so
+one seen a few times stays near it and one seen often speaks for itself. A
+letter scores the average over its words, so a long letter does not win by
+length.
 
 Every reported number is held out: people are dealt into FOLDS folds, and each
 fold's letters are scored by a model, vocabulary and prior included, that saw
@@ -22,8 +23,10 @@ none of those people. Nothing in the patient flow reads any of this.
 from __future__ import annotations
 
 import hashlib
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 import numpy as np
@@ -31,11 +34,18 @@ import numpy as np
 # The fewest different people whose letters use a word before the model reads
 # it or a page shows it: a name or a rare condition stays out.
 MIN_PEOPLE = 5
+# Uses that say "no difference" given to every word. On made-up letters with
+# nothing to find, 20 keeps the words that pass MIN_WORD_Z by chance near x2;
+# with a real difference planted, it ranks held-out letters better than less.
+PRIOR_COUNT = 20
 FOLDS = 5
 # Below these a target gets counts only: no scores, no words.
 MIN_WINS = 30
 MIN_LOSSES = 30
 MIN_CHOICES = 100
+# The newest pages read, so the weekly fit's memory stops growing
+# (k8s/appeal-word-model-cronjob.yaml has the limit).
+MAX_CHOICES = 15_000
 
 BAGS = ("all", "new", "matching")
 BOOTSTRAPS = 300
@@ -48,7 +58,7 @@ Bags = Mapping[str, Mapping[str, int]]
 
 @dataclass(frozen=True)
 class Letter:
-    """One letter's words per bag, and whether it is the better kind."""
+    """One letter's new and matching words, and whether it is the better kind."""
 
     person: str
     bags: Bags
@@ -56,7 +66,14 @@ class Letter:
 
     @property
     def length(self) -> int:
-        return sum(self.bags["all"].values())
+        return sum(sum(bag.values()) for bag in self.bags.values())
+
+    def words(self, bag: str) -> Mapping[str, int]:
+        """The words of one of BAGS. "all" is added up each time, not kept:
+        it would double what a fit holds."""
+        if bag == "all":
+            return Counter(self.bags["new"]) + Counter(self.bags["matching"])
+        return self.bags[bag]
 
 
 @dataclass(frozen=True)
@@ -68,7 +85,12 @@ class Choice:
 
 
 def bags_of(new: Mapping[str, int], matching: Mapping[str, int]) -> Bags:
-    return {"all": Counter(new) + Counter(matching), "new": new, "matching": matching}
+    """A letter's two stored bags, each word held once however many letters
+    use it."""
+    return {
+        "new": {sys.intern(word): n for word, n in new.items()},
+        "matching": {sys.intern(word): n for word, n in matching.items()},
+    }
 
 
 @dataclass(frozen=True)
@@ -82,25 +104,30 @@ class WordWeight:
 def fit(letters: Iterable[Letter], bag: str) -> Dict[str, WordWeight]:
     """Each word's weight: positive goes with the better letters."""
     counts: Dict[bool, Counter] = {True: Counter(), False: Counter()}
-    people: Dict[str, Set[str]] = defaultdict(set)
-    for letter in letters:
-        counts[letter.better].update(letter.bags[bag])
-        for word in letter.bags[bag]:
-            people[word].add(letter.person)
-    vocabulary = sorted(w for w, who in people.items() if len(who) >= MIN_PEOPLE)
-    if not vocabulary:
-        return {}
+    # How many people used each word, a person at a time.
+    people: Counter = Counter()
+    by_person = sorted(letters, key=lambda x: x.person)
+    for _person, theirs in groupby(by_person, key=lambda x: x.person):
+        used: Set[str] = set()
+        for letter in theirs:
+            words = letter.words(bag)
+            counts[letter.better].update(words)
+            used.update(words)
+        people.update(used)
+    vocabulary = sorted(w for w, count in people.items() if count >= MIN_PEOPLE)
     better = np.array([counts[True][w] for w in vocabulary], dtype=float)
     worse = np.array([counts[False][w] for w in vocabulary], dtype=float)
-    pooled = better + worse
-    # One pseudo-count per word on average, spread as the pooled letters are.
-    prior = len(vocabulary) * pooled / pooled.sum()
-    better += prior
-    worse += prior
+    if not better.sum() or not worse.sum():
+        return {}  # Nothing to compare.
+    # Split by each side's share of the words, so that a word used equally
+    # often on both sides keeps a weight of zero when one side has more letters.
+    share = better.sum() / (better.sum() + worse.sum())
+    better += PRIOR_COUNT * share
+    worse += PRIOR_COUNT * (1 - share)
     weights = np.log(better / better.sum()) - np.log(worse / worse.sum())
     z = weights / np.sqrt(1 / better + 1 / worse)
     return {
-        w: WordWeight(w, float(weights[i]), float(z[i]), len(people[w]))
+        w: WordWeight(w, float(weights[i]), float(z[i]), people[w])
         for i, w in enumerate(vocabulary)
     }
 
@@ -108,7 +135,7 @@ def fit(letters: Iterable[Letter], bag: str) -> Dict[str, WordWeight]:
 def score(letter: Letter, bag: str, model: Mapping[str, WordWeight]) -> float:
     """The average weight of the letter's words; 0 when the model knows none."""
     total = known = 0.0
-    for word, count in letter.bags[bag].items():
+    for word, count in letter.words(bag).items():
         weight = model.get(word)
         if weight is not None:
             total += count * weight.weight
@@ -320,7 +347,8 @@ def outcome_letters() -> List[Letter]:
 
 def page_choices() -> List[Choice]:
     """Each case's last pick from a page that reported its drafts: one per
-    case, so someone who picked over and over does not outweigh the rest."""
+    case, so someone who picked over and over does not outweigh the rest.
+    The newest MAX_CHOICES cases with such a pick."""
     from fighthealthinsurance.condition_rankings import eligible_denials
     from fighthealthinsurance.ml.appeal_words import TOKENIZER_VERSION
     from fighthealthinsurance.models import AppealWordCounts
@@ -333,7 +361,7 @@ def page_choices() -> List[Choice]:
             tokenizer_version=TOKENIZER_VERSION,
             pick__for_denial__in=eligible_denials(),
         )
-        .order_by("pick_id", "position")
+        .order_by("-pick_id", "position")
         .values_list(
             "pick__for_denial_id",
             "pick_id",
@@ -344,8 +372,12 @@ def page_choices() -> List[Choice]:
         )
         .iterator()
     ):
-        if denial_id not in pages or pages[denial_id][0] != pick:
+        if denial_id not in pages:
+            if len(pages) == MAX_CHOICES:
+                break
             pages[denial_id] = (pick, person, [])
+        elif pages[denial_id][0] != pick:
+            continue  # An older pick on the same case.
         pages[denial_id][2].append(
             Letter(person, bags_of(new, matching), role == AppealWordCounts.Role.PICKED)
         )

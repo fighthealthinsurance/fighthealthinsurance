@@ -1,0 +1,5 @@
+- If you haven't asked for one yet, check your denial letter now for how to ask and by when. The deadline may be close.
+- If you sent your appeal to your insurance company instead, ask them whether they took it as a request for an external review. If they didn't, your denial letter should say where to send one.
+- If you asked and haven't heard back, call the reviewer, or the office you sent the request to, and ask for its status. A standard external review usually takes up to 45 days.
+- If it was decided in your favor, congratulations. We'd love to hear about it.
+- If it was denied too, you may still have options. You can file a complaint with {% if state_regulator %}your state's insurance regulator{% else %}the agency that oversees your plan{% endif %}, and a lawyer or legal aid office can tell you whether you can take it to court.

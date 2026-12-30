@@ -8,7 +8,7 @@ It's been about a week since you used Fight Health Insurance, so we wanted to ch
 {% if selected_appeal and appeal_level == "final" %}
 {% include "emails/partials/appeal_level.html" with brief=True %}
 <p>
-<strong>Have you asked for an external review yet?</strong> Because the internal appeals look done, the usual next step is an external review by an independent reviewer, not another appeal to your insurance company. Your denial letter should say how to ask for one and by when, and your appeal letter can go with the request. The deadline may already be running, so don't wait long.
+<strong>Have you asked for an external review yet?</strong> Because the internal appeals look done, the usual next step is an external review by an independent reviewer (a state fair hearing for Medicaid), not another appeal to your insurance company. Your denial letter should say how to ask for one and by when, and your appeal letter can go with the request. The deadline may already be running, so don't wait long.
 </p>
 {% elif selected_appeal %}
 <p>
@@ -26,7 +26,7 @@ If you've already sent it, we recommend <strong>calling your insurance company t
 {% elif generated_proposals and appeal_level == "final" %}
 {% include "emails/partials/appeal_level.html" with brief=True %}
 <p>
-Did one of the appeal letters work for you? Because the internal appeals look done, the usual next step is an external review by an independent reviewer, not another appeal to your insurance company. Your denial letter should say how to ask for one and by when, and the letter can go with the request. If none of them worked, we'd love to know what we could do better.
+Did one of the appeal letters work for you? Because the internal appeals look done, the usual next step is an external review by an independent reviewer (a state fair hearing for Medicaid), not another appeal to your insurance company. Your denial letter should say how to ask for one and by when, and the letter can go with the request. If none of them worked, we'd love to know what we could do better.
 </p>
 {% elif generated_proposals %}
 <p>

@@ -2,6 +2,7 @@
 stores a run, and the page that shows it."""
 
 from io import StringIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -59,6 +60,31 @@ class TestWhatIsRead(WordModelCase):
         self.pick_for("a", evidence_first=False)
         (choice,) = appeal_word_model.page_choices()
         self.assertEqual([d.better for d in choice.drafts], [False, True])
+
+    def pick_again(self, denial, text):
+        drafts = ProposedAppeal.objects.filter(for_denial=denial, chosen=False)
+        draft = drafts.get(appeal_text=text)
+        with self.captureOnCommitCallbacks(execute=True):
+            mark_proposal_chosen(
+                denial,
+                text,
+                proposed_appeal_id=draft.pk,
+                presented_ids=[d.pk for d in drafts.order_by("pk")],
+            )
+
+    def test_only_a_cases_last_pick_is_read(self):
+        denial = self.pick_for("a")
+        self.pick_again(denial, "unfair upsetting")
+        (choice,) = appeal_word_model.page_choices()
+        self.assertEqual([d.better for d in choice.drafts], [False, True])
+
+    def test_past_the_cap_the_newest_cases_are_read(self):
+        for person in ("old", "newer", "newest"):
+            self.pick_for(person)
+        with patch.object(appeal_word_model, "MAX_CHOICES", 2):
+            choices = appeal_word_model.page_choices()
+        self.assertEqual({c.person for c in choices}, {"newer", "newest"})
+        self.assertEqual([len(c.drafts) for c in choices], [2, 2])
 
     def test_a_case_excluded_later_is_not_read(self):
         denial = self.pick_for("a")

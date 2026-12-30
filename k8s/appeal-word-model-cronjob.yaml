@@ -62,7 +62,8 @@ spec:
                   type: RuntimeDefault
               # The same image and the same Django import floor as the intake
               # outbox relay (about 1 GiB measured there before it does any
-              # work), so the same sizing.
+              # work), so the same sizing. The fit adds about 0.05 MB a case,
+              # and reads at most MAX_CHOICES of them (0.7 GB).
               resources:
                 requests:
                   cpu: "100m"

@@ -33,7 +33,8 @@ The results are self-reported and the letters were not assigned at random, so
 a difference is a lead to look into, not proof that one model wins more.
 
 The same page shows the word model (`ml/appeal_word_model.py`), refitted
-weekly. For letters picked before word counts were kept, run once:
+weekly. What people pick is learned from the newest 15,000 cases
+(`MAX_CHOICES`), which keeps the fit inside its memory limit. For letters picked before word counts were kept, run once:
 
 ```bash
 python manage.py backfill_appeal_word_counts
