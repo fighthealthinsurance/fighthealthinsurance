@@ -70,7 +70,7 @@ function show(){
         }else for(const s of ss)line(li,...owned(s),s.url,'our source');
       }
     }
-    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record has a private equity fund's name. We haven't confirmed which of the fund's companies owns it, or that the fund still does, so we name no firm.");
+    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record has a private equity fund's name. That name alone doesn't show which of the fund's companies owns it, or whether the fund still does, so we name no firm.");
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
     if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list marks it as ongoing.`);
     if(p.h){
