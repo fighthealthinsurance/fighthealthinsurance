@@ -507,7 +507,7 @@ _HTML_TAGS = (
     "|strong|style|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul"
 )
 _TAG_RE = re.compile(
-    rf"<(?:/?(?:{_HTML_TAGS})(?:\s+[\w:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s<>]+))*"
+    rf"<(?:/?(?:{_HTML_TAGS})(?:\s+[\w:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s<>\"']+))*"
     rf"\s*/?|!--.*?--)>",
     re.DOTALL | re.IGNORECASE,
 )

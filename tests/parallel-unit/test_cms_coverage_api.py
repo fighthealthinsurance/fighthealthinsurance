@@ -819,6 +819,18 @@ class TestReviewRegressions:
         raw = "&lt;p class=&quot;x&quot;&gt;BMI &lt;i and age &gt; 18.&lt;/p&gt;"
         assert clean_policy_text(raw) == "BMI <i and age > 18."
 
+    def test_many_attributes_on_something_that_is_no_tag_do_not_hang(self):
+        # A quoted value could also be read as an unquoted one, so a run of
+        # attributes with no closing ">" was tried every which way.
+        import time
+
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "<p" + ' x="a"' * 40 + "<"
+        started = time.monotonic()
+        clean_policy_text(raw)
+        assert time.monotonic() - started < 1
+
     def test_no_patient_is_excluded_is_not_non_coverage(self):
         text = "Covered when the criteria are met. " * 30 + "No patient is excluded."
         citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
