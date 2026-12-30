@@ -3508,6 +3508,10 @@ class DenialCreatorHelper:
                             f"while this request ran; its own decision is dropped"
                         )
                         denial.refresh_from_db(fields=["your_state", "state"])
+                    else:
+                        # The review step only sees a state change it makes
+                        # itself; this one is made here.
+                        _drop_lcd_citations(denial)
         # Optionally:
         # Fire off some async requests to the model to extract info.
         # denial_id = denial.denial_id

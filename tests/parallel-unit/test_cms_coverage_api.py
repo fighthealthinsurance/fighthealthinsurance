@@ -786,9 +786,8 @@ class TestReviewRegressions:
 
     @pytest.mark.asyncio
     async def test_a_malformed_version_is_not_asked_for(self):
-        client = CMSCoverageClient()
-        client._client = MagicMock()
-        client._client.get = AsyncMock()
+        client = CMSCoverageClient(base_url="http://test.invalid")
+        client._client = MagicMock(is_closed=False, get=AsyncMock())
         ncd = NCDDocument(1, "1.1", "MRI", document_version=[])  # type: ignore[arg-type]
         assert await client.fetch_ncd_text(ncd) is None
         client._client.get.assert_not_awaited()
@@ -813,6 +812,33 @@ class TestReviewRegressions:
 
         first = datetime.datetime(2026, 1, 1, 12, 0, 0, 1, tzinfo=datetime.UTC)
         assert matcher_stamp(first) != matcher_stamp(first.replace(microsecond=2))
+
+    def test_a_comparison_against_a_tag_name_is_not_taken_for_a_tag(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "&lt;p class=&quot;x&quot;&gt;BMI &lt;i and age &gt; 18.&lt;/p&gt;"
+        assert clean_policy_text(raw) == "BMI <i and age > 18."
+
+    def test_no_patient_is_excluded_is_not_non_coverage(self):
+        text = "Covered when the criteria are met. " * 30 + "No patient is excluded."
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "also lists uses that are not covered" not in citation
+
+    def test_a_dexa_query_finds_a_dxa_title(self):
+        assert _titles(_docs("DXA Scan for Osteoporosis"), "DEXA") == [
+            "DXA Scan for Osteoporosis"
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_report_that_came_in_pages_is_not_complete(self):
+        payload = _ncd_payload([_lcd_record()])
+        payload["meta"] = {"next_token": "abc"}
+        client = CMSCoverageClient(base_url="http://test.invalid")
+        client._client = MagicMock(
+            is_closed=False, get=AsyncMock(return_value=_make_response(200, payload))
+        )
+        records, complete = await client.load_lcd_report(6)
+        assert len(records) == 1 and complete is False
 
     def test_text_without_a_space_is_still_cut(self):
         from fighthealthinsurance.cms_coverage_api import EXCERPT_CUT, _excerpt
@@ -941,7 +967,6 @@ class TestPolicyText:
             "It is not considered reasonable and necessary.",
             "Claims are denied as not reasonable and necessary.",
             "Reimbursement may not be made for this use.",
-            "Cosmetic uses are excluded.",
         ],
     )
     def test_other_wordings_of_non_coverage_are_flagged(self, later):

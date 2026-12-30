@@ -217,6 +217,7 @@ _ABBREVIATIONS: Dict[str, str] = {
     "cpap": "continuous positive airway pressure",
     "ct": "computed tomography",
     "dexa": "bone density",
+    "dxa": "bone density",
     "ect": "electroconvulsive therapy",
     "emg": "electromyography",
     "esrd": "end stage renal disease",
@@ -245,6 +246,7 @@ _LAY_TERMS: Tuple[Tuple[str, str], ...] = (
     ("botox", "botulinum toxin injection"),
     ("cat scan", "ct"),
     ("dxa", "dexa"),
+    ("dexa", "dxa"),
     ("gastric bypass", "bariatric surgery"),
     ("gastric sleeve", "bariatric surgery"),
     ("hip replacement", "total hip arthroplasty"),
@@ -496,23 +498,24 @@ class NCDDocument:
 # rest of the appeal's context.
 NCD_EXCERPT_CHARS = 700
 
-# An HTML tag or comment. Only names HTML has: "BMI < 35 and age > 18" and
-# "BMI <baseline and age > 18" are comparisons, not markup.
+# An HTML tag or comment. Only names HTML has, and only attributes with a
+# value: "BMI < 35 and age > 18", "BMI <baseline and age > 18" and
+# "BMI <i and age > 18" are comparisons, not markup.
 _HTML_TAGS = (
     "a|abbr|b|blockquote|body|br|caption|center|col|colgroup|dd|div|dl|dt|em"
     "|font|h[1-6]|head|hr|html|i|img|li|o:p|ol|p|pre|s|small|span|strike"
     "|strong|style|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul"
 )
 _TAG_RE = re.compile(
-    rf"<(?:/?(?:{_HTML_TAGS})(?:\s[^<>]*)?/?|!--.*?--)>",
+    rf"<(?:/?(?:{_HTML_TAGS})(?:\s+[\w:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s<>]+))*"
+    rf"\s*/?|!--.*?--)>",
     re.DOTALL | re.IGNORECASE,
 )
 _NON_COVERED_RE = re.compile(
     r"\bnon-?\s?covered\b"
     r"|\bnot (?:be |a |considered )?covered\b"
     r"|\bnot (?:considered )?reasonable and necessary\b"
-    r"|\bmay not be made\b"
-    r"|\b(?:is|are) excluded\b",
+    r"|\bmay not be made\b",
     re.IGNORECASE,
 )
 
@@ -1089,6 +1092,15 @@ class CMSCoverageClient:
     ) -> Optional[List[Any]]:
         """The ``data`` list of one Coverage API response, or None when the
         request failed or the response isn't one (logged, never raised)."""
+        page = await self._get_page(path, params, label)
+        return None if page is None else page[0]
+
+    async def _get_page(
+        self, path: str, params: Optional[Dict[str, Any]], label: str
+    ) -> Optional[Tuple[List[Any], bool]]:
+        """``_get_data``, with whether the response says there is more
+        (``meta.next_token``). The reports have always come whole; one that
+        does not is not the whole list."""
         try:
             client = await self._get_client()
             if params:
@@ -1105,7 +1117,9 @@ class CMSCoverageClient:
                 # Not a report: don't let it stand in for a finished search.
                 logger.warning(f"CMS {label} response had no data list")
                 return None
-            return _extract_records(payload)
+            meta = payload.get("meta")
+            more = bool(isinstance(meta, dict) and meta.get("next_token"))
+            return _extract_records(payload), more
         except httpx.TimeoutException:
             logger.warning(f"CMS Coverage API request timed out ({label})")
             return None
@@ -1128,15 +1142,18 @@ class CMSCoverageClient:
         """A report's parsed records and whether every record parsed, or
         None when there is no usable report: a failed request, a response
         that isn't a report, or one whose every record fails to parse."""
-        records = await self._get_data(path, params, label)
+        page = await self._get_page(path, params, label)
+        records, more = page if page is not None else (None, False)
         if records is None:
             return None
         parsed = [doc for doc in (parse(r) for r in records) if doc is not None]
         if records and not parsed:
             logger.warning(f"CMS {label} had no record that could be parsed")
             return None
-        complete = len(parsed) == len(records)
-        if not complete:
+        if more:
+            logger.warning(f"CMS {label} came in pages; only the first was read")
+        complete = len(parsed) == len(records) and not more
+        if len(parsed) != len(records):
             logger.warning(
                 f"CMS {label}: {len(records) - len(parsed)} record(s) "
                 f"could not be parsed"
