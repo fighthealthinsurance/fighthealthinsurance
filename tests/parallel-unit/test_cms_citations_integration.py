@@ -661,6 +661,26 @@ class TestMLCitationsHelperCMSIntegration:
         assert mock_lcd.await_args.kwargs["state"] == "CA"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("state_now, kept", [("CA", False), ("TX", True)])
+    @patch("fighthealthinsurance.ml.ml_citations_helper.Denial")
+    async def test_a_run_that_outlived_a_state_change_does_not_keep_its_lcds(
+        self, mock_denial_cls, state_now, kept
+    ):
+        from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
+
+        texas = f"{LCD_CITATION_PREFIX} for Texas"
+        self.mock_denial.your_state = "TX"
+        mock_denial_cls.objects.filter.return_value.values.return_value.afirst = (
+            AsyncMock(return_value={"your_state": state_now, "state": state_now})
+        )
+
+        result = await MLCitationsHelper._without_lcds_if_state_changed(
+            self.mock_denial, ["A study", texas]
+        )
+
+        assert result == (["A study", texas] if kept else ["A study"])
+
+    @pytest.mark.asyncio
     @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")
     async def test_stored_citations_lose_their_lcds_when_there_is_no_state(
         self, mock_lcd

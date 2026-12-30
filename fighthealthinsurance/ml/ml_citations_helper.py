@@ -543,6 +543,31 @@ class MLCitationsHelper:
         )
         return [*ncd_citations, *(c for c in lcd_citations if c not in ncd_citations)]
 
+    @staticmethod
+    async def _without_lcds_if_state_changed(
+        denial: Denial, citations: List[str]
+    ) -> List[str]:
+        """``citations`` without their LCDs when the denial's state is no
+        longer the one this run was handed: the run's LCDs are the earlier
+        state's, and some readers take the stored list as it stands. The
+        readers that go through ``_with_current_lcds`` add the right ones.
+        """
+        try:
+            now = (
+                await Denial.objects.filter(denial_id=denial.denial_id)
+                .values("your_state", "state")
+                .afirst()
+            )
+        except Exception as e:
+            logger.debug(f"Could not re-read the denial's state ({type(e).__name__})")
+            return citations
+        if now is None or (now["your_state"] or now["state"]) == (
+            denial.your_state or denial.state
+        ):
+            return citations
+        kept = without_lcd_citations(citations)
+        return citations if kept is None else kept
+
     @classmethod
     async def _with_current_lcds(
         cls, denial: Denial, citations: List[str]
@@ -911,6 +936,8 @@ class MLCitationsHelper:
         # retry would bring the barrier's wait back on every appeal while
         # the backend is down, and the column has no room to tell "asked
         # nobody" from "asked, found nothing" without changing its shape.
+        if citations and generated:
+            citations = await cls._without_lcds_if_state_changed(denial, citations)
         if citations or generated:
             used_history = bool(used_history_sink.get("used"))
             # The consent test goes inside the write rather than in front of
