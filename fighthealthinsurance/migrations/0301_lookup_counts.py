@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("fighthealthinsurance", "0299_unsent_emails"),
+        ("fighthealthinsurance", "0300_cms_coverage_matcher_version"),
     ]
 
     operations = [
