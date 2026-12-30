@@ -49,7 +49,7 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
 
     def _visible_nav_words(self):
         return self.execute_script("""
-            const nav = document.querySelector('.fhi-nav-list');
+            const nav = document.querySelector('.fhi-nav-bar');
             if (!nav) { return ['NO NAV']; }
             return Array.from(nav.querySelectorAll('a, summary'))
                 // checkVisibility, not getClientRects: a closed <details>
@@ -86,6 +86,53 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
             """)
         assert opened[0] is False, "the phone menu starts open"
         assert opened[1] is True, "clicking the toggle did not open the menu"
+
+    def test_the_header_is_one_line_at_every_width(self):
+        """The logo, Generate Appeal and either Menu or the links share one
+        line on both sides of the 1150px breakpoint. Between 992px and there
+        the button used to wrap under the links."""
+        for width in (390, 768, 1100, 1149, 1150, 1200, 1440):
+            with self.subTest(width=width):
+                self.set_window_size(width, 900)
+                self.open(f"{self.live_server_url}/")
+                self.wait_for_ready_state_complete()
+                found = self.execute_script("""
+                    const box = s => document.querySelector(s).getBoundingClientRect();
+                    return {
+                        logoRight: box('.fhi-nav-bar .logo').right,
+                        ctaLeft: box('.fhi-nav-cta a').left,
+                        header: box('.navbar-default').height,
+                    };
+                    """)
+                assert found["header"] <= 100, f"the header wrapped: {found}"
+                assert found["ctaLeft"] >= found["logoRight"], f"overlap: {found}"
+
+    def test_the_phone_toggle_shares_the_logos_line(self):
+        """Menu sits beside the logo, not on a line of its own under it, and
+        the open list starts below the logo rather than behind it."""
+        self.set_window_size(*PHONE)
+        self.open(f"{self.live_server_url}/")
+        self.wait_for_ready_state_complete()
+
+        found = self.execute_script("""
+            const box = s => document.querySelector(s).getBoundingClientRect();
+            document.querySelector('details.fhi-nav').open = true;
+            const logo = box('.fhi-nav-bar .logo');
+            const toggle = box('.fhi-nav-toggle');
+            const hit = document.elementFromPoint(
+                logo.left + logo.width / 2, logo.top + logo.height / 2);
+            return {
+                offCentre: Math.abs(
+                    (logo.top + logo.bottom) / 2 - (toggle.top + toggle.bottom) / 2),
+                gap: toggle.left - logo.right,
+                listBelowLogo: box('.fhi-nav-list').top - logo.bottom,
+                logoOnTop: hit.classList.contains('logo'),
+            };
+            """)
+        assert found["offCentre"] <= 2, f"Menu is not on the logo's line: {found}"
+        assert found["gap"] >= 0, f"Menu overlaps the logo: {found}"
+        assert found["listBelowLogo"] >= -1, f"the list runs into the logo: {found}"
+        assert found["logoOnTop"], "the menu's box covers the logo link"
 
     def test_the_open_phone_menu_pushes_the_page_down(self):
         """The open menu takes its own room instead of covering the page.
@@ -174,7 +221,7 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
     def _phone_menu_state(self):
         return self.execute_script("""
             const menu = document.querySelector('details.fhi-nav');
-            if (!menu) { return {open: 'NO MENU', shown: [], toggle: false}; }
+            if (!menu) { return {open: 'NO MENU', shown: [], toggle: false, cta: false}; }
             const items = Array.from(
                 document.querySelectorAll('.fhi-nav-list a, .fhi-nav-list summary')
             );
@@ -183,6 +230,7 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
                 shown: items.filter(el => el.checkVisibility())
                             .map(el => el.textContent.trim()),
                 toggle: document.querySelector('.fhi-nav-toggle').checkVisibility(),
+                cta: document.querySelector('.fhi-nav-cta a').checkVisibility(),
             };
             """)
 
@@ -201,7 +249,7 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
             time.sleep(0.05)
 
     def test_the_phone_menu_starts_closed_and_takes_no_room(self):
-        """Nothing but the Menu toggle is on screen until it is tapped.
+        """Only the Menu toggle and Generate Appeal show until it is tapped.
 
         A review asked whether display:flex on the list could show it
         through a closed <details>. It cannot, a closed <details> renders no
@@ -218,9 +266,10 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
         assert state["open"] is False, "the phone menu starts open"
         assert state["shown"] == [], f"visible before Menu is tapped: {state['shown']}"
         assert state["toggle"] is True, "the Menu toggle is not visible on a phone"
+        assert state["cta"] is True, "Generate Appeal is hidden behind the closed menu"
 
     def test_turning_a_tablet_closes_the_menu_and_turning_it_back_opens_it(self):
-        """The inline script follows the 992px breakpoint in both directions."""
+        """The inline script follows the 1150px breakpoint in both directions."""
         self.set_window_size(*DESKTOP)
         self.open(f"{self.live_server_url}/")
         self.wait_for_ready_state_complete()
@@ -256,8 +305,9 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
                 "Emulation.setScriptExecutionDisabled", {"value": False}
             )
         assert state["open"] is True, "with scripts blocked the menu is closed"
+        assert state["cta"] is True, "Generate Appeal is not on screen"
         shown = " ".join(state["shown"])
-        for word in NAV_WORDS:
+        for word in NAV_WORDS[:-1]:  # Generate Appeal sits outside the menu
             assert (
                 word in shown
             ), f"{word} is not on screen with scripts blocked: {shown}"
@@ -294,7 +344,7 @@ class SeleniumTestHeader(FHISeleniumBase, StaticLiveServerTestCase):
                 }
             };
             groups.forEach(g => { g.open = false; });
-            document.querySelectorAll('.fhi-nav-list > li > a, .fhi-nav-list > li > details > summary')
+            document.querySelectorAll('.fhi-nav-cta a, .fhi-nav-list > li > a, .fhi-nav-list > li > details > summary')
                 .forEach(check);
             groups.forEach(g => {
                 g.open = true;

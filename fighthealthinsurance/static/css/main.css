@@ -255,7 +255,7 @@ a:focus {
    jquery.sticky, which never ran without a script either. A desktop keeps its
    sticky row, and a browser that doesn't know the scripting query keeps the
    rule above. */
-@media (scripting: none) and (width < 992px) {
+@media (scripting: none) and (width < 1150px) {
     .navbar-default {
         position: relative;
     }
