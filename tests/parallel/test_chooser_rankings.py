@@ -415,6 +415,19 @@ class ChooserRankingsModelLabelTest(TestCase):
             by_model, {"deepseek-4.1-flash": (1, 2), "model-b": (1, 2)}
         )
 
+    def test_two_spellings_of_one_model_share_a_row(self):
+        task, (a, b) = _task(
+            models=("openrouter-arena/anthropic/claude-opus-5.5", "model-b")
+        )
+        _vote(task, [a, b], a, "label-6")
+        other, (c, d) = _task(models=("anthropic-arena/claude-opus-5-5", "model-b"))
+        _vote(other, [c, d], d, "label-7")
+
+        rows = public_rankings.compute_rankings()["windows"][0]["tables"][0]["rows"]
+
+        by_model = {r["model"]: (r["won"], r["shown"]) for r in rows}
+        self.assertEqual(by_model, {"claude-opus-5.5": (1, 2), "model-b": (1, 2)})
+
     def test_flags_of_provider_variants_share_a_row(self):
         task, (a, b) = _task(models=("lunaroute/deepseek-4.1-flash", "model-b"))
         _vote(task, [a, b], b, "label-4", flagged=[a])

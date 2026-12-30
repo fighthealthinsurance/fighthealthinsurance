@@ -72,9 +72,10 @@ task, in ContextVars, the same way `ML_CALL_PURPOSE` works. The executors in
 ## The network
 
 The client's address comes from `CF-Connecting-IP` only, the header
-Cloudflare overwrites on every request, never `X-Forwarded-For`. A request
-without that header (in-cluster, local dev) has network class `unknown` and
-no key.
+Cloudflare overwrites on every request it proxies, never `X-Forwarded-For`.
+On a request that did not come through Cloudflare, the header is whatever the
+client sent. A request without it (in-cluster, local dev) has network class
+`unknown` and no key.
 
 - **Class:** these rules apply in order.
   1. Cloudflare's country `T1` gives `tor`.
@@ -92,9 +93,10 @@ no key.
   iCloud Private Relay and Cloudflare WARP users land in `hosting`, since they
   egress from those providers. Background work's class comes from
   `Denial.asn_name` (or the chat's), which falls back to `X-Forwarded-For`
-  when a request has no `CF-Connecting-IP`. Rows saved before 2026-12-22 used
-  only `X-Forwarded-For`, so they can name Cloudflare's own network or
-  whatever a client claimed.
+  when a request has no address in `CF-Connecting-IP`. Rows saved before
+  2026-12-22 used only `X-Forwarded-For`, so they can name Cloudflare's own
+  network or whatever a client claimed. Later rows can still name what a
+  client claimed when its request did not come through Cloudflare.
 - **ASN name and country:** from the GeoIP database
   ([geoip.md](geoip.md)), read only if it is already loaded, so the event
   loop never waits for it. The country prefers Cloudflare's `CF-IPCountry`.

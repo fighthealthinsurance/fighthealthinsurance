@@ -470,6 +470,30 @@ class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
             with self.subTest(words):
                 self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
 
+    def test_a_plan_named_with_its_defined_term(self):
+        for words in (
+            'The Fraser County Employee Health Plan (the "Plan") is a governmental '
+            "plan.",
+            "The Fraser County Employee Health Plan (“Plan”) is a self-funded "
+            "governmental plan.",
+            'The Diocese of Fraser Health Plan (the "Plan") is a church plan.',
+            'The "Plan" is a governmental plan.',
+            "The “Plan” is a church plan.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_another_plan_named_with_its_defined_term_is_not_this_one(self):
+        for words in (
+            'Benefits are reduced when the other plan (the "Primary Plan") is a '
+            "governmental plan.",
+            'Coverage under another "plan" is a governmental plan matter.',
+            "Benefits are reduced because the other “plan” is a governmental plan.",
+            'The Fraser Works Health Plan (the "Plan") is not a governmental plan.',
+        ):
+            with self.subTest(words):
+                self.assertTrue(states_erisa_rights(booklet(elsewhere=words)))
+
     def test_a_plan_called_governmental_or_church_later_in_its_sentence(self):
         for words in (
             "The Plan is intended to be a church plan within the meaning of "
@@ -615,6 +639,9 @@ class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
             "ERISA does not apply to accounts such as Health Savings Accounts.",
             "ERISA does not apply to benefits such as your Health Savings "
             "Account.",
+            "ERISA does not apply to governmental plans such as Medicaid.",
+            "ERISA does not apply to governmental plans, like Medicaid.",
+            "Governmental plans such as Medicaid are not subject to ERISA.",
             # A condition before the words: what would be, with its reason.
             "If your plan is a governmental plan, ERISA does not apply because "
             "governmental plans are exempt.",
@@ -654,6 +681,25 @@ class WordsThatSayThePlanIsNotUnderErisaWinTest(SimpleTestCase):
         ):
             with self.subTest(words):
                 self.assertEqual(states_erisa_rights(booklet(elsewhere=words)), stated)
+
+    def test_a_plan_called_governmental_in_a_sentence_on_a_columns_short_lines(self):
+        for words in (
+            "The Plan is maintained by the\nCity of Fraser and is a governmental plan.",
+            "The Plan is sponsored by the\nDiocese of Fraser and is a church plan.",
+            "The Plan is sponsored and maintained by the Fraser\nCounty Board of "
+            "Commissioners and is therefore a\ngovernmental plan.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(elsewhere=words)))
+
+    def test_a_heading_that_ends_with_the_plan_is_not_in_the_sentence_under_it(self):
+        under = "About the Plan\nMedicaid is a governmental plan."
+        self.assertTrue(states_erisa_rights(booklet(elsewhere=under)))
+
+    def test_a_heading_that_goes_on_after_the_plan_leaves_the_file_unread(self):
+        # It reads like a sentence wrapped there: empty is better than wrong.
+        under = "How the Plan Works\nMedicare is a governmental plan."
+        self.assertFalse(states_erisa_rights(booklet(elsewhere=under)))
 
 
 class OtherKindsOfFileAreLeftAloneTest(TestCase):

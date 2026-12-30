@@ -722,6 +722,20 @@ class TestChatOnlyModels:
         [row] = [r for r in static if r.model_name == KIMI]
         assert row.category == mhc.CATEGORY_DISABLED
 
+    def test_our_own_chat_model_is_checked_whatever_the_allow_list_says(
+        self, monkeypatch, fresh_router
+    ):
+        """The router never gates it, so it is registered and must be probed."""
+        _static, checkable = self._deepinfra(
+            monkeypatch,
+            ENABLED_REMOTE_MODELS=GENERALIST,
+            FINE_TUNE_HEALTH_BACKEND_HOST="fine-tune.example.invalid",
+            FINE_TUNE_HEALTH_BACKEND_BASE_MODEL="base-model",
+        )
+        [instance] = [i for r, i in checkable if r.model_name == "base-model"]
+        router = ml_router_module.ml_router
+        assert instance is router.chat_outside_models_by_name["base-model"]
+
     def test_chat_models_without_the_key_are_not_configured(
         self, monkeypatch, fresh_router
     ):

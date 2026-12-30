@@ -130,12 +130,14 @@ def is_audit_enabled() -> bool:
 def get_client_ip(request: Union[HttpRequest, "DRFRequest"]) -> Optional[str]:
     """The address the client is connecting from.
 
-    The one Cloudflare saw when it sent one. The forwarded address can be
-    Cloudflare's own edge, so it is used only without that header (local
-    dev, a request that didn't come through Cloudflare).
+    The one in CF-Connecting-IP when that holds an address. Cloudflare writes
+    it on the requests it proxies; on any other request it is whatever the
+    client sent. The forwarded address can be Cloudflare's own edge, so it is
+    used only without a usable header (local dev, a request that didn't come
+    through Cloudflare).
     """
     cf_ip = client_network.cf_ip_from_meta(request.META)
-    if cf_ip:
+    if client_network.parse_ip(cf_ip) is not None:
         return cf_ip
 
     x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
@@ -158,7 +160,7 @@ def get_client_ip_from_scope(scope: Optional[dict] = None) -> Optional[str]:
         return None
 
     cf_ip = client_network.cf_ip_from_scope(scope)
-    if cf_ip:
+    if client_network.parse_ip(cf_ip) is not None:
         return cf_ip
 
     headers = typing.cast(dict[bytes, bytes], dict(scope.get("headers", [])))

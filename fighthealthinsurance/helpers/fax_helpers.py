@@ -183,6 +183,7 @@ class SendFaxHelper:
         fax_number: Optional[str] = None,
         health_history: Optional[str] = None,
         name: Optional[str] = None,
+        insurance_company: Optional[str] = None,
     ) -> FaxHelperResults:
         """
         Stage an appeal to be sent as a fax.
@@ -196,6 +197,8 @@ class SendFaxHelper:
                 kept so a rebuilt document still includes it
             name: The name the document's cover was built with, kept so a
                 rebuilt document carries it too
+            insurance_company: The insurer the document's cover was
+                addressed to, kept for the same reason
 
         Returns:
             FaxHelperResults with uuid and hashed_email
@@ -231,6 +234,7 @@ class SendFaxHelper:
                 health_history=health_history,
                 email=email,
                 name=name,
+                insurance_company=(insurance_company or "")[:300] or None,
                 denial_id=denial,
                 combined_document_enc=current.document_enc,
                 destination=appeal_fax_number or fax_number,

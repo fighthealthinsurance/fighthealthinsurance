@@ -121,15 +121,22 @@ def _later(a: Optional[datetime.datetime], b: Optional[datetime.datetime]):
     return max(a, b)
 
 
+# One model under two spellings: Anthropic's own API writes the version with a
+# hyphen, OpenRouter with a dot. Votes are stored under both.
+_SAME_MODEL_LABELS = {"claude-opus-5-5": "claude-opus-5.5"}
+
+
 def public_model_label(raw: Optional[str]) -> Optional[str]:
     """A stored model name as the public page shows and groups it: the
     reporting label (normalize_model_label) without any "provider/" prefix,
-    so "lunaroute/deepseek-4.1-flash" and "deepseek-4.1-flash" are one row.
+    so "lunaroute/deepseek-4.1-flash" and "deepseek-4.1-flash" are one row,
+    as are the spellings in _SAME_MODEL_LABELS.
     We assume, broadly, that providers serving one model are equivalent."""
     label = normalize_model_label(raw)
     if label is None:
         return None
-    return label.rsplit("/", 1)[-1].strip() or label
+    label = label.rsplit("/", 1)[-1].strip() or label
+    return _SAME_MODEL_LABELS.get(label, label)
 
 
 def _humanjudge(stats: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

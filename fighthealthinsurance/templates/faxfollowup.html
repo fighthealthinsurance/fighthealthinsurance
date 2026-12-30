@@ -25,7 +25,11 @@ place of the form, and so does a visit with no fax in the session.
 {% include "partials/page_title.html" with title="Your fax went through" %}
 <div class="fhi-stack">
 <p>Our records show this fax was delivered, so this link can't send it again.</p>
+{% if direct %}
+<p>It's still worth calling whoever you sent it to, to confirm they received it.</p>
+{% else %}
 <p>Call your insurance company to confirm they received it and ask for a reference number. Insurers sometimes say they never got an appeal.</p>
+{% endif %}
 <p>If they say it didn't arrive, or it needs to go to a different number, email <a href="mailto:support42@fighthealthinsurance.com">support42@fighthealthinsurance.com</a> and we'll help.</p>
 </div>
 {% elif in_progress %}
@@ -39,8 +43,13 @@ place of the form, and so does a visit with no fax in the session.
 {% include "partials/page_title.html" with title="This link no longer works" %}
 <div class="fhi-stack">
 <p>The link to re-send a fax works for {{ resend_days }} days after the fax was first sent, and this one is older than that.</p>
+{% if direct %}
+<p>If it still needs to be sent, email <a href="mailto:support42@fighthealthinsurance.com">support42@fighthealthinsurance.com</a> and we'll help you send it.</p>
+<p><a href="{% url 'direct-fax' %}">Send a new fax</a></p>
+{% else %}
 <p>If your insurance company doesn't have your appeal yet, email <a href="mailto:support42@fighthealthinsurance.com">support42@fighthealthinsurance.com</a> and we'll help you send it.</p>
 <p><a href="{% url 'scan' %}">Start a new appeal</a></p>
+{% endif %}
 </div>
 {% else %}
 {% include "partials/page_title.html" with title="Resend Your Fax" %}
@@ -59,10 +68,10 @@ these links, and the page shows the fax of the one opened last.
 {% endif %}
 <p>If this isn't the fax you meant, open the link in the email about that one.</p>
 {% if number_used_up %}
-<p>We've already re-sent this fax to {{ fax_number }} {{ max_resends }} times, so we can't send it there again. Please check the fax number with your insurance company and enter a different one below, or email <a href="mailto:support42@fighthealthinsurance.com">support42@fighthealthinsurance.com</a> and we'll help.</p>
+<p>We've already re-sent this fax to {{ fax_number }} {{ max_resends }} times, so we can't send it there again. Please check the fax number{% if not direct %} with your insurance company{% endif %} and enter a different one below, or email <a href="mailto:support42@fighthealthinsurance.com">support42@fighthealthinsurance.com</a> and we'll help.</p>
 {% endif %}
 {% include "emails/partials/fax_failure_reason.html" %}
-<p>Before you re-send, please double check that the number below is the fax number for appeals, not the phone number. Your denial letter or your insurance company's website usually lists both.</p>
+<p>Before you re-send, please double check that the number below {% if direct %}is a fax number, not a phone number.{% else %}is the fax number for appeals, not the phone number. Your denial letter or your insurance company's website usually lists both.{% endif %}</p>
 <section class="scan-section">
   <form class="fhi-stack" action="{{ request.get_full_path }}" method="post" enctype="multipart/form-data">
     {% csrf_token %}

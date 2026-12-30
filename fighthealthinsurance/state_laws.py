@@ -105,6 +105,9 @@ STATE_LAWS: tuple[StateLaw, ...] = (
         },
         effective="in force, with the individual-review rule from July 1, 2026",
     ),
+    # The text leaves out what a missed deadline means. Under 23-99-1116 the
+    # request is deemed approved, but the plan may answer the provider's notice
+    # by referring the matter to the State Insurance Department instead.
     StateLaw(
         abbr="AR",
         state="Arkansas",
@@ -123,9 +126,10 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "treatment begun before the coverage started, during the first 60 days."
         ),
         sources={
-            "Act 510 of 2025 (one-year cap, first 60 days, no automatic approval)": "https://www.arkleg.state.ar.us/Acts/FTPDocument?path=%2FACTS%2F2025R%2FPublic%2F&file=510.pdf&ddBienniumSession=2025%2F2025R",
+            "Act 510 of 2025 (one-year cap, first 60 days, two-day notice process for deemed approval under 23-99-1116)": "https://www.arkleg.state.ar.us/Acts/FTPDocument?path=%2FACTS%2F2025R%2FPublic%2F&file=510.pdf&ddBienniumSession=2025%2F2025R",
             "Act 575 of 2023, Ark. Code 23-99-1103(8), -1111 (plans covered, who may deny)": "https://www.arkleg.state.ar.us/Acts/FTPDocument?path=%2FACTS%2F2023R%2FPublic%2F&file=575.pdf&ddBienniumSession=2023%2F2023R",
-            "Act 501 of 2023, Ark. Code 23-99-1105 (deadlines)": "https://www.arkleg.state.ar.us/Acts/FTPDocument?path=%2FACTS%2F2023R%2FPublic%2F&file=501.pdf&ddBienniumSession=2023%2F2023R",
+            "Act 1106 of 2015, section 2 (enacted as 23-99-905(a), now Ark. Code 23-99-1105(a): 2 business days)": "https://www.arkleg.state.ar.us/Acts/FTPDocument?path=%2FACTS%2F2015%2FPublic%2F&file=1106.pdf&ddBienniumSession=2015%2F2015R",
+            "Act 501 of 2023, Ark. Code 23-99-1106(a) (1 business day if urgent)": "https://www.arkleg.state.ar.us/Acts/FTPDocument?path=%2FACTS%2F2023R%2FPublic%2F&file=501.pdf&ddBienniumSession=2023%2F2023R",
             "Act 815 of 2017, Ark. Code 23-99-1109 (rescinding an approval)": "https://www.arkleg.state.ar.us/Acts/FTPDocument?path=%2FACTS%2F2017R%2FPublic%2F&file=815.pdf&ddBienniumSession=2017%2F2017R",
         },
         effective="in force, with changes effective August 5, 2025",
@@ -411,7 +415,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "KRS 304.17A-607 (deadlines, who may deny)": "https://apps.legislature.ky.gov/law/statutes/statute.aspx?id=57342",
             "KRS 304.17A-600 (what counts as urgent)": "https://apps.legislature.ky.gov/law/statutes/statute.aspx?id=57341",
             "KRS 304.17A-167 (drug approvals)": "https://apps.legislature.ky.gov/law/statutes/statute.aspx?id=49552",
-            "KRS 205.522 (Medicaid managed care)": "https://apps.legislature.ky.gov/law/statutes/statute.aspx?id=57589",
+            "KRS 205.522 (Medicaid managed care)": "https://apps.legislature.ky.gov/law/statutes/statute.aspx?id=58254",
         },
         medicaid_managed_care=True,
     ),
@@ -554,9 +558,9 @@ STATE_LAWS: tuple[StateLaw, ...] = (
         ),
         sources={
             "Minn. Stat. 62M.05 subd. 3a, 3b (deadlines)": "https://www.revisor.mn.gov/statutes/cite/62M.05",
-            "Minn. Stat. 62M.07 subd. 2, 3, 5": "https://www.revisor.mn.gov/statutes/cite/62M.07",
+            "Minn. Stat. 62M.07 subd. 2, 3, 5 (no authorization, revoking, chronic conditions)": "https://www.revisor.mn.gov/statutes/cite/62M.07",
             "Minn. Stat. 62M.09 subd. 3 (who may deny)": "https://www.revisor.mn.gov/statutes/cite/62M.09",
-            "Minn. Stat. 62M.17 (new plan, chronic conditions)": "https://www.revisor.mn.gov/statutes/cite/62M.17",
+            "Minn. Stat. 62M.17 subd. 1 (new plan)": "https://www.revisor.mn.gov/statutes/cite/62M.17",
             "Minn. Stat. 62M.01 subd. 3(b) (Medicaid managed care)": "https://www.revisor.mn.gov/statutes/cite/62M.01",
         },
         effective="in force, with the chronic-condition and no-authorization rules for plans issued or renewed from January 1, 2026",
@@ -774,7 +778,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
         ),
         sources={
             "N.Y. Ins. Law 4903(a)(2), (b)(1), (c-1), (c-2), (g)": "https://www.nysenate.gov/legislation/laws/ISC/4903",
-            "N.Y. Ins. Law 4904(d), (e) (appeals)": "https://www.nysenate.gov/legislation/laws/ISC/4904",
+            "N.Y. Ins. Law 4904(b), (c), (d), (e) (appeals)": "https://www.nysenate.gov/legislation/laws/ISC/4904",
             "N.Y. Ins. Law 4900(b) (clinical peer)": "https://www.nysenate.gov/legislation/laws/ISC/4900",
             "N.Y. Ins. Law 3238(a) (paying for approved care)": "https://www.nysenate.gov/legislation/laws/ISC/3238",
         },
@@ -879,7 +883,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "earlier approval for at least the first 60 days."
         ),
         sources={
-            "36 O.S. 6570.3, .4, .6, .8-.10 (HB 3190 of 2024)": "http://webserver1.lsb.state.ok.us/cf_pdf/2023-24%20ENR/hB/HB3190%20ENR.PDF",
+            "36 O.S. 6570.3, .4, .6, .8-.10 (HB 3190 of 2024)": "https://www.oklegislature.gov/cf_pdf/2023-24%20ENR/hB/HB3190%20ENR.PDF",
         },
         effective="effective January 1, 2025",
     ),
@@ -950,7 +954,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "evidence the provider submitted."
         ),
         sources={
-            "Act 146 of 2022, sections 2102, 2152(a)(6), 2155(d)(1), (h), (i)": "https://www.palegis.us/statutes/unconsolidated/law-information/view-statute?txtType=PDF&SessYr=2022&ActNum=0146.&SessInd=0",
+            "Act 146 of 2022, sections 2102, 2152(a)(6), 2155(a)(1), (d)(1), (h), (i)": "https://www.palegis.us/statutes/unconsolidated/law-information/view-statute?txtType=PDF&SessYr=2022&ActNum=0146.&SessInd=0",
         },
         effective="effective January 1, 2024",
         medicaid_managed_care=True,
@@ -1103,7 +1107,7 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "available, must approve any denial. Some integrated HMOs are exempt."
         ),
         sources={
-            "Va. Code 38.2-3407.15:2(B)(5), (B)(7), (E), (F)": "https://law.lis.virginia.gov/vacodeupdates/title38.2/section38.2-3407.15:2/",
+            "Va. Code 38.2-3407.15:2(B)(5), (B)(7), (E), (F)": "https://law.lis.virginia.gov/vacode/title38.2/chapter34/section38.2-3407.15:2/",
         },
         effective="in force, with the 6- and 12-month minimums effective January 1, 2027",
     ),

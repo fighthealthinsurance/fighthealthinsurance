@@ -35,6 +35,7 @@ Docs: https://api.coverage.cms.gov/docs/swagger/index.html
 import asyncio
 import html
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import (
@@ -67,9 +68,10 @@ class _Titled(Protocol):
 
 _Doc = TypeVar("_Doc", bound=_Titled)
 
-# CMS publishes NCD documents on the Medicare Coverage Database. The API
-# returns a relative `url` like "/data/ncd?ncdid=108&ncdver=1"; prepending
-# this host yields the human-readable page.
+# The Medicare Coverage Database website. An NCD's page there is
+# "/view/ncd.aspx?ncdid=108&ncdver=1". The report's own `url`
+# ("/data/ncd?ncdid=108&ncdver=1") is the API's path for the NCD's data, and
+# is a 404 on the website.
 CMS_MCD_WEB_BASE = "https://www.cms.gov/medicare-coverage-database"
 
 # Generic English words that show up in many medical-procedure phrases but
@@ -401,8 +403,9 @@ def _query_variants(keyword: str) -> List[str]:
 # that makes a stored lookup stale: a CMSCoverageCache list written under an
 # older version is looked up again (ml_citations_helper). Version 2 spells
 # out abbreviations, knows lay terms, matches whole phrases and quotes the
-# NCD's text.
-NCD_MATCHER_VERSION = 2
+# NCD's text. Version 3 links to the NCD's page on the website, and doesn't
+# take an empty "Non-Covered Indications" section for a list of uses.
+NCD_MATCHER_VERSION = 3
 
 
 def matcher_stamp(updated_at: Any) -> str:
@@ -437,7 +440,6 @@ class NCDDocument:
     document_display_id: str
     title: str
     last_updated: Optional[str] = None
-    url_path: Optional[str] = None
     document_version: Optional[int] = None
     chapter: Optional[str] = None
 
@@ -448,11 +450,12 @@ class NCDDocument:
 
     @property
     def public_url(self) -> str:
-        """Human-readable URL for the NCD document."""
-        if not self.url_path:
-            return ""
-        path = self.url_path if self.url_path.startswith("/") else f"/{self.url_path}"
-        return f"{CMS_MCD_WEB_BASE}{path}"
+        """Human-readable URL for the NCD document. Without a version the
+        page shows the NCD all the same, so a missing one is left out."""
+        url = f"{CMS_MCD_WEB_BASE}/view/ncd.aspx?ncdid={self.document_id}"
+        if isinstance(self.document_version, int):
+            url += f"&ncdver={self.document_version}"
+        return url
 
     def as_citation(
         self, medicare_plan: bool = False, text: Optional[str] = None
@@ -472,8 +475,6 @@ class NCDDocument:
         citation says the policy may apply and leaves the model to use it
         only when it fits the case.
         """
-        url = self.public_url
-        url_part = f" ({url})" if url else ""
         if medicare_plan:
             tail = (
                 "; Medicare-administered plans are bound by this NCD's "
@@ -486,7 +487,7 @@ class NCDDocument:
             )
         return (
             f"CMS National Coverage Determination {self.document_display_id} — "
-            f'"{self.title}"{url_part}: a Medicare coverage policy that '
+            f'"{self.title}" ({self.public_url}): a Medicare coverage policy that '
             f"{NCD_CITATION_MARKER}; cite it only if it fits this case, for "
             f"the applicable coverage criteria{tail}{_excerpt_sentence(text)}"
         )
@@ -511,8 +512,12 @@ _TAG_RE = re.compile(
     rf"\s*/?|!--.*?--)>",
     re.DOTALL | re.IGNORECASE,
 )
+# Wording that says a use is not covered. The standard heading "Nationally
+# Non-Covered Indications" with only "N/A" under it lists no such use, and
+# "may be covered or non-covered" names none.
 _NON_COVERED_RE = re.compile(
-    r"\bnon-?\s?covered\b"
+    r"(?<!covered or )\bnon-?\s?covered\b"
+    r"(?!\s+indications?\s*:?\s*(?:n/?a|none|not applicable)\b)"
     r"|\bnot (?:be |a |considered )?covered\b"
     r"|\bnot (?:considered )?reasonable and necessary\b"
     r"|\bmay not be made\b",
@@ -814,7 +819,6 @@ def _parse_ncd_record(record: object) -> Optional[NCDDocument]:
             document_display_id=str(record.get("document_display_id", "")),
             title=str(title),
             last_updated=record.get("last_updated"),
-            url_path=record.get("url"),
             document_version=record.get("document_version"),
             chapter=record.get("chapter"),
         )
@@ -1061,6 +1065,10 @@ class CMSCoverageClient:
         )
         self.timeout = httpx.Timeout(timeout, connect=5.0)
         self._client: Optional[httpx.AsyncClient] = None
+        # The event loop ``_client`` was made on, and a lock for the pair:
+        # background citation runs call from threads of their own.
+        self._client_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._client_lock = threading.Lock()
         self._ncd_report_cache: Optional[List[NCDDocument]] = None
         self._ncd_report_cached_at: float = 0.0
         # Whether every record in the cached report parsed. A report that
@@ -1074,18 +1082,28 @@ class CMSCoverageClient:
         self._ncd_text_cache: Dict[Tuple[int, int], str] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(
-                base_url=self.base_url,
-                timeout=self.timeout,
-                headers={"Accept": "application/json"},
-            )
-        return self._client
+        """The HTTP client for the running event loop.
 
-    async def close(self) -> None:
-        if self._client is not None and not self._client.is_closed:
-            await self._client.aclose()
-            self._client = None
+        This object is shared by the whole process, but a background
+        citation run has an event loop of its own that is closed when the
+        run ends, and a kept-alive connection only works on the loop that
+        opened it. So a client made on another loop is replaced. It is not
+        closed here: its loop may be gone, or still have a request in
+        flight on it.
+        """
+        loop = asyncio.get_running_loop()
+        with self._client_lock:
+            client = self._client
+            other_loop = self._client_loop is not None and self._client_loop is not loop
+            if client is None or client.is_closed or other_loop:
+                client = httpx.AsyncClient(
+                    base_url=self.base_url,
+                    timeout=self.timeout,
+                    headers={"Accept": "application/json"},
+                )
+                self._client = client
+                self._client_loop = loop
+            return client
 
     async def _get_data(
         self, path: str, params: Optional[Dict[str, Any]], label: str

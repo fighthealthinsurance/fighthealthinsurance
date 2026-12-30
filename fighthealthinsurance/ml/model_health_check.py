@@ -586,10 +586,13 @@ def enumerate_backend_checks(
 
         if chat_only:
             # The router keeps these in its chat roster, outside every general
-            # pool, and builds one only when the allow-list names it
+            # pool, and builds one of an outside provider only when the
+            # allow-list names it; our own are never gated
             # (MLRouter._register_chat_outside_models). Registered there is
             # all "registered" means for them, so one that answers is a PASS.
-            if _not_allowed(desc):
+            if _not_allowed(desc) and not MLRouter._is_internal_chat_model(
+                backend_cls, desc
+            ):
                 base.category = CATEGORY_DISABLED
                 base.enabled = False
                 base.error = "excluded by ENABLED_REMOTE_MODELS"

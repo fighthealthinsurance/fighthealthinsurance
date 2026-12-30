@@ -52,12 +52,26 @@ class WhoOwnsCarePageTest(TestCase):
 
     def test_state_laws_speak_for_the_recent_laws_only_and_cite_the_federal_report(self):
         states = self._section("states")
-        for item in ("states-refuse", "states-notice", "states-older", "states-rest", "states-public", "states-federal-count", "states-federal", "states-cms"):
+        for item in ("states-refuse", "states-notice", "states-vermont", "states-older", "states-rest", "states-public", "states-federal-count", "states-federal", "states-cms"):
             self.assertIn(f'id="{item}"', states)
         self.assertIn("Older state rules can also apply.", states)
         self.assertIn("(Government report, HHS, 2025)", states)
         self.assertIn(reverse("private-equity") + "#states", states)
         self.assertIn("hhs-consolidation", self.html[self.html.index('id="method-states"') :])
+
+    def test_every_one_of_the_fourteen_states_is_placed_in_the_list(self):
+        states = self._section("states")
+        self.assertIn("Fourteen states have recent laws", states)
+        placed = {
+            "states-refuse": {"Oregon", "New Mexico", "Rhode Island", "Maine", "Minnesota"},
+            "states-notice": {"California", "Connecticut", "Illinois", "Indiana", "Massachusetts", "Nevada", "New York", "Washington"},
+            "states-vermont": {"Vermont"},
+        }
+        self.assertEqual(len(set().union(*placed.values())), 14)
+        for item, names in placed.items():
+            text = re.search(rf'<li id="{item}">.*?</li>', states, re.S).group(0)
+            for name in names:
+                self.assertIn(name, text, item)
 
     def test_the_bill_rights_line_and_the_date_sit_above_the_first_numbers(self):
         top = self.html[: self.html.index('id="oc-numbers"')]
@@ -154,6 +168,15 @@ class WhoOwnsCarePageTest(TestCase):
         for marker in ('id="act-by-care"', 'id="act-bills"', 'id="act-ask"'):
             self.assertEqual(self.html.count(marker), 1)
             self.assertEqual(other.count(marker), 1)
+
+    def test_the_surprise_bill_line_links_the_cms_page_for_patients(self):
+        # cms.gov/nosurprises is CMS's page for providers and plans.
+        item = re.search(r'<li id="act-surprise-bills">.*?</li>', self.html, re.S)
+        self.assertIsNotNone(item)
+        self.assertIn(
+            'href="https://www.cms.gov/initiatives/your-patient-rights/medical-bill-rights"',
+            item.group(0),
+        )
 
     def test_no_owner_or_firm_is_named(self):
         for s in BUNDLE["settings"]:

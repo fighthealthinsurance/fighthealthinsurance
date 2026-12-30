@@ -75,6 +75,18 @@ class TestSearch:
         assert found.page_title == "Page https://a.org/x?a=1&b=2"
 
     @pytest.mark.parametrize(
+        "url",
+        [
+            "https://a.org/x?id=5&section=2",
+            "https://a.org/p?lang=en&region=us&copy=1&not=2&parameter=3",
+            "https://a.org/x?a=1&current=2&lt=3",
+        ],
+    )
+    def test_a_url_with_entity_like_parameters_is_left_alone(self, url):
+        (found,) = serpent_search.parse(_payload(url))
+        assert found.url == url
+
+    @pytest.mark.parametrize(
         "payload", [None, [], {}, {"results": None}, {"results": {"organic": ["x"]}}]
     )
     def test_an_odd_response_is_nothing(self, payload):

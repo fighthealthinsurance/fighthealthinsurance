@@ -105,8 +105,9 @@ async def send_plan_documents_staff_summary() -> bool:
 async def check_shared_plan_document_files() -> bool:
     """Run today's check that each shared file is still whole in the bucket,
     unless it ran already today (shared_file_check.run_file_check_if_due).
-    True when it ran. Counts only; reads each copy's size and last bytes,
-    decrypts nothing and changes no row."""
+    True when it ran. Counts only; lists each object store once and takes
+    each copy's size from the listing, reads and decrypts no file and changes
+    no row."""
     from channels.db import database_sync_to_async
 
     from fighthealthinsurance.shared_file_check import run_file_check_if_due

@@ -78,9 +78,15 @@ def insurer_queries(
 
 
 def _unescaped(value: Any) -> str:
-    """Serpent sends titles, snippets and URLs HTML-escaped ("&amp;"), which
-    would break a link cited in a letter."""
+    """A title or snippet as plain text, should it arrive HTML-escaped."""
     return html.unescape(value) if isinstance(value, str) else ""
+
+
+def _url(value: Any) -> str:
+    """A result's URL. Serpent sends URLs unescaped, so only a stray "&amp;" is
+    undone: html.unescape would also read "&section=2" as "§ion=2" and break a
+    link cited in a letter."""
+    return value.replace("&amp;", "&") if isinstance(value, str) else ""
 
 
 def parse(payload: Any) -> List[WebCitation]:
@@ -94,7 +100,7 @@ def parse(payload: Any) -> List[WebCitation]:
             {
                 "type": "url_citation",
                 "url_citation": {
-                    "url": _unescaped(row.get("url")),
+                    "url": _url(row.get("url")),
                     "title": _unescaped(row.get("title")),
                     "content": _unescaped(row.get("snippet")),
                 },

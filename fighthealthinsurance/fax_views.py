@@ -173,7 +173,12 @@ class FaxFollowUpView(generic.FormView):
         delivered = refusal == RESEND_DELIVERED
         in_progress = refusal == RESEND_IN_PROGRESS
         return self.in_place_of_the_form(
-            {"refused": refusal, "delivered": delivered, "in_progress": in_progress},
+            {
+                "refused": refusal,
+                "delivered": delivered,
+                "in_progress": in_progress,
+                "direct": self.fax.direct,
+            },
             # A link past its window is a dead link, a 404 as in
             # intake_resume_views; a delivered fax, or one still being
             # sent, is a plain answer.
@@ -195,6 +200,9 @@ class FaxFollowUpView(generic.FormView):
         fax_phone = None if self.on_file_number_used_up() else self.fax.destination
         return {"fax_ref": self.fax_ref, "fax_phone": fax_phone}
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "direct": self.fax.direct}
+
     def get_context_data(self, **kwargs):
         # Which fax the form is for, in the person's own details: the day
         # they sent it and the number on file. Nothing from the letter.
@@ -207,6 +215,7 @@ class FaxFollowUpView(generic.FormView):
             fax_number=self.fax.destination,
             number_used_up=self.on_file_number_used_up(),
             max_resends=MAX_RESENDS_PER_NUMBER,
+            direct=self.fax.direct,
             known_non_fax=known_non_fax_number(self.fax),
             # Why the last send failed, as the fax line told us; only for a
             # send that did fail.
@@ -219,12 +228,18 @@ class FaxFollowUpView(generic.FormView):
         )
 
     def number_used_up(self, form):
+        # A direct fax may not be to an insurer.
+        check = (
+            "check the number"
+            if self.fax.direct
+            else "check the number with your insurance company"
+        )
         form.add_error(
             "fax_phone",
             f"We've already re-sent this fax to that number "
             f"{MAX_RESENDS_PER_NUMBER} times, so we can't send it there again. "
-            "Please check the number with your insurance company and enter a "
-            "different one, or email support42@fighthealthinsurance.com.",
+            f"Please {check} and enter a different one, or email "
+            "support42@fighthealthinsurance.com.",
         )
         return self.form_invalid(form)
 
@@ -347,7 +362,7 @@ class FaxPaymentCancelledView(View):
                 "fax_phone": fax.destination or denial.appeal_fax_number,
                 # The insurer as the person typed it on the fax form, and
                 # whether the health history went, from the reference: the
-                # staged fax keeps the history's text but neither choice.
+                # staged fax keeps the history's text but not that choice.
                 # Their name is not kept anywhere; the page fills it in from
                 # what this browser holds.
                 "insurance_company": choices.get("insurer") or denial.insurance_company,
@@ -631,6 +646,7 @@ class StageFaxView(generic.FormView):
             email=form_data["email"],
             fax_number=form_data["fax_phone"],
             name=form_data["name"],
+            insurance_company=form_data["insurance_company"],
             health_history=common_view_logic.AppealAssemblyHelper.health_history_to_send(
                 denial, form_data["include_provided_health_history"]
             ),

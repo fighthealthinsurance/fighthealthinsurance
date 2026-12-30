@@ -22,10 +22,12 @@ from fighthealthinsurance.helpers.fax_helpers import (
     DIRECT_FAX_MAX_PAGES,
     DIRECT_FAX_PER_EMAIL,
     DIRECT_FAX_PER_NUMBER,
+    FAX_RESEND_WINDOW,
+    MAX_RESENDS_PER_NUMBER,
     REQUESTED_SEND_GRACE,
     SendFaxHelper,
 )
-from fighthealthinsurance.models import Denial, FaxesToSend
+from fighthealthinsurance.models import Denial, FaxesToSend, KnownNonFaxNumber
 
 EMAIL = "sender@example.com"
 NUMBER = "415-555-0100"
@@ -232,6 +234,74 @@ class DirectFaxViewTest(TestCase):
     def test_sent_page_thanks_a_payer(self):
         response = self.client.get(reverse("direct-fax-sent"), {"paid": "1"})
         self.assertContains(response, "Thank you for paying")
+
+
+class DirectFaxFollowUpPageTest(TestCase):
+    """The follow-up link's page for a direct fax never calls it an appeal."""
+
+    OTHER_NUMBER = "415-555-0177"
+
+    def failed_fax(self, days_ago=0, **fields) -> FaxesToSend:
+        fax = direct_fax_row(sent=True, fax_success=False, **fields)
+        if days_ago:
+            FaxesToSend.objects.filter(pk=fax.pk).update(
+                date=timezone.now() - timedelta(days=days_ago)
+            )
+        return fax
+
+    def open(self, fax):
+        return self.client.get(
+            reverse(
+                "fax-followup",
+                kwargs={"uuid": fax.uuid, "hashed_email": fax.hashed_email},
+            ),
+            follow=True,
+        )
+
+    def resend(self, fax, number):
+        ref = self.open(fax).context["form"].initial["fax_ref"]
+        with patch(DISPATCH) as dispatch:
+            response = self.client.post(
+                reverse("fax-followup-page"), {"fax_phone": number, "fax_ref": ref}
+            )
+        return response, dispatch
+
+    def test_the_form_asks_for_a_fax_number_not_one_for_appeals(self):
+        response = self.open(self.failed_fax())
+        self.assertContains(response, "is a fax number, not a phone number.")
+        self.assertNotContains(response, "fax number for appeals")
+
+    def test_a_known_voice_line_is_turned_back_without_calling_it_an_appeal(self):
+        KnownNonFaxNumber.objects.create(number="4155550177")
+        response, dispatch = self.resend(self.failed_fax(), self.OTHER_NUMBER)
+        dispatch.assert_not_called()
+        self.assertContains(response, "this is a fax number</label>")
+        self.assertNotContains(response, "fax number for appeals")
+
+    def test_a_used_up_number_does_not_send_them_to_their_insurer(self):
+        fax = self.failed_fax(
+            resends_by_number={
+                SendFaxHelper.resend_number_key(NUMBER): MAX_RESENDS_PER_NUMBER
+            }
+        )
+        response, _dispatch = self.resend(fax, NUMBER)
+        self.assertContains(response, "Please check the number and enter")
+        self.assertNotContains(response, "with your insurance company")
+
+    def test_a_delivered_one_says_to_call_whoever_it_went_to(self):
+        response = self.open(direct_fax_row(sent=True, fax_success=True))
+        self.assertContains(response, "calling whoever you sent it to")
+        self.assertNotContains(response, "Call your insurance company")
+
+    def test_past_the_window_it_links_to_the_direct_fax_page(self):
+        fax = self.failed_fax(days_ago=FAX_RESEND_WINDOW.days + 1)
+        response = self.open(fax)
+        self.assertContains(
+            response,
+            f'<a href="{reverse("direct-fax")}">Send a new fax</a>',
+            status_code=404,
+        )
+        self.assertNotContains(response, "Start a new appeal", status_code=404)
 
 
 class DirectFaxPipelineTest(TestCase):

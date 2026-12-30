@@ -54,6 +54,33 @@ async def test_pdf_pages_are_split_into_headed_transmissions(tmp_path):
             os.remove(path)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pages, transmissions", [(1, 1), (2, 1), (4, 2), (5, 3)])
+async def test_no_transmission_carries_only_a_cover(tmp_path, pages, transmissions):
+    letter = tmp_path / "letter.pdf"
+    letter.write_bytes(make_pdf_bytes([f"Page {i}" for i in range(pages)]))
+
+    with patch(
+        "fighthealthinsurance.fax_utils._try_pandoc_engines",
+        _render_header_with_pymupdf,
+    ):
+        outputs = await FlexibleFaxMagic([], max_pages=2).assemble_outputs(
+            user_header="MyHeader",
+            extra="",
+            input_paths=[str(letter)],
+            workdir=str(tmp_path),
+        )
+
+    carried = [len(PdfReader(path).pages) - 1 for path in outputs]
+    assert len(carried) == transmissions
+    assert sum(carried) == pages
+    last_cover = " ".join(PdfReader(outputs[-1]).pages[0].extract_text().split())
+    assert (
+        f"transmission {transmissions} of {transmissions} with {carried[-1]} pages"
+        in last_cover
+    )
+
+
 class _Backend(FaxSenderBase):
     """A fax backend whose every send succeeds or fails, as asked."""
 

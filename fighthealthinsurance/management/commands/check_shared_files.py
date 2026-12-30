@@ -1,8 +1,9 @@
 """Check now that each shared plan document, and each recent appeal's plan
 file, still has its file, whole, in the object store (shared_file_check),
 as the nightly sweep does. Prints the
-counts by verdict; reads each copy's size and last bytes, decrypts nothing,
-changes no row and keeps nothing::
+counts by verdict; lists each object store once and takes each copy's size
+from the listing, reads and decrypts no file, changes no row and keeps
+nothing::
 
     python manage.py check_shared_files
 """

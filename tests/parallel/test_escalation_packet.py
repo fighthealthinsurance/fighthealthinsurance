@@ -332,6 +332,26 @@ class RecipientRoutingByPlanTest(TestCase):
         overseer = public_plan_overseer(_FakeDenial(regulator=regulator))
         self.assertEqual(overseer.website, "https://tricare.mil/appeals")
 
+    def test_a_federal_employee_plan_overseer_links_the_disputed_claims_page(self):
+        overseer = public_plan_overseer(
+            _FakeDenial(plan_sources=("Employer -- Federal Government",))
+        )
+        self.assertEqual(
+            overseer.website,
+            "https://www.opm.gov/healthcare-insurance/healthcare/"
+            "consumer-protections/#url=Disputed-Claims",
+        )
+
+    def test_medicare_overseer_links_medicares_own_appeals_page(self):
+        for source in ("Medicare Advantage", "Medicare Regular"):
+            with self.subTest(source=source):
+                overseer = public_plan_overseer(_FakeDenial(plan_sources=(source,)))
+                self.assertEqual(
+                    overseer.website,
+                    "https://www.medicare.gov/providers-services/"
+                    "claims-appeals-complaints",
+                )
+
     def test_medicaid_overseer_is_the_state_agency(self):
         overseer = public_plan_overseer(
             _FakeDenial(state="CA", plan_sources=("Medicaid",))
@@ -801,6 +821,44 @@ class AppealLevelTest(TestCase):
                 denial = _FakeDenial(denial_text=text)
                 self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
 
+    def test_rights_for_after_an_appeal_is_denied_are_still_first_level(self):
+        for notice in (
+            "You can ask for an external review after your appeal is denied.",
+            "After your appeal has been denied you can ask for an external review.",
+            "When your appeal is denied in whole or in part, we will send you a "
+            "letter explaining external review.",
+            "You have the right to an external review when your appeal is denied.",
+            "You must wait until your appeal is denied before requesting a hearing.",
+            "You can request a State Fair Hearing after the appeal is denied.",
+            "You can ask for an external review after\nthis appeal is denied.",
+            "You can ask for an external review after we uphold our decision.",
+        ):
+            with self.subTest(notice=notice):
+                denial = _FakeDenial(
+                    denial_text=f"We have denied your request for an MRI. {notice}"
+                )
+                self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
+
+    def test_a_denial_after_something_else_still_counts(self):
+        for text, level in (
+            ("After careful review, your appeal is denied.", APPEAL_LEVEL_SECOND),
+            (
+                "After your first-level appeal was denied, you asked us to look again.",
+                APPEAL_LEVEL_SECOND,
+            ),
+            (
+                "After we upheld our original decision, you asked for another review.",
+                APPEAL_LEVEL_SECOND,
+            ),
+            (
+                "After second-level review, the denial is upheld.",
+                APPEAL_LEVEL_FINAL,
+            ),
+        ):
+            with self.subTest(text=text):
+                denial = _FakeDenial(denial_text=text)
+                self.assertEqual(appeal_level(denial), level)
+
     def test_a_later_level_appeal_not_yet_decided_is_not_final(self):
         for text in (
             "Your second-level appeal has not been decided.",
@@ -1092,7 +1150,9 @@ class EscalationPacketViewTest(TestCase):
         self._set_plan_source("Medicare Advantage")
         response = self._post_packet()
         self.assertContains(response, 'id="escalation-overseer"')
-        self.assertContains(response, "Centers for Medicare and Medicaid")
+        self.assertContains(
+            response, "overseen by the Centers for Medicare &amp; Medicaid Services"
+        )
 
     def test_a_medicare_plan_is_not_asked_for_a_state(self):
         self._set_plan_source("Medicare Advantage")

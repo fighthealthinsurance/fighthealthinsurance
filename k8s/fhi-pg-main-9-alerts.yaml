@@ -105,9 +105,11 @@ spec:
             summary: "fhi-pg-main-9 last successful base backup is >170h old"
             description: >-
               No completed base backup in over 170h (weekly schedule). A
-              restore would have to replay more than a week of WAL, and
-              retention may soon prune the only base it can start from. The -8 cluster went from 2026-03-30 with NO alert --
-              do not let -9 repeat that.
+              restore would have to replay more than a week of WAL, and gets
+              slower every day until a new base backup completes. Retention
+              still keeps the newest base, so fix the backups, not the
+              retention policy. The -8 cluster went from 2026-03-30 with NO
+              alert -- do not let -9 repeat that.
 
         # ---- CLUSTER DEGRADED (Fault A: the outage itself) ------------------
         - alert: FhiPg9ClusterDegraded

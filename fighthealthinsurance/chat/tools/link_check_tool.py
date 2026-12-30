@@ -15,29 +15,31 @@ Each link gets one of three verdicts:
 * ``broken``: no such host, 404 or 410, or a 2xx page whose title says it
   wasn't found. The model must not give it.
 * ``unconfirmed``: the site refused or failed the check (401, 403, 405,
-  429, 5xx, a timeout). Many government and insurer sites block automated
-  requests, so this does not mean the link is dead; the model may give it
-  but has to say it couldn't check it.
+  429, 5xx, a timeout, a name lookup that failed for now), or answered 2xx
+  with a page that turns automated requests away. Many government and
+  insurer sites do that, so this does not mean the link is dead; the model
+  may give it but has to say it couldn't check it.
 
 Requests go through the same SSRF guard as fetch_doc (``validate_url``) for
-the first URL and every redirect, read at most the first ``MAX_BODY_BYTES``
-of a page (enough for its title), and never store anything. Logs carry the
-scheme, the size of the path and the verdict, never the URL itself.
+the first URL and every redirect, and the connection holds the address it
+looks up for itself to the same rule (``_PublicAddressResolver``). They read at
+most the first ``MAX_BODY_BYTES`` of a page (enough for its title), and never
+store anything. Logs carry the scheme, the size of the path and the verdict,
+never the URL itself.
 """
 
 import asyncio
 import html
+import ipaddress
 import re
+import socket
 from dataclasses import dataclass
 from typing import Awaitable, Callable, List, Optional, Protocol, Tuple
-from urllib.parse import urljoin
+from urllib.parse import urldefrag, urljoin, urlsplit, urlunsplit
 
 import aiohttp
+from aiohttp.abc import AbstractResolver, ResolveResult
 from loguru import logger
-
-from fighthealthinsurance.utils import (
-    sanitize_url_for_display as _sanitize_url_for_display,
-)
 
 from .doc_fetcher_tool import _url_summary_for_log, validate_url
 from .json_followup_tool import JsonFollowupTool
@@ -61,12 +63,51 @@ UNCONFIRMED = "unconfirmed"
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _GONE_STATUSES = frozenset({404, 410})
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
-# A page that answers 200 but tells the reader it wasn't found.
+# Many titles come in parts: "Page not found | CMS", "Agency :: Access Denied".
+# These two mark where a part starts and ends. A dash splits parts only with a
+# space before it, so a section number like "15-404" stays whole.
+_PART_START = r"(?:^|[|:!·•]|\s[–—-])[^\w§]*"
+_PART_END = r"\W*(?:$|[|–—·•]|::|\s-\s)"
+# A page that answers 200 but tells the reader it wasn't found. "404" and "not
+# found" also turn up in the titles of real pages ("20 CFR § 404.1520", Social
+# Security's disability rules; "Provider not found in your directory?"), so
+# they only count where an error page puts them.
 _NOT_FOUND_TITLE_RE = re.compile(
-    r"\b(?:404|page not found|not found|page (?:does not|doesn't) exist|"
-    r"page (?:is )?(?:unavailable|no longer available))\b",
+    r"^[^\w§]*404\b(?![.-]\d)"
+    r"|\b(?:error|http|status(?: code)?)[\s:#-]*404\b(?!\.\d)"
+    r"|\b404\b[\s:|–—-]*(?:error|(?:page |file )?not found)\b"
+    r"|\b(?:page|file|document|resource|content|url)(?: you[\w'’ ]{1,40}?)? "
+    r"(?:(?:was |could |can )?not|cannot|can['’]t|couldn['’]t|wasn['’]t) "
+    r"(?:be )?found\b"
+    r"|\bpage (?:does not|doesn['’]t) exist\b"
+    r"|\bpage (?:is )?(?:unavailable|no longer available)\b"
+    rf"|{_PART_START}(?:404|not found){_PART_END}"
+    # A short part that ends in it, "Article Not Found", but not a question.
+    rf"|{_PART_START}(?:[\w'’]+ ){{0,4}}not found\b(?:\W*404\b)?(?!\W*\?){_PART_END}",
     re.IGNORECASE,
 )
+# A page that answers 200 but only to turn an automated request away, whatever
+# is, or isn't, at the link. Each has to be a whole part of the title: "Request
+# access to your health records" is a real page.
+_BLOCKED_TITLE_RE = re.compile(
+    rf"{_PART_START}(?:"
+    r"request access|request rejected|access denied"
+    r"|access to this page has been denied"
+    r"|just a moment|attention required|pardon our interruption"
+    r"|checking your browser(?: before accessing [^|]*?)?"
+    r"|are you (?:a )?(?:robot|human)|robot or human|human verification"
+    r"|(?:please )?verify(?:ing)? (?:that )?you(?: are|['’]re) (?:a )?human"
+    r"|security check|(?:re)?captcha"
+    rf"){_PART_END}",
+    re.IGNORECASE,
+)
+# A lookup that says there is no such name. Any other lookup failure (a slow or
+# failing name server) says nothing about the site.
+_NO_SUCH_HOST_ERRNOS = frozenset(
+    {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
+)
+# "www.medicare.gov/care-compare": a link written without its https://.
+_BARE_HOST_RE = re.compile(r"^(?:[\w-]+\.)+[\w-]+(?::\d+)?(?:[/?#]|$)")
 
 # One request: (status, Location header, first bytes of the body).
 FetchOnce = Callable[[str], Awaitable[Tuple[int, str, bytes]]]
@@ -89,6 +130,20 @@ def _title_of(body: bytes) -> str:
     return " ".join(html.unescape(match.group(1)).split())[:200]
 
 
+def _url_for_model(url: str) -> str:
+    """The link to show the model: all of it but any ``user:password@``.
+
+    The query has to stay, since the link without it can be another page.
+    """
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
+
+
 async def check_link(
     url: str, fetch_once: FetchOnce, validator: Optional[Validator] = None
 ) -> LinkCheck:
@@ -101,6 +156,14 @@ async def check_link(
             try:
                 await validator(current)
             except ValueError as e:
+                cause = e.__cause__
+                if (
+                    isinstance(cause, socket.gaierror)
+                    and cause.errno not in _NO_SUCH_HOST_ERRNOS
+                ):
+                    return LinkCheck(
+                        url, UNCONFIRMED, "could not look the site up just now"
+                    )
                 if "resolve" in str(e):
                     return LinkCheck(url, BROKEN, "no such website (DNS lookup failed)")
                 return LinkCheck(url, BROKEN, "not a public web address")
@@ -108,12 +171,21 @@ async def check_link(
             if status in _REDIRECT_STATUSES and location:
                 current = urljoin(current, location)
                 continue
-            final = _sanitize_url_for_display(current)
+            final = _url_for_model(current)
             if 200 <= status < 300:
                 title = _title_of(body)
                 if title and _NOT_FOUND_TITLE_RE.search(title):
                     return LinkCheck(
                         url, BROKEN, "loads a 'page not found' page", final, title
+                    )
+                if title and _BLOCKED_TITLE_RE.search(title):
+                    return LinkCheck(
+                        url,
+                        UNCONFIRMED,
+                        "the site answered with a page that turns away automated "
+                        "checks",
+                        final,
+                        title,
                     )
                 return LinkCheck(url, WORKS, f"HTTP {status}", final, title)
             if status in _GONE_STATUSES:
@@ -159,6 +231,31 @@ async def read_page_head(content: _Readable) -> bytes:
     return body
 
 
+class _PublicAddressResolver(AbstractResolver):
+    """Looks a name up for the connection, and refuses a non-public answer.
+
+    ``validate_url`` looks the name up first, but the connection then looks it
+    up again and can get a different answer. This holds that second answer, the
+    one connected to, to the same rule. The refusal is an ``OSError``, which
+    aiohttp reports as a failed connection.
+    """
+
+    def __init__(self) -> None:
+        self._inner: AbstractResolver = aiohttp.DefaultResolver()
+
+    async def resolve(
+        self, host: str, port: int = 0, family: socket.AddressFamily = socket.AF_INET
+    ) -> List[ResolveResult]:
+        results = await self._inner.resolve(host, port, family)
+        for result in results:
+            if not ipaddress.ip_address(result["host"]).is_global:
+                raise OSError("the name resolved to a non-public address")
+        return results
+
+    async def close(self) -> None:
+        await self._inner.close()
+
+
 async def check_links(
     urls: List[str],
     fetch_once: Optional[FetchOnce] = None,
@@ -171,20 +268,30 @@ async def check_links(
         )
 
     timeout = aiohttp.ClientTimeout(total=TIMEOUT_SECONDS)
-    async with aiohttp.ClientSession(
-        timeout=timeout, headers={"User-Agent": USER_AGENT}
-    ) as session:
+    resolver = _PublicAddressResolver()
+    try:
+        async with aiohttp.ClientSession(
+            timeout=timeout,
+            headers={"User-Agent": USER_AGENT},
+            connector=aiohttp.TCPConnector(resolver=resolver),
+        ) as session:
 
-        async def _fetch_once(target: str) -> Tuple[int, str, bytes]:
-            async with session.get(target, allow_redirects=False) as response:
-                body = b""
-                if 200 <= response.status < 300:
-                    body = await read_page_head(response.content)
-                return response.status, response.headers.get("Location", ""), body
+            async def _fetch_once(target: str) -> Tuple[int, str, bytes]:
+                async with session.get(target, allow_redirects=False) as response:
+                    body = b""
+                    if 200 <= response.status < 300:
+                        body = await read_page_head(response.content)
+                    location = response.headers.get("Location", "")
+                    return response.status, location, body
 
-        return list(
-            await asyncio.gather(*(check_link(u, _fetch_once, validator) for u in urls))
-        )
+            return list(
+                await asyncio.gather(
+                    *(check_link(u, _fetch_once, validator) for u in urls)
+                )
+            )
+    finally:
+        # The connector closes only a resolver it made itself.
+        await resolver.close()
 
 
 def _urls_from(params: dict) -> List[str]:
@@ -195,16 +302,31 @@ def _urls_from(params: dict) -> List[str]:
         return []
     urls: List[str] = []
     for item in raw:
-        if isinstance(item, str) and item.strip() and item.strip() not in urls:
-            urls.append(item.strip())
+        if not isinstance(item, str):
+            continue
+        url = item.strip()
+        if _BARE_HOST_RE.match(url):
+            url = f"https://{url}"
+        if url and url not in urls:
+            urls.append(url)
     return urls
+
+
+def _is_same_page(url: str, other: str) -> bool:
+    """Whether two links differ at most in their #fragment, which a redirect
+    drops."""
+    try:
+        return urldefrag(url).url == urldefrag(other).url
+    except ValueError:
+        return url == other
 
 
 def format_results(results: List[LinkCheck]) -> str:
     lines = ["Link check results (checked just now):"]
     for r in results:
-        line = f"- {_sanitize_url_for_display(r.url)}: {r.verdict.upper()} ({r.detail})"
-        if r.final_url and r.final_url != _sanitize_url_for_display(r.url):
+        url = _url_for_model(r.url)
+        line = f"- {url}: {r.verdict.upper()} ({r.detail})"
+        if r.final_url and not _is_same_page(r.final_url, url):
             line += f"; ends up at {r.final_url}"
         if r.title:
             line += f'; page title "{r.title}"'

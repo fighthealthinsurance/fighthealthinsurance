@@ -4,6 +4,7 @@ These tests mock httpx so they exercise the full parsing/matching/framing
 logic without hitting the real CMS API.
 """
 
+import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -59,37 +60,37 @@ def _ncd_record(
 
 
 class TestNCDDocument:
-    def test_public_url_prepends_mcd_host(self):
+    def test_public_url_is_the_website_page_not_the_api_path(self):
         doc = NCDDocument(
             document_id=108,
             document_display_id="100.3",
             title="Esophageal pH",
-            url_path="/data/ncd?ncdid=108&ncdver=1",
+            document_version=1,
         )
         assert doc.public_url == (
             "https://www.cms.gov/medicare-coverage-database"
-            "/data/ncd?ncdid=108&ncdver=1"
+            "/view/ncd.aspx?ncdid=108&ncdver=1"
         )
 
-    def test_public_url_handles_missing_leading_slash(self):
-        doc = NCDDocument(
-            document_id=1,
-            document_display_id="x",
-            title="t",
-            url_path="data/ncd?ncdid=1",
+    @pytest.mark.parametrize("version", [None, "x", []])
+    def test_public_url_leaves_out_a_version_it_does_not_have(self, version):
+        doc = NCDDocument(108, "100.3", "Esophageal pH", document_version=version)
+        assert doc.public_url == (
+            "https://www.cms.gov/medicare-coverage-database/view/ncd.aspx?ncdid=108"
         )
-        assert doc.public_url.endswith("/data/ncd?ncdid=1")
 
-    def test_public_url_blank_when_no_path(self):
-        doc = NCDDocument(document_id=1, document_display_id="x", title="t")
-        assert doc.public_url == ""
+    def test_citation_of_a_report_record_links_to_the_website_page(self):
+        doc = _parse_ncd_record(_ncd_record(document_id=220))
+        assert doc is not None
+        citation = doc.as_citation()
+        assert "/view/ncd.aspx?ncdid=220&ncdver=1)" in citation
+        assert "/data/ncd" not in citation
 
     def test_as_citation_includes_display_id_and_title(self):
         doc = NCDDocument(
             document_id=220,
             document_display_id="220.5",
             title="Magnetic Resonance Imaging",
-            url_path="/data/ncd?ncdid=220&ncdver=1",
         )
         text = doc.as_citation(medicare_plan=False)
         assert "220.5" in text
@@ -433,6 +434,67 @@ class TestCMSCoverageClientSearch:
         assert {d.document_id for d in second} == {d.document_id for d in first}
 
 
+def _run_on_a_new_loop(coro):
+    """Run on an event loop that is closed afterwards, as a background
+    citation run does."""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
+class TestClientPerEventLoop:
+    @pytest.fixture
+    def built(self):
+        """The HTTP clients built, in order, none of them real."""
+        clients = []
+
+        def build(**_kwargs):
+            http = MagicMock(is_closed=False)
+            clients.append(http)
+            return http
+
+        with patch(
+            "fighthealthinsurance.cms_coverage_api.httpx.AsyncClient",
+            side_effect=build,
+        ):
+            yield clients
+
+    def test_a_new_loop_gets_a_client_of_its_own(self, built):
+        client = CMSCoverageClient(base_url="http://test.invalid")
+        first = _run_on_a_new_loop(client._get_client())
+        second = _run_on_a_new_loop(client._get_client())
+        assert built == [first, second]
+        assert first is not second
+
+    def test_one_loop_keeps_its_client(self, built):
+        client = CMSCoverageClient(base_url="http://test.invalid")
+
+        async def twice():
+            return await client._get_client(), await client._get_client()
+
+        first, second = _run_on_a_new_loop(twice())
+        assert first is second
+        assert len(built) == 1
+
+    def test_a_list_read_on_one_loop_is_kept_for_the_next(self, built):
+        client = CMSCoverageClient(base_url="http://test.invalid")
+
+        async def load():
+            http = await client._get_client()
+            http.get = AsyncMock(
+                return_value=_make_response(200, _ncd_payload([_ncd_record()]))
+            )
+            return await client.load_report()
+
+        _run_on_a_new_loop(load())
+        records, complete = _run_on_a_new_loop(load())
+        assert len(records) == 1 and complete
+        built[0].get.assert_awaited_once()
+        built[1].get.assert_not_awaited()
+
+
 class TestLoadReport:
     def _client(self, payload):
         client = CMSCoverageClient(base_url="http://test.invalid")
@@ -552,7 +614,6 @@ class TestGetCMSCoverageCitations:
             document_id=220,
             document_display_id="220.5",
             title="Magnetic Resonance Imaging",
-            url_path="/data/ncd?ncdid=220&ncdver=1",
         )
         # Both the procedure and the diagnosis match the same NCD.
         mock_client.load_report = AsyncMock(return_value=([ncd], True))
@@ -993,6 +1054,34 @@ class TestPolicyText:
         short = NCDDocument(1, "1.1", "X").as_citation(text="This is not covered.")
         assert "also lists" not in short
 
+    @pytest.mark.parametrize(
+        "later",
+        [
+            "C. Nationally Non-Covered Indications N/A D. Other Contractors may decide.",
+            "C. Nationally Non-Covered Indications: None. D. Other",
+            "C. Nationally Noncovered Indications Not applicable D. Other",
+            "Items that may be covered or non-covered according to the existing "
+            "national coverage determination.",
+        ],
+    )
+    def test_text_that_lists_no_non_covered_use_is_not_flagged(self, later):
+        text = "Covered for A. " * 60 + later
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "Past this excerpt" not in citation
+
+    @pytest.mark.parametrize(
+        "later",
+        [
+            "C. Nationally Non-Covered Indications 1. Use for B. D. Other",
+            "C. Nationally Non-Covered Indications N/A D. Other Use for B is "
+            "non-covered.",
+        ],
+    )
+    def test_a_non_covered_use_under_or_after_the_heading_is_flagged(self, later):
+        text = "Covered for A. " * 60 + later
+        citation = NCDDocument(1, "1.1", "X").as_citation(text=text)
+        assert "Past this excerpt" in citation
+
     def test_double_quotes_in_the_text_do_not_end_the_quotation(self):
         citation = NCDDocument(1, "1.1", "X").as_citation(text='The "device" is covered.')
         assert "\"The 'device' is covered.\"" in citation
@@ -1079,8 +1168,6 @@ class TestFetchNCDText:
     @patch("fighthealthinsurance.cms_coverage_api.NCD_TEXT_SECONDS", 0.01)
     @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
     async def test_a_slow_text_does_not_hold_the_citation_back(self, mock_get_client):
-        import asyncio
-
         async def slow(_ncd):
             await asyncio.sleep(5)
             return "too late"

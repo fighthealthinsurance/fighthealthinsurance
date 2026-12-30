@@ -134,7 +134,7 @@ same measure, a success rate.
     <p class="note">
       A Bayesian word model, fitted {{ word_model.created_at|date:"F j, Y" }}, for this page only: it does not change which drafts people see.
       Each score is on letters from people the model did not learn from. It is worth using only where it beats every simple guess beside it.
-      Words need at least {{ word_model.min_people }} different people's letters to be read or shown. All reported cases, whatever is chosen at the top.
+      Words need at least {{ word_model.min_people }} different people's letters to be read or shown. Patients' own cases with stored word counts, whatever is chosen at the top; professionals' cases are left out.
     </p>
     {% for target in word_model.targets %}
     <h3>{{ target.title }}</h3>

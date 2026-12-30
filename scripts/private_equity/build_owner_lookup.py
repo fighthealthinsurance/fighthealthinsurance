@@ -27,15 +27,20 @@ OUT = STATIC / "owner_lookup"
 LOOKUP = STATIC / "private_equity_lookup.json"
 VERSION = "version.json"
 LETTER = {"nursing_homes": "N", "hospitals": "H", "hospices": "C", "home_health": "A"}
+# Short words with no vowel that aren't written in capitals. "Mt" for Mount
+# always has a word after it, so one that ends a name is Montana's MT.
+NOT_CAPITALS = {"St", "Mt", "Ft", "Dr", "Jr", "Sr"}
 
 
 def tidy(text: str) -> str:
-    """Title case for an all-capitals record, keeping "Children's" and "LLC"."""
+    """Title case for an all-capitals record, keeping "Children's", "St" and "LLC"."""
     words = []
-    for word in text.title().split(" "):
+    titled = text.title().split(" ")
+    for i, word in enumerate(titled):
+        montana = word == "Mt" and 0 < i == len(titled) - 1
         word = re.sub(r"'S\b", "'s", word)
         # No vowel: an abbreviation such as LLC or LP, not a word.
-        if 1 < len(word) <= 4 and word.isalpha() and not re.search(r"[AEIOUYaeiouy]", word):
+        if (montana or word not in NOT_CAPITALS) and 1 < len(word) <= 4 and word.isalpha() and not re.search(r"[AEIOUYaeiouy]", word):
             word = word.upper()
         words.append(word)
     return " ".join(words)

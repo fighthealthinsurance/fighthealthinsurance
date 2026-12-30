@@ -66,6 +66,13 @@ DOL_EBSA_ADDRESS = (
 DOL_EBSA_PHONE = "1-866-444-3272"
 DOL_EBSA_URL = "https://www.dol.gov/agencies/ebsa"
 
+# Who oversees Medicare plans, as shown to the person, with Medicare's own
+# page on claims, appeals and complaints.
+MEDICARE_AGENCY_NAME = "the Centers for Medicare & Medicaid Services (CMS)"
+MEDICARE_HELP_URL = (
+    "https://www.medicare.gov/providers-services/claims-appeals-complaints"
+)
+
 
 def sanitize_http_url(value: Optional[str]) -> str:
     """Return *value* only if it is an http(s) URL, else an empty string.
@@ -286,15 +293,22 @@ def public_plan_overseer(denial: Any) -> Optional[RegulatorDefaults]:
     """Who oversees a public plan no state insurance regulator does, with
     their contact details, or None when we can't tell (or a state regulator
     applies). Shown on the packet page in place of a state regulator's
-    letter: these plans have their own appeal and complaint routes."""
+    letter: these plans have their own appeal and complaint routes.
+
+    For Medicare the name and link are ones for the person reading: the
+    regulator row's own are its short name, which letters are matched on,
+    and the agency's home page."""
     if state_regulator_applies(denial):
         return None
     if _is_federal_program_by_regulator(denial):
         alt_name = _regulator_alt_name(denial)
         return next(d for d in FEDERAL_REGULATORS.values() if d.alt_name == alt_name)
-    return plan_source_regulator(
+    overseer = plan_source_regulator(
         _plan_source_names(denial), _state_abbreviation(denial)
     )
+    if overseer is not None and overseer.alt_name == "CMS":
+        return overseer._replace(name=MEDICARE_AGENCY_NAME, website=MEDICARE_HELP_URL)
+    return overseer
 
 
 _CA_DMHC_RE = re.compile(
@@ -505,22 +519,20 @@ _NEGATED_RE = re.compile(
 _CLAUSE_LOOKBACK_CHARS = 200
 
 
+def _clause_before(denial_text: str, start: int) -> str:
+    """The part of the clause that comes before *start*."""
+    before = denial_text[max(0, start - _CLAUSE_LOOKBACK_CHARS) : start]
+    return _CLAUSE_BREAK_RE.split(before)[-1]
+
+
 def _own_voice_matches(pattern: re.Pattern, denial_text: str):
     """Each match of *pattern* the letter states as so, not in a
     conditional or negated clause."""
     for match in pattern.finditer(denial_text):
-        before = denial_text[
-            max(0, match.start() - _CLAUSE_LOOKBACK_CHARS) : match.start()
-        ]
-        clause = _CLAUSE_BREAK_RE.split(before)[-1]
+        clause = _clause_before(denial_text, match.start())
         if _CONDITIONAL_CLAUSE_RE.search(clause) or _NEGATED_RE.search(clause):
             continue
         yield match
-
-
-def _says_in_own_voice(pattern: re.Pattern, denial_text: str) -> bool:
-    """Whether *pattern* matches somewhere the letter states it as done."""
-    return next(_own_voice_matches(pattern, denial_text), None) is not None
 
 
 _SUBCLAUSE_BREAK_RE = re.compile(r",|\b(?:and|but)\b", re.IGNORECASE)
@@ -606,9 +618,32 @@ def _later_level_decided(denial_text: str) -> bool:
     return False
 
 
+# "When", "after" or "until" right before the match: "you can ask for an
+# external review after your appeal is denied" says what comes next, not
+# that it was denied.
+_NOT_YET_BEFORE_RE = re.compile(r"\b(?:when|after|until)\s+$", re.IGNORECASE)
+
+
 def _appeal_already_decided(denial_text: str) -> bool:
     """Whether the letter says an appeal on this denial was upheld once."""
-    return _says_in_own_voice(_APPEAL_UPHELD_RE, denial_text)
+    for match in _own_voice_matches(_APPEAL_UPHELD_RE, denial_text):
+        words = match.group(0).lower()
+        # Only the present tense can speak of a denial to come ("after your
+        # appeal is denied", "after we uphold our decision"): "after your
+        # first-level appeal was denied, you asked..." and "after we upheld
+        # our decision" tell what happened.
+        if (
+            words.endswith(("denied", "uphold"))
+            and "was" not in words.split()
+            and _NOT_YET_BEFORE_RE.search(
+                denial_text,
+                max(0, match.start() - _CLAUSE_LOOKBACK_CHARS),
+                match.start(),
+            )
+        ):
+            continue
+        return True
+    return False
 
 
 def _internal_appeals_done(denial_text: str) -> bool:
@@ -675,10 +710,7 @@ def _final_word_stated(denial_text: str) -> bool:
     review because this is our final determination"), so a right named before
     the "because" doesn't govern the determination."""
     for match in _own_voice_matches(_INTERNAL_APPEALS_DONE_RE, denial_text):
-        before = denial_text[
-            max(0, match.start() - _CLAUSE_LOOKBACK_CHARS) : match.start()
-        ]
-        clause = _CLAUSE_BREAK_RE.split(before)[-1]
+        clause = _clause_before(denial_text, match.start())
         if (
             _PREREQUISITE_BEFORE_RE.search(clause)
             or _PREREQUISITE_MATCH_RE.search(match.group(0))

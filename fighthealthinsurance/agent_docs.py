@@ -64,7 +64,7 @@ EXTRA_TWIN_URL_NAMES = frozenset(
 NO_TWIN_URL_NAMES = frozenset({"chooser"})
 
 # Short notes for the llms.txt page list, keyed by URL name. Pages without an
-# entry are listed by URL alone.
+# entry are listed under a title made from the URL name.
 PAGE_NOTES: dict[str, tuple[str, str]] = {
     "root": (
         "Home",
@@ -113,6 +113,18 @@ PAGE_NOTES: dict[str, tuple[str, str]] = {
         "premiums, price changes and limits for marketplace, job-based, federal "
         "employee and Medicare coverage, each dated and labeled, what's still to "
         "come, and where to see your own price",
+    ),
+    "who-owns-care": (
+        "Who owns your care",
+        "how many hospitals, nursing homes, hospices and home health agencies "
+        "are government, nonprofit or for-profit, by state, what research found, "
+        "and a lookup for your provider",
+    ),
+    "private-equity": (
+        "Private equity in health care",
+        "how much of U.S. health care private equity firms own, by kind of care, "
+        "where each number comes from and how sure it is, and a lookup for "
+        "hospitals, hospices and home health agencies",
     ),
     "turning-26": ("Turning 26", "coverage options when you age off a parent's plan"),
     "medicaid-eligibility": ("Medicaid eligibility", ""),

@@ -13,7 +13,10 @@ from django.utils import timezone
 
 from loguru import logger
 
-from fighthealthinsurance.escalation_addresses import appeal_level
+from fighthealthinsurance.escalation_addresses import (
+    appeal_level,
+    state_regulator_applies,
+)
 from fighthealthinsurance.models import Denial, FollowUpSched, InterestedProfessional
 from fighthealthinsurance.utils import (
     describe_error_for_logging,
@@ -378,6 +381,10 @@ class FollowUpEmailSender(AsyncEmailSenderMixin):
             # internal appeals, as the denial letter reads), or None when
             # there's no letter to read it from: the emails then name none.
             "appeal_level": appeal_level(denial),
+            # False for plans state insurance law doesn't reach (Medicare, a
+            # self-funded employer plan...): the emails then don't send the
+            # person to their state's insurance regulator.
+            "state_regulator": state_regulator_applies(denial),
             "patients_union_url": settings.PATIENTS_UNION_URL,
             "followup_link": "https://www.fighthealthinsurance.com"
             + denial.follow_up_path(),

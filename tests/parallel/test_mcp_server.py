@@ -577,6 +577,14 @@ class AppealRightsTest(TestCase):
         self.assertFalse(any(h.jurisdiction != "US" for h in hooks))
         self.assertNotIn("Medicaid was also given", note)
 
+    def test_the_west_virginia_law_is_noted_as_covering_only_the_plan_it_names(self):
+        for programs in (["government"], []):
+            with self.subTest(programs=programs):
+                hooks, note = mcp_server._laws_for_plan(programs, "WV")
+                self.assertTrue(any(h.jurisdiction == "WV" for h in hooks))
+                self.assertNotIn("generally apply to fully insured plans", note)
+                self.assertIn("covers only the government employer plan", note)
+
     def test_deadline_wording_is_quoted_from_fhis_own_pages(self):
         internal_appeal = glossary.get_term("internal-appeal").definition
         for quoted in (

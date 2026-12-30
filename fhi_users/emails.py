@@ -79,10 +79,11 @@ def send_checkout_session_expired(
 ) -> None:
     """Email the link back to a checkout that ran out. A fax started
     sending when it was staged, before its checkout opened, so that email
-    says paying is optional rather than asking for it."""
+    says paying is optional rather than asking for it. It may be a direct fax
+    (FaxesToSend.direct), so the email doesn't call it an appeal."""
     fax = payment_type == "fax"
     if fax:
-        subject = "Paying for your appeal fax is optional"
+        subject = "Paying for your fax is optional"
     else:
         subject = f"Your {item or 'Fight Health Insurance'} checkout didn't finish"
     send_fallback_email(

@@ -19,6 +19,8 @@ SCANNED = [
     REPO / "fighthealthinsurance" / "static" / "state_help.json",
     REPO / "fighthealthinsurance" / "static" / "denial_watch.json",
     REPO / "fighthealthinsurance" / "financial_assistance_directory.py",
+    REPO / "fighthealthinsurance" / "state_laws.py",
+    REPO / "fighthealthinsurance" / "fixtures" / "insurance_companies.yaml",
     REPO / "scripts" / "denial_watch",
 ]
 
@@ -50,6 +52,22 @@ DEAD = [
     "https://www.spine.org/Portals/0/assets/downloads/ResearchClinicalCare/Guidelines/LumbarFusion.pdf",
     "https://www.breztri.com/savings-and-support.html",
     "https://chfs.ky.gov/agencies/dail/Pages/ship.aspx",
+    "https://econpapers.repec.org/RePEc:oup:rfinst:v:37:y:2024:i:4:p:1029-1077",
+    "https://lifestyle.kotaradio.com/story/36356/scan-health-plan-posts-historic-40-6-membership-growth-adding-127000-members-amid-turbulent-annual-enrollment-period/",
+    "https://www.bcbst.com/docs/2025-health-equity-report.pdf",
+    "https://www.lablue.com/-/media/Files/ContractBooks/2026/Welcome_Group_Brochure_01MK5306_R1025_final_accessible%20pdf.pdf",
+    # State insurance departments' old complaint pages: each now lands on an
+    # error page or the department's home page.
+    "https://portal.ct.gov/CID/Consumer/Consumer-Help-Request-Form",
+    "https://www.mass.gov/how-to/file-a-complaint-with-the-division-of-insurance",
+    "https://www.insurance.pa.gov/Consumers/pages/complaint.aspx",
+    "https://dlr.sd.gov/insurance/consumers/file_complaint.aspx",
+    "https://difi.az.gov/consumers/file-complaint",
+    "https://www.ldi.la.gov/onlineservices/ConsumerComplaint",
+    # State law sources: Virginia's update list drops a section after its
+    # year, and that Oklahoma host has no valid HTTPS address.
+    "/vacodeupdates/",
+    "webserver1.lsb.state.ok.us",
 ]
 
 
@@ -57,14 +75,30 @@ def _text_files():
     for path in SCANNED:
         files = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
         for f in files:
-            if f.suffix in {".html", ".md", ".js", ".json", ".py", ".csv", ".txt"}:
+            if f.suffix in {
+                ".html",
+                ".md",
+                ".js",
+                ".json",
+                ".py",
+                ".csv",
+                ".txt",
+                ".yaml",
+            }:
                 yield f
 
 
 class OutsideLinksNotKnownDeadTest(unittest.TestCase):
     def test_the_scan_reaches_the_files_that_held_them(self):
         names = {f.name for f in _text_files()}
-        for name in ("microsites.json", "state_help.json", "privacy_policy.html", "state_reports.csv"):
+        for name in (
+            "microsites.json",
+            "state_help.json",
+            "privacy_policy.html",
+            "state_reports.csv",
+            "insurance_companies.yaml",
+            "state_laws.py",
+        ):
             self.assertIn(name, names)
 
     def test_no_known_dead_link_is_back(self):

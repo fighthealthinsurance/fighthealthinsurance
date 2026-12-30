@@ -411,18 +411,35 @@ class AppealFileViewTest(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_another_letter(self):
-        response = self.expired_appeal(with_fax=True, fax_text="An earlier letter.")
-        self.assertEqual(response.status_code, 404)
+        from unittest.mock import patch
 
-    def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_other_articles(self):
         from fighthealthinsurance.models import FaxesToSend
 
-        self.expired_appeal(with_fax=True)
-        FaxesToSend.objects.update(pmids=["1"])
-        response = self.client.get(
-            reverse("appeal_file_view", kwargs={"appeal_uuid": self.expired.uuid})
-        )
+        # A rebuild that fails is a 404 too, so check none was tried.
+        with patch.object(
+            FaxesToSend, "get_fax_document", return_value=b"%PDF rebuilt"
+        ) as rebuild:
+            response = self.expired_appeal(with_fax=True, fax_text="An earlier letter.")
         self.assertEqual(response.status_code, 404)
+        rebuild.assert_not_called()
+
+    def test_an_expired_appeal_pdf_is_not_rebuilt_from_a_fax_of_other_articles(self):
+        from unittest.mock import patch
+
+        from fighthealthinsurance.models import FaxesToSend
+
+        # A rebuild that fails is a 404 too, so check none was tried.
+        with patch.object(
+            FaxesToSend, "get_fax_document", return_value=b"%PDF rebuilt"
+        ) as rebuild:
+            self.expired_appeal(with_fax=True)
+            FaxesToSend.objects.update(pmids=["1"])
+            rebuild.reset_mock()
+            response = self.client.get(
+                reverse("appeal_file_view", kwargs={"appeal_uuid": self.expired.uuid})
+            )
+        self.assertEqual(response.status_code, 404)
+        rebuild.assert_not_called()
 
     def test_an_expired_appeal_pdf_with_no_fax_is_not_found(self):
         response = self.expired_appeal(with_fax=False)

@@ -6,7 +6,7 @@ of all **enabled** model backends
 including the models a backend serves to chat only (its `chat_models()`, e.g.
 DeepInfra's chat roster). Like any other row, a chat-only model can trigger
 the alert email and fail a strict deploy. When `ENABLED_REMOTE_MODELS` leaves
-one out, it is reported `DISABLED`.
+an outside one out, it is reported `DISABLED`; our own are always checked.
 The staging and dev manifests (`k8s/deploy_staging.yaml`, `k8s/deploy_dev.yaml`)
 have no job that runs it. Each backend gets one tiny "Reply with exactly: OK"
 inference, one attempt with no retries, all backends at once. The probe uses

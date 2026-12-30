@@ -6,7 +6,8 @@ EXTERNAL_STORAGE_B and EXTERNAL_STORAGE_C settings, whichever are set) and
 reads it back from the first that has it. A backend can fail without anyone
 noticing: CombinedStorage logs a failed write and carries on with the
 others, and an object store that cannot be reached when the process starts
-is left out of the write path until the next restart.
+is left out of the write path until CombinedStorage reaches it again, which
+it tries as files are saved and opened.
 
 This module answers, from the process serving the page: which backends are in
 the write path, whether each answers, whether each copy lives somewhere that

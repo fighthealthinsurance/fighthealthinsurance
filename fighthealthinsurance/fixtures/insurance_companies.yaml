@@ -272,9 +272,9 @@
   pk: 12
   fields:
     name: Blue Cross Blue Shield of California
-    approx_members: 4500000
+    approx_members: 6000000
     approx_members_year: 2026
-    approx_members_source: https://blueshieldca.com/about/corporate-info/facts
+    approx_members_source: https://news.blueshieldca.com/about
     alt_names: |
       BCBS California
       Blue Shield of California
@@ -511,7 +511,7 @@
     name: SCAN Health Plan
     approx_members: 440000
     approx_members_year: 2026
-    approx_members_source: https://lifestyle.kotaradio.com/story/36356/scan-health-plan-posts-historic-40-6-membership-growth-adding-127000-members-amid-turbulent-annual-enrollment-period/
+    approx_members_source: https://www.fiercehealthcare.com/payers/scan-adds-127k-members-medicare-annual-enrollment-window
     alt_names: |
       SCAN
       Senior Care Action Network
@@ -1273,9 +1273,9 @@
   pk: 42
   fields:
     name: Horizon Blue Cross Blue Shield of New Jersey
-    approx_members: 3700000
+    approx_members: 3454300
     approx_members_year: 2025
-    approx_members_source: https://njbiz.com/horizon-bcbs-top-njbiz-health-insurance-providers-nj/
+    approx_members_source: https://nj.gov/dobi/division_insurance/solvency/annualstatements/2025/Horizonmutualholdinginfo.pdf
     alt_names: |
       Horizon BCBS
       Horizon NJ
@@ -1298,7 +1298,7 @@
     name: BlueCross BlueShield of Tennessee
     approx_members: 3300000
     approx_members_year: 2025
-    approx_members_source: https://www.bcbst.com/docs/2025-health-equity-report.pdf
+    approx_members_source: https://www.bcbst.com/about/culture-and-values
     alt_names: |
       BCBS Tennessee
       BCBST
@@ -1359,7 +1359,7 @@
     name: Blue Cross Blue Shield of Arizona
     approx_members: 2000000
     approx_members_year: 2025
-    approx_members_source: https://phoenixchamber.com/2025/10/28/az-blue-introduces-coverage-with-care-built-in/
+    approx_members_source: https://www.azblue.com/about-us
     alt_names: |
       BCBS Arizona
       BCBSAZ
@@ -1459,7 +1459,7 @@
     name: Blue Cross Blue Shield of Louisiana
     approx_members: 1900000
     approx_members_year: 2025
-    approx_members_source: https://www.lablue.com/-/media/Files/ContractBooks/2026/Welcome_Group_Brochure_01MK5306_R1025_final_accessible%20pdf.pdf
+    approx_members_source: https://www.lablue.com/about-blue
     alt_names: |
       BCBS Louisiana
       BCBSLA
@@ -1896,7 +1896,7 @@
     name: Community Health Plan of Washington
     approx_members: 340000
     approx_members_year: 2025
-    approx_members_source: https://aboutus.chpw.org/our-work/annual-report-2025/
+    approx_members_source: https://aboutus.chpw.org/our-work/measuring-our-impact/
     alt_names: |
       CHPW
       Community Health Plan WA

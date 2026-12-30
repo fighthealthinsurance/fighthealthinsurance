@@ -84,6 +84,46 @@ def test_a_word_only_a_few_people_used_is_never_read():
     assert awm.fit(letters, "new") == {}
 
 
+def letters_with(word_uses, better_letters=100, worse_letters=100):
+    """Letters of the same filler; ``word_uses`` maps a word to how many
+    better and worse letters use it once."""
+    letters = []
+    for better, count in ((True, better_letters), (False, worse_letters)):
+        for i in range(count):
+            new = {w: 10 for w in FILLER} | {
+                word: 1 for word, uses in word_uses.items() if i < uses[not better]
+            }
+            letters.append(
+                awm.Letter(f"{better}{i}", awm.bags_of(new, {}), better)
+            )
+    return letters
+
+
+def test_a_word_a_few_people_used_weighs_less_than_one_many_used():
+    model = awm.fit(letters_with({"rare": (5, 0), "common": (80, 0)}), "new")
+    assert 0 < model["rare"].weight < model["common"].weight / 3
+
+
+def test_a_rare_word_on_one_side_stays_near_no_difference():
+    model = awm.fit(letters_with({"rare": (awm.MIN_PEOPLE, 0)}), "new")
+    assert awm.np.exp(model["rare"].weight) < 2
+
+
+def test_a_word_used_equally_often_weighs_nothing_when_one_side_has_more_letters():
+    letters = letters_with({"even": (20, 60)}, better_letters=50, worse_letters=150)
+    assert awm.fit(letters, "new")["even"].weight == pytest.approx(0)
+
+
+def test_letters_all_of_one_kind_teach_nothing():
+    assert awm.fit(letters_with({}, worse_letters=0), "new") == {}
+
+
+def test_all_words_are_the_new_and_the_matching_ones_together():
+    letter = awm.Letter("p", awm.bags_of({"a": 1, "b": 2}, {"b": 3}), True)
+    assert letter.words("all") == {"a": 1, "b": 5}
+    assert letter.length == 6
+
+
 def test_a_persons_letters_are_scored_without_having_been_learned_from():
     """One person's own words would otherwise give their letters away."""
     letters = [
@@ -129,8 +169,8 @@ def test_too_few_of_either_result_gives_counts_only(wins, losses):
     assert "bags" not in result
 
 
-def make_choices(count, picks_evidence):
-    rng = random.Random(2)
+def make_choices(count, picks_evidence, seed=2):
+    rng = random.Random(seed)
     choices = []
     for i in range(count):
         at = rng.randrange(3)
@@ -161,8 +201,15 @@ def test_what_people_pick_is_learned_from_the_drafts_beside_it():
 
 
 def test_picks_with_no_signal_do_not_beat_the_baselines():
-    result = awm.evaluate_choices(make_choices(150, picks_evidence=False))
-    assert not result["bags"]["new"]["beats_baselines"]
+    """The 95% interval lets about one set of made-up picks in 30 through, so
+    this looks at several."""
+    beats = [
+        awm.evaluate_choices(make_choices(150, picks_evidence=False, seed=seed))[
+            "bags"
+        ]["new"]["beats_baselines"]
+        for seed in range(10)
+    ]
+    assert sum(beats) <= 1
 
 
 def test_too_few_pages_gives_counts_only():
