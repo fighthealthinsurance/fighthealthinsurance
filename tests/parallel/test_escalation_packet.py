@@ -789,6 +789,18 @@ class AppealLevelTest(TestCase):
         )
         self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
 
+    def test_a_refused_expedite_or_a_rule_about_appeals_is_still_first_level(self):
+        for text in (
+            "Your request for an expedited appeal is denied. Your appeal will "
+            "be processed under the standard timeframe.",
+            "Your request to expedite your appeal has been denied. We will "
+            "decide your appeal within 30 days.",
+            "The service is not medically necessary. Late appeals are denied.",
+        ):
+            with self.subTest(text=text):
+                denial = _FakeDenial(denial_text=text)
+                self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
+
     def test_a_later_level_appeal_not_yet_decided_is_not_final(self):
         for text in (
             "Your second-level appeal has not been decided.",

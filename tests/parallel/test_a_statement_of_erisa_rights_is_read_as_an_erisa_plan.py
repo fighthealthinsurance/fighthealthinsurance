@@ -360,6 +360,14 @@ class ADoubtBesideTheStatementLeavesItUnreadTest(SimpleTestCase):
             with self.subTest(words):
                 self.assertTrue(states_erisa_rights(booklet(beside=words)))
 
+    def test_a_governmental_plan_named_as_an_example_after_a_comma_is_not_erisa(self):
+        for words in (
+            "ERISA does not apply to governmental plans, such as this Plan.",
+            "ERISA does not apply to governmental plans, including this Plan.",
+        ):
+            with self.subTest(words):
+                self.assertFalse(states_erisa_rights(booklet(beside=words)))
+
     def test_a_doubt_that_opens_the_section_with_plan_details_between(self):
         details = "Plan number 501, and the plan year ends December 31. " * 28
         self.assertLess(len(details) + 200, DOUBT_BEFORE)
