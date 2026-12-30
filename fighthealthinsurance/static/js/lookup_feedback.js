@@ -4,7 +4,7 @@
 // and no cookie.
 window.lookupFeedback = (lookup) => {
   const box = document.querySelector(`[data-lookup-feedback="${lookup}"]`);
-  const quiet = { started() {}, finished() {}, failed() {} };
+  const quiet = { typing() {}, started() {}, finished() {}, failed() {} };
   if (!box) return quiet;
   const send = (event) => {
     fetch(box.dataset.url, { method: 'POST', credentials: 'omit', keepalive: true, body: new URLSearchParams({ lookup, event }) }).catch(() => {});
@@ -35,13 +35,17 @@ window.lookupFeedback = (lookup) => {
     });
   });
 
+  const drop = () => { clearTimeout(timer); waiting = null; };
+
   return {
-    // A search began: the one before it, if still waiting, was half typed.
-    started() { clearTimeout(timer); waiting = null; once('started'); },
+    // More was typed, so a search still waiting to be counted was half typed.
+    typing: drop,
+    started() { drop(); once('started'); },
     // `search` stays in this page. It only tells a new search from a repeat.
     // Empty means someone is browsing a list, so no match is counted.
     finished(found, search) {
       box.hidden = false;
+      drop();
       if (!search) return;
       waiting = { event: found ? 'found' : 'none', search };
       timer = setTimeout(settle, SETTLE);

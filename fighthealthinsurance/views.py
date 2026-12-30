@@ -4826,6 +4826,8 @@ def count_lookup(request: HttpRequest) -> HttpResponse:
     """Add one to a lookup's daily total (lookup_counts.py)."""
     if request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
         return HttpResponse(status=403)
+    if not lookup_counts.take_budget():
+        return HttpResponse(status=429)
     try:
         lookup_counts.bump(
             request.POST.get("lookup", ""), request.POST.get("event", "")

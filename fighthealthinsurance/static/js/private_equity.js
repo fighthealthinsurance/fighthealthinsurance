@@ -100,7 +100,7 @@ ROOT.addEventListener('submit',e=>{
   if(!ready()){say('Nothing to search yet.',START,'warning');NAME.focus();}
 });
 STATE.addEventListener('change',run);KIND.addEventListener('change',run);
-NAME.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(run,250);});
+NAME.addEventListener('input',()=>{feedback.typing();clearTimeout(t);t=setTimeout(run,250);});
 })();
 (function(){
 const $=id=>document.getElementById(id);
@@ -128,12 +128,13 @@ function show(zip){
     OUT.append(li);
   }
 }
+let turn=0; // a slow load must not write over a later search's answer
 FORM.addEventListener('submit',e=>{
-  e.preventDefault();OUT.replaceChildren();
+  e.preventDefault();OUT.replaceChildren();const mine=++turn;
   const zip=IN.value.trim();
   if(!/^\d{5}$/.test(zip)){say('Type a five-digit ZIP code.','','warning');return;}
   say('','Loading the data.');
   feedback.started();
-  load().then(()=>show(zip),()=>{feedback.failed();say("The data didn't load.",'Reload the page to try again.','warning');});
+  load().then(()=>{if(mine===turn)show(zip);},()=>{feedback.failed();if(mine===turn)say("The data didn't load.",'Reload the page to try again.','warning');});
 });
 })();

@@ -6,6 +6,8 @@ what was typed or picked, and nothing here reads the address or a cookie.
 """
 
 import datetime
+import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from django.db.models import F, Q, Sum
@@ -34,6 +36,23 @@ EVENT_NAMES = frozenset(name for name, _ in EVENTS)
 
 # The windows the staff status page shows, in days, today included.
 WINDOWS = (7, 30)
+
+# Counted together for everyone, in each server process, so no address is read.
+MAX_PER_MINUTE = 300
+_budget_lock = threading.Lock()
+_budget = {"minute": -1, "used": 0}
+
+
+def take_budget() -> bool:
+    """False once this process has taken its minute's worth of counts."""
+    minute = int(time.monotonic() // 60)
+    with _budget_lock:
+        if _budget["minute"] != minute:
+            _budget.update(minute=minute, used=0)
+        if _budget["used"] >= MAX_PER_MINUTE:
+            return False
+        _budget["used"] += 1
+        return True
 
 
 def bump(lookup: str, event: str, day: Optional[datetime.date] = None) -> None:

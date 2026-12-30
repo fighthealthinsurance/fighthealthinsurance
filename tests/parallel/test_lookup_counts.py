@@ -2,6 +2,7 @@
 
 import datetime
 import re
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
@@ -9,6 +10,7 @@ from django.urls import reverse
 
 from fighthealthinsurance import lookup_counts
 from fighthealthinsurance.models import LookupCount
+from fighthealthinsurance.staff_views import AdminStatusView
 
 TODAY = datetime.date(2026, 12, 29)
 
@@ -40,6 +42,23 @@ class CountLookupViewTest(TestCase):
         )
         self.assertEqual(response.status_code, 403)
         self.assertFalse(LookupCount.objects.exists())
+
+    def test_past_the_minutes_limit_nothing_is_added(self):
+        spent = {"minute": 5, "used": 1}
+        with (
+            mock.patch.object(lookup_counts, "MAX_PER_MINUTE", 2),
+            mock.patch.object(lookup_counts, "_budget", spent),
+            mock.patch.object(lookup_counts.time, "monotonic") as clock,
+        ):
+            clock.return_value = 5 * 60
+            codes = [
+                self.post({"lookup": "owners", "event": "up"}).status_code
+                for _ in range(2)
+            ]
+            clock.return_value = 6 * 60
+            codes.append(self.post({"lookup": "owners", "event": "up"}).status_code)
+        self.assertEqual(codes, [204, 429, 204])
+        self.assertEqual(LookupCount.objects.get().count, 2)
 
     def test_reading_the_address_is_refused(self):
         self.assertEqual(self.client.get(reverse("lookup-count")).status_code, 405)
@@ -102,7 +121,12 @@ class StaffPageTest(TestCase):
             username="rebecca-lee-crumpler", password="x", is_staff=True
         )
         self.client.force_login(staff)
-        html = self.client.get(reverse("admin_status")).content.decode()
+        # Only this section: the page's other panels check live services.
+        context = {"lookups": AdminStatusView._lookup_status()}
+        with mock.patch.object(
+            AdminStatusView, "get_context_data", return_value=context
+        ):
+            html = self.client.get(reverse("admin_status")).content.decode()
         section = html.split('id="lookups"')[1].split("</table>")[0]
         self.assertIn("Thumbs up", section)
         self.assertIn('<td class="num">4321</td>', section)

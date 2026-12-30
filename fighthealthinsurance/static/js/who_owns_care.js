@@ -117,5 +117,5 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   state.addEventListener('change', run);
   kind.addEventListener('change', run);
-  name.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  name.addEventListener('input', () => { feedback.typing(); clearTimeout(timer); timer = setTimeout(run, 250); });
 });
