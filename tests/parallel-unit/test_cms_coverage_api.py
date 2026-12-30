@@ -793,6 +793,27 @@ class TestReviewRegressions:
         assert await client.fetch_ncd_text(ncd) is None
         client._client.get.assert_not_awaited()
 
+    def test_a_comparison_against_a_word_is_not_taken_for_a_tag(self):
+        from fighthealthinsurance.cms_coverage_api import clean_policy_text
+
+        raw = "&lt;P class='x'&gt;BMI &lt;baseline and age &gt; 18.&lt;br/&gt;&lt;/P&gt;"
+        assert clean_policy_text(raw) == "BMI <baseline and age > 18."
+
+    def test_a_spelled_out_sibling_title_is_not_matched_on_the_spelling(self):
+        docs = _docs(
+            "Magnetic Resonance Imaging for Spinal Cord",
+            "Magnetic Resonance Imaging",
+        )
+        assert _titles(docs, "MRI brain") == ["Magnetic Resonance Imaging"]
+
+    def test_two_writes_in_one_second_do_not_share_a_stamp(self):
+        import datetime
+
+        from fighthealthinsurance.cms_coverage_api import matcher_stamp
+
+        first = datetime.datetime(2026, 1, 1, 12, 0, 0, 1, tzinfo=datetime.UTC)
+        assert matcher_stamp(first) != matcher_stamp(first.replace(microsecond=2))
+
     def test_text_without_a_space_is_still_cut(self):
         from fighthealthinsurance.cms_coverage_api import EXCERPT_CUT, _excerpt
 

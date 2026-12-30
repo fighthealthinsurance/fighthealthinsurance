@@ -515,7 +515,7 @@ class TestMLCitationsHelperCMSIntegration:
         cache_entry.generic_matcher_stamp = (
             matcher_stamp(now - datetime.timedelta(hours=1))
             if stamp == "stale"
-            else stamp.format(ts=int(now.timestamp()))
+            else stamp.format(ts=matcher_stamp(now).split(":")[1])
         )
 
         mock_qs = MagicMock()

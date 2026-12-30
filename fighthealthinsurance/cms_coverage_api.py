@@ -412,7 +412,10 @@ def matcher_stamp(updated_at: Any) -> str:
     seen for what it is.
     """
     try:
-        return f"{NCD_MATCHER_VERSION}:{int(updated_at.timestamp())}"
+        # To the microsecond, in whole numbers: two writes in one second
+        # must not share a stamp.
+        micros = int(updated_at.timestamp()) * 1_000_000 + updated_at.microsecond
+        return f"{NCD_MATCHER_VERSION}:{micros}"
     except Exception:
         return ""
 
@@ -493,9 +496,17 @@ class NCDDocument:
 # rest of the appeal's context.
 NCD_EXCERPT_CHARS = 700
 
-# An HTML tag or comment: "<" straight before a name, "/" or "!". A bare
-# "<" in the text ("BMI < 35 and age > 18") is a comparison, not markup.
-_TAG_RE = re.compile(r"<(?:/?[A-Za-z][^<>]*|!--.*?--)>", re.DOTALL)
+# An HTML tag or comment. Only names HTML has: "BMI < 35 and age > 18" and
+# "BMI <baseline and age > 18" are comparisons, not markup.
+_HTML_TAGS = (
+    "a|abbr|b|blockquote|body|br|caption|center|col|colgroup|dd|div|dl|dt|em"
+    "|font|h[1-6]|head|hr|html|i|img|li|o:p|ol|p|pre|s|small|span|strike"
+    "|strong|style|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul"
+)
+_TAG_RE = re.compile(
+    rf"<(?:/?(?:{_HTML_TAGS})(?:\s[^<>]*)?/?|!--.*?--)>",
+    re.DOTALL | re.IGNORECASE,
+)
 _NON_COVERED_RE = re.compile(
     r"\bnon-?\s?covered\b"
     r"|\bnot (?:be |a |considered )?covered\b"
