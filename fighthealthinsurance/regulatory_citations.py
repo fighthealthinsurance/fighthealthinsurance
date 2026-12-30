@@ -448,6 +448,19 @@ def get_regulatory_citation_context(
 
     bullet_lines = "\n".join(f"- {h.name} ({h.effective}): {h.summary}" for h in hooks)
 
+    # A state's only law may not reach this plan (West Virginia's covers the
+    # state employee plan alone), and then no state law is listed.
+    if any(h.jurisdiction != "US" for h in hooks):
+        state_laws_note = (
+            "the state laws listed above generally apply to fully-insured "
+            "plans; self-insured (ERISA) employer plans are typically exempt, so "
+            "confirm the plan type before relying on a state mandate."
+        )
+    else:
+        state_laws_note = (
+            "no state law is listed, because none we have checked reaches this "
+            "kind of plan, so do not cite a state mandate."
+        )
     label = (
         next(PROGRAM_LABELS[k] for k in _PROGRAM_ORDER if k in public)
         if public
@@ -481,9 +494,7 @@ def get_regulatory_citation_context(
         )
     elif public:
         caveat = (
-            "Note: the state laws listed above generally apply to fully-insured "
-            "plans; self-insured (ERISA) employer plans are typically exempt, so "
-            "confirm the plan type before relying on a state mandate. More than "
+            f"Note: {state_laws_note} More than "
             f"one coverage source was given: the state and ACA items above reach "
             f"the private plan, not the {label} coverage, so apply them only if "
             "the denial concerns the private plan."
@@ -503,11 +514,7 @@ def get_regulatory_citation_context(
             "obligations."
         )
     else:
-        caveat = (
-            "Note: the state laws listed above generally apply to fully-insured "
-            "plans; self-insured (ERISA) employer plans are typically exempt, so "
-            "confirm the plan type before relying on a state mandate."
-        )
+        caveat = f"Note: {state_laws_note}"
         if not keys and self_insured is None:
             # No plan-type evidence at all: 147.136 binds group health plans
             # (non-federal governmental plans included; self-insured ones use

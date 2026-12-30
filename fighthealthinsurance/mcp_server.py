@@ -631,6 +631,13 @@ def _laws_for_plan(
             "rules written for it are listed, if any; its own appeal process "
             "is what to follow."
         )
+        if any(h.jurisdiction != "US" for h in hooks):
+            # Medicaid given second: its state laws are listed too.
+            notes.append(
+                "Medicaid was also given, so any state law listed is one that "
+                "covers Medicaid managed care plans, not the "
+                f"{PROGRAM_LABELS[public[0]]} coverage."
+            )
     elif MARKETPLACE in keys:
         hooks = [h for h in hooks if not h.public_programs or h.federal_marketplace]
         if any(h.federal_marketplace for h in hooks):

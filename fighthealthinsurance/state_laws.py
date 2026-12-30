@@ -307,8 +307,8 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "Idaho Code 41-3932 (plans left out)": "https://legislature.idaho.gov/statutesrules/idstat/Title41/T41CH39/SECT41-3932/",
         },
     ),
-    # The official page could not be opened, so this rests on the KFF tracker
-    # and stays general.
+    # The official page could not be opened, so this rests on the KFF tracker,
+    # which is listed first as the source shown to people, and stays general.
     StateLaw(
         abbr="IL",
         state="Illinois",
@@ -320,8 +320,8 @@ STATE_LAWS: tuple[StateLaw, ...] = (
             "that a human reviewer looked at the person's full clinical picture."
         ),
         sources={
-            "215 ILCS 134/85 (P.A. 103-0656)": "https://www.ilga.gov/Documents/legislation/ilcs/documents/021501340K85.htm",
             "KFF tracker of state AI laws, April 2026": "https://www.kff.org/patient-consumer-protections/regulation-of-ai-in-prior-authorization-and-claims-review-a-look-at-federal-and-state-consumer-protections/",
+            "215 ILCS 134/85 (P.A. 103-0656; page not opened)": "https://www.ilga.gov/Documents/legislation/ilcs/documents/021501340K85.htm",
         },
         effective="effective January 1, 2025",
     ),

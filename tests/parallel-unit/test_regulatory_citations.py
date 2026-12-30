@@ -538,6 +538,16 @@ class TestStatePriorAuthLaws(unittest.TestCase):
         assert block is not None
         self.assertIn("CMS-0057-F", block)
 
+    def test_note_does_not_mention_state_laws_when_none_is_listed(self):
+        block = get_regulatory_citation_context("WV", programs=("marketplace",))
+        assert block is not None
+        self.assertNotIn("the state laws listed above", block)
+        self.assertIn("do not cite a state mandate", block)
+
+    def test_illinois_source_shown_to_people_is_one_we_opened(self):
+        hook = next(h for h in STATE_HOOKS if h.jurisdiction == "IL")
+        self.assertIn("kff.org", hook.source_url)
+
     def test_new_york_step_therapy_override_is_granted_on_a_missed_deadline(self):
         block = get_regulatory_citation_context("NY")
         assert block is not None

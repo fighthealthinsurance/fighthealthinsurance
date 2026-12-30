@@ -565,6 +565,18 @@ class AppealRightsTest(TestCase):
                     if cited in data["deadlines"]:
                         self.assertIn(url, data["deadline_sources"])
 
+    def test_medicare_advantage_before_medicaid_explains_a_listed_state_law(self):
+        hooks, note = mcp_server._laws_for_plan(
+            ["medicare_advantage", "medicaid"], "IN"
+        )
+        self.assertTrue(any(h.jurisdiction == "IN" for h in hooks))
+        self.assertIn("covers Medicaid managed care plans", note)
+
+    def test_medicare_advantage_alone_gets_no_note_about_state_laws(self):
+        hooks, note = mcp_server._laws_for_plan(["medicare_advantage"], "IN")
+        self.assertFalse(any(h.jurisdiction != "US" for h in hooks))
+        self.assertNotIn("Medicaid was also given", note)
+
     def test_deadline_wording_is_quoted_from_fhis_own_pages(self):
         internal_appeal = glossary.get_term("internal-appeal").definition
         for quoted in (
