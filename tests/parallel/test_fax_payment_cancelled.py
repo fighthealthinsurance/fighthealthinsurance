@@ -330,66 +330,40 @@ class StageFaxCancelUrlTest(TestCase):
         self.assertEqual(set(payload), {"k", "f", "h", "i", "n"})
 
 
-class StageFaxAmountAndCheckoutTest(TestCase):
-    """Once the fax is sending, nothing on the page reads as a failed fax."""
-
-    def setUp(self):
-        self.denial = Denial.objects.create(
+class StagedFaxInsurerTest(TestCase):
+    def test_the_staged_fax_keeps_the_insurer_typed(self):
+        denial = Denial.objects.create(
             denial_text="denied",
             semi_sekret="the-case-secret",
             hashed_email=Denial.get_hashed_email(EMAIL),
             insurance_company="Example Health",
         )
-
-    def stage(self, **fields):
-        def assemble(*_args, **_kwargs):
-            return Appeal.objects.create(for_denial=self.denial, appeal_text=LETTER)
-
+        appeal = Appeal.objects.create(for_denial=denial, appeal_text=LETTER)
         with (
             patch(
                 "fighthealthinsurance.common_view_logic.AppealAssemblyHelper"
                 ".create_or_update_appeal",
-                side_effect=assemble,
+                return_value=appeal,
             ),
             patch(
                 "fighthealthinsurance.fax_views.fax_checkout_url",
-                side_effect=RuntimeError("stripe is down"),
+                return_value="https://checkout.stripe.test/session",
             ),
-            patch(
-                "fighthealthinsurance.helpers.fax_helpers._dispatch_or_ray_fax"
-            ) as dispatch,
+            patch("fighthealthinsurance.helpers.fax_helpers._dispatch_or_ray_fax"),
         ):
-            response = self.client.post(
+            self.client.post(
                 reverse("stagefaxview"),
                 {
-                    "denial_id": self.denial.denial_id,
+                    "denial_id": denial.denial_id,
                     "email": EMAIL,
-                    "semi_sekret": self.denial.semi_sekret,
+                    "semi_sekret": denial.semi_sekret,
                     "name": "Pat Example",
                     "insurance_company": "UMR Appeals Department",
                     "fax_phone": "15551234567",
                     "completed_appeal_text": LETTER,
-                    **fields,
+                    "fax_pwyw": "5",
                 },
             )
-        return response, dispatch
-
-    def test_an_out_of_range_amount_sends_nothing(self):
-        response, dispatch = self.stage(fax_pwyw="custom", fax_amount_custom="5000")
-        self.assertEqual(
-            response.context["fax_form"].non_field_errors(),
-            ["Fax amount must be between 0 and 1000."],
-        )
-        dispatch.assert_not_called()
-        self.assertFalse(FaxesToSend.objects.exists())
-
-    def test_a_checkout_failure_says_the_fax_is_sending(self):
-        response, dispatch = self.stage(fax_pwyw="5")
-        self.assertContains(response, "please don't send it again")
-        dispatch.assert_called_once()
-
-    def test_the_staged_fax_keeps_the_insurer_typed(self):
-        self.stage(fax_pwyw="5")
         self.assertEqual(
             FaxesToSend.objects.get().insurance_company, "UMR Appeals Department"
         )

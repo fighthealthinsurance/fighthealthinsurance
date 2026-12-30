@@ -626,12 +626,6 @@ class StageFaxView(generic.FormView):
     def form_valid(self, form):
         logger.debug("Valid fax form received")
         form_data = form.cleaned_data
-        # Before anything is staged: an error page after that would read as a
-        # failed fax, and sending the form again would fax it twice.
-        fax_amount, amount_error = posted_fax_amount(self.request)
-        if amount_error is not None:
-            form.add_error(None, amount_error)
-            return self.form_invalid(form)
         # Get all of the articles the user wants to send
         pubmed_checkboxes = [
             key[len("pubmed_") :]
@@ -680,6 +674,11 @@ class StageFaxView(generic.FormView):
                 "Fax staged with placeholders the sender confirmed: "
                 f"{form.placeholders_sent_as_they_are}"
             )
+        fax_amount, amount_error = posted_fax_amount(self.request)
+        if amount_error is not None:
+            form.add_error(None, amount_error)
+            return self.form_invalid(form)
+
         if fax_amount == 0:
             # Free fax - send immediately
             logger.debug(f"Fax amount is zero, sending directly.")
@@ -702,8 +701,8 @@ class StageFaxView(generic.FormView):
         )
         if cancel_ref:
             cancel_path += "?" + urlencode({DENIAL_REF_QUERY_PARAM: cancel_ref})
-        try:
-            checkout_url = fax_checkout_url(
+        return redirect(
+            fax_checkout_url(
                 self.request,
                 staged,
                 email=form.cleaned_data["email"],
@@ -719,13 +718,4 @@ class StageFaxView(generic.FormView):
                 ),
                 cancel_url=self.request.build_absolute_uri(cancel_path),
             )
-        except Exception:
-            # The fax is already sending, as in DirectFaxView, so the page
-            # says so, and that payment couldn't start.
-            logger.opt(exception=True).error(
-                "Could not start checkout for an appeal fax that is sending"
-            )
-            return render(
-                self.request, "fax_thankyou.html", {"payment_unavailable": True}
-            )
-        return redirect(checkout_url)
+        )
