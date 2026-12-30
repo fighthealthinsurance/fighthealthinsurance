@@ -483,6 +483,18 @@ def test_cutting_most_of_the_letter_keeps_what_was_put_back(compiled):
     assert state["letter"] == "To Ann Doe."
 
 
+def test_deleting_one_of_a_repeated_name_keeps_the_rest_put_back(compiled):
+    state = last(
+        compiled,
+        ["type", "store_fname", "Ann"],
+        ["press", "Put back", "Ann"],
+        ["edit", "Ann Ann."],
+        ["submit"],
+        letter="Ann Ann Ann.",
+    )
+    assert state["letter"] == "Ann Ann."
+
+
 def test_a_page_added_while_typing_keeps_what_can_be_put_back(compiled):
     state = last(
         compiled,
@@ -626,10 +638,23 @@ def test_a_name_after_a_label_comes_out(compiled, said, left):
         ("Group ID: 55555Patient: Kim", "group_id", "55555"),
         ("Group ID 55555", "group_id", "55555"),
         ("Group #: 55555", "group_id", "55555"),
+        ("Group ID: A123GROUP456.", "group_id", "A123GROUP456"),
+        ("Group ID: G123Dear Ann", "group_id", "G123"),
     ],
 )
 def test_the_whole_id_is_kept_for_the_appeal(compiled, letter, key, value):
     assert json.loads(run(compiled, letter=letter)["store"][key])["value"] == value
+
+
+@pytest.mark.parametrize("word", ["GROUP", "SUBSCRIBER", "MEMBER", "PATIENT", "DEAR"])
+def test_a_label_word_inside_an_id_comes_out_with_it(compiled, word):
+    state = last(compiled, letter=f"Subscriber ID: AB123{word}456. Denied.")
+    assert state["letter"] == "Subscriber ID: {{SCSID}}. Denied."
+
+
+def test_two_ids_run_together_both_come_out(compiled):
+    state = last(compiled, letter="Subscriber ID: G123Group ID: 456")
+    assert state["letter"] == "Subscriber ID: {{SCSID}}Group ID: {{GPID}}"
 
 
 def test_no_id_is_kept_from_prose(compiled):

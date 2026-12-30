@@ -45,11 +45,8 @@ export function spansOf(text: string, wanted: string[]): [number, number][] {
   return spans;
 }
 
-// What one edit changed, taken as one contiguous replacement: [start, end) in
-// the text before, and in the text after. Where the letter repeats itself the
-// same result can come from an edit in more than one place (either of two
-// "Dear {{FIRST_NAME}}" lines deleted), and all of those places are in it.
-export function changedPart(before: string, after: string): { was: [number, number]; is: [number, number] } {
+// How much two texts have in common at the start, and at the end.
+function commonEnds(before: string, after: string): [number, number] {
   const shortest = Math.min(before.length, after.length);
   let head = 0;
   while (head < shortest && before[head] === after[head]) {
@@ -59,17 +56,27 @@ export function changedPart(before: string, after: string): { was: [number, numb
   while (tail < shortest && before[before.length - 1 - tail] === after[after.length - 1 - tail]) {
     tail += 1;
   }
+  return [head, tail];
+}
+
+// What one edit changed, taken as one contiguous replacement: [start, end) in
+// the text before, and in the text after. Where the letter repeats itself the
+// same result can come from an edit in more than one place (either of two
+// "Dear {{FIRST_NAME}}" lines deleted), and all of those places are in it.
+export function changedPart(before: string, after: string): { was: [number, number]; is: [number, number] } {
+  const shortest = Math.min(before.length, after.length);
+  const [head, tail] = commonEnds(before, after);
   const start = Math.min(head, shortest - tail);
   const same = Math.min(tail, shortest - head);
   return { was: [start, before.length - same], is: [start, after.length - same] };
 }
 
 // Whether most of the shorter of two texts is in the other: one was typed in
-// or cut down, not swapped for another letter.
+// or cut down, not swapped for another letter. Not from changedPart, which
+// counts every place the edit may have been as changed.
 export function sameLetter(before: string, after: string): boolean {
-  const { was, is } = changedPart(before, after);
-  const shared = Math.min(was[0] + before.length - was[1], is[0] + after.length - is[1]);
-  return after !== "" && shared * 2 >= Math.min(before.length, after.length);
+  const [head, tail] = commonEnds(before, after);
+  return after !== "" && (head + tail) * 2 >= Math.min(before.length, after.length);
 }
 
 // The removals still in the letter after the person edited it. One the edit

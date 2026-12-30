@@ -9,9 +9,13 @@ import { endOfWordAt, findTypedValues, takeOutRuns, typedValue, type TypedValue 
 // What may stand between an ID's label and the ID.
 const TO_THE_ID = "(?:\\s*(?:number|no|is|#)\\b)?(?:[\\s:#.=|*()\\-\u2013\u2014]|\\{(?!\\{))*";
 // An ID: something with a digit in it, all of it ("XYZ 123-45-678"), up to a
-// label run together with it ("G123Group ID"), or else one word, which is
-// looked at in idIn.
-const ID_CHARACTER = "(?:(?!group|subscriber|member|patient|dear)[A-Z0-9])";
+// label run together with it ("G123Group ID", but not "G123GROUP456"), or else
+// one word, which is looked at in idIn.
+const NEXT_LABEL =
+  "(?:(?:group|subscriber)(?:\\s+(?:id|number)|(?:id|number)(?![A-Z0-9]))" +
+  "|(?:member|pati?ents?)(?:['\u2019]s)?(?::|[ \\t]+(?:name|id|number)\\b)" +
+  "|(?:pati?ents?|dear)\\s+[^\\W\\d])";
+const ID_CHARACTER = `(?:(?!${NEXT_LABEL})[A-Z0-9])`;
 const AN_ID =
   `((?:[A-Z]{1,4}[ /-])?${ID_CHARACTER}*\\d${ID_CHARACTER}*(?:[-/](?:(?=[A-Z]*\\d)${ID_CHARACTER}+|[A-Z]{1,2}\\b))*|[A-Z0-9]+)`;
 
