@@ -49,3 +49,22 @@ window.lookupFeedback = (lookup) => {
     failed() { once('error'); },
   };
 };
+
+// A lookup's status line. A bold lead makes it a box, so an answer with no
+// results under it can't be missed; without one it is the usual small note.
+window.lookupStatus = (node, lead, rest, tone, link) => {
+  node.className = lead ? `fhi-notice fhi-notice-${tone}` : 'dw-note';
+  node.replaceChildren();
+  if (lead) {
+    const b = document.createElement('b');
+    b.textContent = lead;
+    node.append(b, ' ');
+  }
+  node.append(rest);
+  if (link) {
+    const a = document.createElement('a');
+    a.href = link.href;
+    a.textContent = link.text;
+    node.append(' ', a, '.');
+  }
+};

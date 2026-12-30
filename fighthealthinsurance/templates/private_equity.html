@@ -330,16 +330,16 @@
             <p>We name a firm only when we read a source that confirms it. Where a record only looks like private equity, we say "estimated" and name no firm.</p>
             <p class="dw-how"><a href="#method-lookup">How we built this list<span class="fhi-visually-hidden">: Look up a provider</span></a></p>
             <div class="fhi-card">
-                <form class="pe-lookup" id="lookup-form" data-src="{% versioned 'private_equity_lookup.json' %}" data-none="No match on our list. We found no sign of private equity for it in these sources. That is not a no.">
+                <form class="pe-lookup" id="lookup-form" data-src="{% versioned 'private_equity_lookup.json' %}" data-owners="{% url 'who-owns-care' %}#lookup" data-none="This list only has providers where we found a sign of private equity, so most aren't on it. We found no sign for this one, and that is not a no.">
                     <div class="fhi-field-group"><label class="fhi-label" for="lookup-state">State</label>
-                        <select class="fhi-field" id="lookup-state" name="state"><option value="">Pick a state</option>{% for st in pe.states %}<option value="{{ st.abbr }}">{{ st.name }}</option>{% endfor %}</select></div>
+                        <select class="fhi-field" id="lookup-state" name="state"><option value="">Any state</option>{% for st in pe.states %}<option value="{{ st.abbr }}">{{ st.name }}</option>{% endfor %}</select></div>
                     <div class="fhi-field-group"><label class="fhi-label" for="lookup-kind">Kind of provider</label>
                         <select class="fhi-field" id="lookup-kind" name="kind"><option value="">All three kinds</option><option value="H">Hospitals</option><option value="C">Hospices</option><option value="A">Home health agencies</option></select></div>
-                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-name">Name or city (optional)</label>
+                    <div class="fhi-field-group"><label class="fhi-label" for="lookup-name">Name or city</label>
                         <input class="fhi-field" type="search" id="lookup-name" name="name" autocomplete="off"></div>
                     <button class="fhi-button fhi-button-primary" type="submit">Search</button>
                 </form>
-                <p class="dw-note" id="lookup-status" role="status" aria-live="polite">Pick a state to search.</p>
+                <p class="dw-note" id="lookup-status" role="status" aria-live="polite">Pick a state, or type a name or city.</p>
                 <ul class="pe-hits" id="lookup-results"></ul>
                 {% include "partials/lookup_feedback.html" with lookup="private-equity" %}
                 <noscript><p class="dw-note">The search needs JavaScript. The table below shows what the list holds.</p></noscript>

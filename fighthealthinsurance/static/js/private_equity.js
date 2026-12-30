@@ -10,6 +10,9 @@ const OUT=$('lookup-results'),STATUS=$('lookup-status'),STATE=$('lookup-state'),
 const KINDS={H:'Hospital',C:'Hospice',A:'Home health agency'};
 const MAX=40;
 const feedback=window.lookupFeedback('private-equity');
+const START='Pick a state, or type a name or city.';
+const say=(lead,rest,tone,link)=>window.lookupStatus(STATUS,lead,rest,tone,link);
+const ready=()=>STATE.value||NAME.value.trim();
 let DATA=null,loading=null;
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
 function load(){
@@ -52,11 +55,15 @@ function deal(ul,d){
 function show(){
   OUT.replaceChildren();
   const st=STATE.value,k=KIND.value,q=NAME.value.trim().toLowerCase();
-  if(!st){STATUS.textContent='Pick a state to search.';return;}
-  const hits=DATA.providers.filter(p=>p.s===st&&(!k||p.t===k)&&(!q||(p.n+' '+(p.o||'')+' '+p.c).toLowerCase().includes(q)));
+  if(!st&&!q){say('',START);return;}
+  const hits=DATA.providers.filter(p=>(!st||p.s===st)&&(!k||p.t===k)&&(!q||(p.n+' '+(p.o||'')+' '+p.c).toLowerCase().includes(q)));
   feedback.finished(hits.length>0,q&&[st,k,q].join(' '));
-  if(!hits.length){STATUS.textContent=ROOT.dataset.none;return;}
-  STATUS.textContent=hits.length>MAX?`Showing ${MAX} of ${hits.length}. Add a name or city to narrow it.`:`${hits.length} found. A provider that isn't here may still be private equity-owned.`;
+  if(!hits.length){
+    const typed=NAME.value.trim();
+    say(`No match${typed?` for "${typed}"`:''} ${st?'in '+STATE.selectedOptions[0].text:'in any state'}.`,ROOT.dataset.none,'info',{href:ROOT.dataset.owners,text:'Look up its owner type instead'});
+    return;
+  }
+  say('',hits.length>MAX?`Showing ${MAX} of ${hits.length}. Add a name${st?'':', state'} or city to narrow it.`:`${hits.length} found. A provider that isn't here may still be private equity-owned.`);
   for(const p of hits.slice(0,MAX)){
     const li=el('li','pe-hit');
     li.append(el('h4','',p.n));
@@ -82,10 +89,18 @@ function show(){
     OUT.append(li);
   }
 }
-function run(){STATUS.textContent='Loading the list.';if(STATE.value)feedback.started();load().then(show,()=>{feedback.failed();STATUS.textContent="The list didn't load. Reload the page to try again.";});}
-ROOT.addEventListener('submit',e=>{e.preventDefault();run();});
-STATE.addEventListener('change',run);KIND.addEventListener('change',()=>{if(STATE.value)run();});
-let t;NAME.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>{if(STATE.value)run();},250);});
+function run(){
+  if(!ready()){OUT.replaceChildren();say('',START);return;}
+  say('','Loading the list.');feedback.started();
+  load().then(show,()=>{feedback.failed();say("The list didn't load.",'Reload the page to try again.','warning');});
+}
+let t;
+ROOT.addEventListener('submit',e=>{
+  e.preventDefault();clearTimeout(t);run();
+  if(!ready()){say('Nothing to search yet.',START,'warning');NAME.focus();}
+});
+STATE.addEventListener('change',run);KIND.addEventListener('change',run);
+NAME.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(run,250);});
 })();
 (function(){
 const $=id=>document.getElementById(id);
@@ -93,6 +108,7 @@ const FORM=$('zip-form');
 if(!FORM)return;
 const feedback=window.lookupFeedback('practice-zips');
 const IN=$('zip-code'),STATUS=$('zip-status'),OUT=$('zip-results');
+const say=(lead,rest,tone)=>window.lookupStatus(STATUS,lead,rest,tone);
 let DATA=null,loading=null;
 function load(){
   if(!loading)loading=fetch(FORM.dataset.src).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();}).then(d=>{DATA=d;});
@@ -102,10 +118,10 @@ function show(zip){
   OUT.replaceChildren();
   const rows=DATA.zips[zip],span=`${DATA.first_year} to ${DATA.last_year}`;
   feedback.finished(Boolean(rows),zip);
-  if(!rows){STATUS.textContent=`Brown's data has no records in ZIP code ${zip} for ${span}. That isn't proof there were no sales there: deal databases miss small ones.`;return;}
+  if(!rows){say(`No match for ZIP code ${zip}.`,`Brown's data has no records in ZIP code ${zip} for ${span}. That isn't proof there were no sales there: deal databases miss small ones.`,'info');return;}
   const kinds=new Map();let total=0;
   for(const [k,y,n] of rows){const e=kinds.get(k)||{n:0,years:[]};e.n+=n;e.years.push(y);kinds.set(k,e);total+=n;}
-  STATUS.textContent=`Brown's data has ${total} ${total===1?'record':'records'} in ZIP code ${zip} for ${span}. It doesn't name the offices, and an office may have been sold or closed since.`;
+  say('',`Brown's data has ${total} ${total===1?'record':'records'} in ZIP code ${zip} for ${span}. It doesn't name the offices, and an office may have been sold or closed since.`);
   for(const [k,e] of kinds){
     const li=document.createElement('li');
     li.textContent=`${DATA.kinds[k]}: ${e.n} ${e.n===1?'record':'records'}, from ${e.years.length===1?'a deal in':'deals in'} ${e.years.join(', ')}.`;
@@ -115,9 +131,9 @@ function show(zip){
 FORM.addEventListener('submit',e=>{
   e.preventDefault();OUT.replaceChildren();
   const zip=IN.value.trim();
-  if(!/^\d{5}$/.test(zip)){STATUS.textContent='Type a five-digit ZIP code.';return;}
-  STATUS.textContent='Loading the data.';
+  if(!/^\d{5}$/.test(zip)){say('Type a five-digit ZIP code.','','warning');return;}
+  say('','Loading the data.');
   feedback.started();
-  load().then(()=>show(zip),()=>{feedback.failed();STATUS.textContent="The data didn't load. Reload the page to try again.";});
+  load().then(()=>show(zip),()=>{feedback.failed();say("The data didn't load.",'Reload the page to try again.','warning');});
 });
 })();
