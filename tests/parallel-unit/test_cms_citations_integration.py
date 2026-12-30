@@ -661,24 +661,46 @@ class TestMLCitationsHelperCMSIntegration:
         assert mock_lcd.await_args.kwargs["state"] == "CA"
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("state_now, kept", [("CA", False), ("TX", True)])
-    @patch("fighthealthinsurance.ml.ml_citations_helper.Denial")
-    async def test_a_run_that_outlived_a_state_change_does_not_keep_its_lcds(
-        self, mock_denial_cls, state_now, kept
+    @pytest.mark.parametrize("state_moved", [True, False])
+    async def test_lcds_are_stored_only_where_the_state_is_still_the_runs(
+        self, state_moved
     ):
+        # The state test is in the update itself, so a change landing just
+        # before the write cannot leave the old state's LCDs on the row.
         from fighthealthinsurance.cms_coverage_api import LCD_CITATION_PREFIX
 
         texas = f"{LCD_CITATION_PREFIX} for Texas"
         self.mock_denial.your_state = "TX"
-        mock_denial_cls.objects.filter.return_value.values.return_value.afirst = (
-            AsyncMock(return_value={"your_state": state_now, "state": state_now})
+        self.mock_denial.state = "TX"
+        rows = MagicMock()
+        rows.aupdate = AsyncMock(return_value=1)
+        same_state = rows.filter.return_value
+        same_state.aupdate = AsyncMock(return_value=0 if state_moved else 1)
+
+        written, stored = await MLCitationsHelper._store_citations(
+            rows, "ml_citation_context", ["A study", texas], self.mock_denial
         )
 
-        result = await MLCitationsHelper._without_lcds_if_state_changed(
-            self.mock_denial, ["A study", texas]
+        rows.filter.assert_called_once_with(your_state="TX", state="TX")
+        assert stored == 1
+        if state_moved:
+            assert written == ["A study"]
+            rows.aupdate.assert_awaited_once_with(ml_citation_context=["A study"])
+        else:
+            assert written == ["A study", texas]
+            rows.aupdate.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_list_without_lcds_is_stored_whatever_the_state(self):
+        rows = MagicMock()
+        rows.aupdate = AsyncMock(return_value=1)
+
+        written, stored = await MLCitationsHelper._store_citations(
+            rows, "ml_citation_context", ["A study"], self.mock_denial
         )
 
-        assert result == (["A study", texas] if kept else ["A study"])
+        assert (written, stored) == (["A study"], 1)
+        rows.filter.assert_not_called()
 
     @pytest.mark.asyncio
     @patch("fighthealthinsurance.ml.ml_citations_helper.get_lcd_citations")

@@ -544,29 +544,26 @@ class MLCitationsHelper:
         return [*ncd_citations, *(c for c in lcd_citations if c not in ncd_citations)]
 
     @staticmethod
-    async def _without_lcds_if_state_changed(
-        denial: Denial, citations: List[str]
-    ) -> List[str]:
-        """``citations`` without their LCDs when the denial's state is no
-        longer the one this run was handed: the run's LCDs are the earlier
-        state's, and some readers take the stored list as it stands. The
-        readers that go through ``_with_current_lcds`` add the right ones.
+    async def _store_citations(
+        rows: Any, field: str, citations: List[str], denial: Denial
+    ) -> tuple[List[str], int]:
+        """Write ``citations`` to ``field`` of ``rows``; returns what was
+        written and how many rows took it.
+
+        LCDs are one state's, and some readers take the stored list as it
+        stands, so a list holding LCDs is written only where the denial's
+        state is still the one this run was handed. The test is part of the
+        update itself: a state change landing between a check and a write
+        would otherwise leave the old state's LCDs on the row. Where the
+        state has moved, the list goes in without its LCDs.
         """
-        try:
-            now = (
-                await Denial.objects.filter(denial_id=denial.denial_id)
-                .values("your_state", "state")
-                .afirst()
-            )
-        except Exception as e:
-            logger.debug(f"Could not re-read the denial's state ({type(e).__name__})")
-            return citations
-        if now is None or (now["your_state"] or now["state"]) == (
-            denial.your_state or denial.state
-        ):
-            return citations
         kept = without_lcd_citations(citations)
-        return citations if kept is None else kept
+        if kept is None:
+            return citations, await rows.aupdate(**{field: citations})
+        same_state = rows.filter(your_state=denial.your_state, state=denial.state)
+        if await same_state.aupdate(**{field: citations}):
+            return citations, 1
+        return kept, await rows.aupdate(**{field: kept})
 
     @classmethod
     async def _with_current_lcds(
@@ -936,8 +933,6 @@ class MLCitationsHelper:
         # retry would bring the barrier's wait back on every appeal while
         # the backend is down, and the column has no room to tell "asked
         # nobody" from "asked, found nothing" without changing its shape.
-        if citations and generated:
-            citations = await cls._without_lcds_if_state_changed(denial, citations)
         if citations or generated:
             used_history = bool(used_history_sink.get("used"))
             # The consent test goes inside the write rather than in front of
@@ -974,7 +969,10 @@ class MLCitationsHelper:
                         f"{denial.denial_id} as found empty ({type(e).__name__})"
                     )
                 return citations
-            if await rows.aupdate(**{field: citations}):
+            citations, stored = await cls._store_citations(
+                rows, field, citations, denial
+            )
+            if stored:
                 logger.debug(
                     f"Stored {len(citations)} citations for denial {denial.denial_id}"
                 )
