@@ -32,7 +32,7 @@
 	      </div>
 	      <div class="value-prop-container">
 		        <div class="benefits-card">
-		          <h5 class="benefits-title">Why Fight Health Insurance?</h5>
+		          <h2 class="benefits-title">Why Fight Health Insurance?</h2>
 		          <ul class="benefits-list">
 		            <li>
 		              <span class="benefit-icon" aria-hidden="true">🔒</span>
@@ -65,24 +65,24 @@
 		          </ul>
 		        </div>
 		        <div class="payment-card-wrapper">
-		          {% include 'partials/pwyw_panel.html' %}
+		          {% include 'partials/pwyw_panel.html' with pwyw_heading_level=2 %}
 		        </div>
 		      </div>
-		  <div class="how-it-works-intro">How It Works</div>
+		  <h2 class="how-it-works-intro">How It Works</h2>
 		  <section id="how-it-works" class="how-it-works">
 		        <div class="how-step">
 		          <div class="icon" aria-hidden="true">📄</div>
-		          <h6>Upload denial letter</h6>
+		          <h3>Upload denial letter</h3>
 		          <p>Snap a pic or use on-device OCR for privacy.</p>
 		        </div>
 		        <div class="how-step">
 		          <div class="icon" aria-hidden="true">🤖</div>
-		          <h6>We draft appeals</h6>
+		          <h3>We draft appeals</h3>
 		          <p>AI creates multiple drafts you can edit.</p>
 		        </div>
 		        <div class="how-step">
 		          <div class="icon" aria-hidden="true">✅</div>
-		          <h6>You submit & fight back</h6>
+		          <h3>You submit & fight back</h3>
 		          <p>Guidance + options. Free. Pay if it helps.</p>
 		        </div>
 		      </section>
@@ -104,30 +104,30 @@
 <!-- START WHERE YOU ARE -->
 <section id="start-where-you-are" class="start-section">
     <div class="fhi-column fhi-column-wide">
-        <h5 class="start-section-title">Not ready to appeal yet? Start here.</h5>
+        <h2 class="start-section-title">Not ready to appeal yet? Start here.</h2>
         <p class="start-section-subtitle">Explore free tools that help you understand your denial &mdash; no commitment needed.</p>
         <div class="start-cards">
             <a href="{% url 'explain_denial' %}" class="start-card">
                 <div class="start-card-icon" aria-hidden="true">&#128269;</div>
-                <h6 class="start-card-title">Understand Your Denial</h6>
+                <h3 class="start-card-title">Understand Your Denial</h3>
                 <p class="start-card-desc">Upload your denial letter and get a plain-English explanation of why your claim was denied and what your options are.</p>
                 <span class="start-card-link">Explain my denial &rarr;</span>
             </a>
             <a href="{% url 'state_help_index' %}" class="start-card">
                 <div class="start-card-icon" aria-hidden="true">&#127968;</div>
-                <h6 class="start-card-title">Find Your State Resources</h6>
+                <h3 class="start-card-title">Find Your State Resources</h3>
                 <p class="start-card-desc">Every state has agencies that help with insurance disputes. Find free help available in your state.</p>
                 <span class="start-card-link">Browse state help &rarr;</span>
             </a>
             <a href="{% url 'understand_policy' %}" class="start-card">
                 <div class="start-card-icon" aria-hidden="true">&#128196;</div>
-                <h6 class="start-card-title">Understand Your Policy</h6>
+                <h3 class="start-card-title">Understand Your Policy</h3>
                 <p class="start-card-desc">Upload your insurance policy or summary of benefits and get a plain-English breakdown of your coverage, limits, and rights.</p>
                 <span class="start-card-link">Analyze my policy &rarr;</span>
             </a>
             <a href="{% url 'blog' %}" class="start-card">
                 <div class="start-card-icon" aria-hidden="true">&#128218;</div>
-                <h6 class="start-card-title">Learn the Process</h6>
+                <h3 class="start-card-title">Learn the Process</h3>
                 <p class="start-card-desc">Read guides on how to appeal, what to include, and tips from people who have successfully overturned denials.</p>
                 <span class="start-card-link">Read the blog &rarr;</span>
             </a>
@@ -140,7 +140,7 @@
 <!-- HEAR FROM OUR USERS -->
 <section id="testimonials" class="testimonials-section">
     <div class="fhi-column fhi-column-wide">
-        <h5 class="testimonials-title">Hear From Our Users</h5>
+        <h2 class="testimonials-title">Hear From Our Users</h2>
         <div class="testimonials-grid">
             <div class="testimonial-card">
                 <div class="testimonial-quote">"You are like the David in the David v Goliath story. I’m a fan of using AI to fight the injustices of the world."</div>
@@ -163,7 +163,7 @@
 <!-- TELL YOUR FRIENDS -->
 <section id="share" class="share-section">
     <div class="fhi-column fhi-column-wide">
-        {% include 'partials/share_buttons.html' %}
+        {% include 'partials/share_buttons.html' with share_heading_level=2 %}
     </div>
 </section>
 {% endblock share_section %}
@@ -171,27 +171,27 @@
 {% block about_section %}
 <section id="about" class="about-section-refreshed">
     <div class="fhi-column fhi-column-wide">
-        <h5 class="about-section-title">How to Overturn Your Denial</h5>
+        <h2 class="about-section-title">How to Overturn Your Denial</h2>
         <p class="about-section-subtitle">A step-by-step guide to fighting back &mdash; and where we help.</p>
         <div class="about-steps">
             <div class="about-step">
                 <div class="about-step-number">1</div>
-                <h6>Gather your documents</h6>
+                <h3>Gather your documents</h3>
                 <p>Collect your denial letter, medical records, and supporting documentation.</p>
             </div>
             <div class="about-step">
                 <div class="about-step-number">2</div>
-                <h6>Scan your denial letter</h6>
+                <h3>Scan your denial letter</h3>
                 <p>Use <a href="{% url 'scan' %}" class="link">on-device</a> or <a href="{% url 'server_side_ocr' %}" class="link">server-side OCR</a> to extract the text.</p>
             </div>
             <div class="about-step about-step-highlight">
                 <div class="about-step-number">3</div>
-                <h6>Generate your appeal</h6>
+                <h3>Generate your appeal</h3>
                 <p>Our AI drafts a comprehensive appeal letter. <strong>This is where we help the most.</strong></p>
             </div>
             <div class="about-step">
                 <div class="about-step-number">4</div>
-                <h6>Submit and follow up</h6>
+                <h3>Submit and follow up</h3>
                 <p>Send it yourself for free, or let us fax it for you.</p>
             </div>
         </div>

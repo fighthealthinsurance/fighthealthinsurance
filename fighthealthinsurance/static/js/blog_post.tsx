@@ -141,11 +141,11 @@ const BlogPost: React.FC<BlogPostProps> = ({ slug, type = 'blog' }) => {
           margin-bottom: 0.25rem;
         }
         .md-content a {
-          color: #a5c422;
+          color: var(--fhi-green-ink);
           text-decoration: underline;
         }
         .md-content a:hover {
-          color: #8eb31d;
+          color: var(--fhi-green-deep);
           text-decoration: underline;
         }
         .md-content img {
@@ -161,14 +161,14 @@ const BlogPost: React.FC<BlogPostProps> = ({ slug, type = 'blog' }) => {
         }
         .md-content a[href^="#"]:hover {
           text-decoration: none;
-          color: #8eb31d;
+          color: var(--fhi-green-deep);
         }
         .author-line a {
-          color: #a5c422;
+          color: var(--fhi-green-ink);
           text-decoration: underline;
         }
         .author-line a:hover {
-          color: #8eb31d;
+          color: var(--fhi-green-deep);
           text-decoration: underline;
         }
       `;
@@ -395,14 +395,14 @@ const BlogPost: React.FC<BlogPostProps> = ({ slug, type = 'blog' }) => {
 
         <div className="fhi-cards fhi-cards-roomy">
           <div className="fhi-card">
-            <h5 style={{color: 'var(--fhi-green-ink)'}}>Need Help?</h5>
+            <h2 className="fhi-card-title" style={{color: 'var(--fhi-green-ink)'}}>Need Help?</h2>
             <p>
               Get personalized assistance with your health insurance appeal.
             </p>
             <a href="/" className="fhi-button fhi-button-primary">Start Appeal Generator</a>
           </div>
           <div className="fhi-card">
-            <h5 style={{color: 'var(--fhi-green-ink)'}}>More Resources</h5>
+            <h2 className="fhi-card-title" style={{color: 'var(--fhi-green-ink)'}}>More Resources</h2>
             <p>
               Explore additional tools and information to fight denials.
             </p>

@@ -36,6 +36,8 @@ TEMPLATES = REPO_ROOT / "fighthealthinsurance" / "templates"
 # has every section the state page can render.
 GLOSSARY_TERM = ("glossary_term", {"slug": "external-review"})
 STATE_PAGE = ("state_help", {"slug": "california"})
+# A microsite with both assistance programs and advocacy resources.
+MICROSITE = ("microsite", {"slug": "biologic-denial"})
 
 # The content pages: each includes the partial and nothing else on the page is
 # an h1. The blog index is not here because its title is rendered by React
@@ -103,6 +105,14 @@ ON_A_COLUMN = [
     "state_help_index",
     STATE_PAGE,
     "glossary_index",
+    "root",
+    "pbs-newshour",
+    "explain_denial",
+    "understand_policy",
+    "patient_access",
+    "denial-language-library",
+    "turning-26",
+    MICROSITE,
 ]
 
 # One feed with one headline, so the Resources page renders the feed name's

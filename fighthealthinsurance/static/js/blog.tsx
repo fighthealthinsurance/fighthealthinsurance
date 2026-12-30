@@ -127,7 +127,7 @@ const BlogIndex: React.FC = () => {
         <div className="fhi-cards fhi-cards-roomy">
           {posts.map(post => (
             <div key={post.id} className="fhi-card">
-              <h5 style={{color: 'var(--fhi-green-ink)'}}>{post.title}</h5>
+              <h2 className="fhi-card-title" style={{color: 'var(--fhi-green-ink)'}}>{post.title}</h2>
               <p className="fhi-note">
                 {post.date && (() => {
                   // Only format if date matches YYYY-MM-DD
