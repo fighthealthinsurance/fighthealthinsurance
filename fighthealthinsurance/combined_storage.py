@@ -17,10 +17,14 @@ from fighthealthinsurance.log_tags import error_text, file_tag
 #: this folder of the first local disk, apart from the copies save() writes,
 #: and uses it for FETCHED_COPY_SECONDS from the fetch. delete() removes a
 #: file's copy only on the pod that runs it, so a copy another pod fetched
-#: outlives a deletion by that long at most (or until that pod restarts).
+#: can still be opened there for up to that long after a deletion. Past that
+#: it is never used, but it stays on that pod's disk until the next sweep
+#: there or until the pod restarts.
 FETCHED_DIR = ".fetched"
 FETCHED_COPY_SECONDS = 6 * 60 * 60
-#: How often one process at most sweeps out copies past their time.
+#: How often one process at most sweeps out copies past their time. A sweep
+#: runs only when an open() finds the file on no local disk, so a pod that
+#: makes no such open() sweeps nothing.
 FETCHED_SWEEP_SECONDS = 10 * 60
 #: A copy is kept only while the local disk keeps at least this much room,
 #: both of them, so the copies never push a node into disk pressure.
@@ -251,8 +255,9 @@ class CombinedStorage(Storage):
 
     def _open_fetched_copy(self, name: str) -> Optional[File]:
         """The copy of ``name`` an earlier fetch kept, while it is within
-        FETCHED_COPY_SECONDS of that fetch; None otherwise. A copy past its
-        time is removed. Never raises."""
+        FETCHED_COPY_SECONDS of that fetch; None otherwise. This name's copy
+        is removed when it is past its time, and the others' when a sweep is
+        due. Never raises."""
         copies = self._fetched_copies()
         if copies is None:
             return None
@@ -419,6 +424,9 @@ class CombinedStorage(Storage):
                     f"Error {error_text(e)} deleting {file_tag(name)} from {backend}"
                 )
                 last_error = e
+        # Again, now that the backends are done: an open() that began since the
+        # first call could still fetch the file and keep a copy of it.
+        self._forget_fetched_copy(name)
         if last_error is not None and not deleted:
             raise last_error
 

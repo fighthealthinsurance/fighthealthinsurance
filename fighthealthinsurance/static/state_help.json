@@ -173,7 +173,7 @@
       "url": "https://difi.az.gov/",
       "phone": "602-364-3100",
       "consumer_line": "800-325-2548",
-      "complaint_url": "https://difi.az.gov/consumers/file-complaint"
+      "complaint_url": "https://difi.az.gov/file-a-complaint"
     },
     "consumer_assistance": {
       "cap_name": "Arizona Department of Insurance Consumer Affairs",
@@ -338,7 +338,7 @@
       "url": "https://portal.ct.gov/CID",
       "phone": "860-297-3900",
       "consumer_line": "800-203-3447",
-      "complaint_url": "https://portal.ct.gov/CID/Consumer/Consumer-Help-Request-Form"
+      "complaint_url": "https://portal.ct.gov/cid/file-a-complaint"
     },
     "consumer_assistance": {
       "cap_name": "Office of the Healthcare Advocate",
@@ -824,7 +824,7 @@
       "url": "https://www.ldi.la.gov/",
       "phone": "225-342-5900",
       "consumer_line": "800-259-5300",
-      "complaint_url": "https://www.ldi.la.gov/onlineservices/ConsumerComplaint"
+      "complaint_url": "https://www.ldi.la.gov/OnlineServices/ConsumerComplaintForm/Complaints"
     },
     "consumer_assistance": {
       "cap_name": "Louisiana Department of Insurance Consumer Services",
@@ -939,7 +939,7 @@
       "url": "https://www.mass.gov/orgs/division-of-insurance",
       "phone": "617-521-7794",
       "consumer_line": "877-563-4467",
-      "complaint_url": "https://www.mass.gov/how-to/file-a-complaint-with-the-division-of-insurance"
+      "complaint_url": "https://www.mass.gov/how-to/filing-an-insurance-complaint"
     },
     "consumer_assistance": {
       "cap_name": "Health Care For All Consumer Health Helpline",
@@ -1647,7 +1647,7 @@
       "url": "https://www.insurance.pa.gov/",
       "phone": "717-787-2317",
       "consumer_line": "877-881-6388",
-      "complaint_url": "https://www.insurance.pa.gov/Consumers/pages/complaint.aspx"
+      "complaint_url": "https://www.pa.gov/services/insurance/file-a-complaint-with-your-insurance-company-agent-broker-or-public-adjuster"
     },
     "consumer_assistance": {
       "cap_name": "Pennsylvania Insurance Department Consumer Services",
@@ -1776,7 +1776,7 @@
       "url": "https://dlr.sd.gov/insurance/",
       "phone": "605-773-3563",
       "consumer_line": "605-773-3563",
-      "complaint_url": "https://dlr.sd.gov/insurance/consumers/file_complaint.aspx"
+      "complaint_url": "https://dlr.sd.gov/insurance/doi_complaint.aspx"
     },
     "consumer_assistance": {
       "cap_name": "South Dakota Division of Insurance Consumer Services",

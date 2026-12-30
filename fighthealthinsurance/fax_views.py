@@ -132,7 +132,8 @@ class FaxFollowUpView(generic.FormView):
     with a send still under way gets a page that says so in place of the
     form, and a POST for it sends nothing. A number the fax was already
     re-sent to MAX_RESENDS_PER_NUMBER times is a form error, so the person
-    can try a different number.
+    can try a different number, and so is a new number that a daily limit
+    stops a direct fax going to (SendFaxHelper.direct_resend_refusal).
     """
 
     template_name = "faxfollowup.html"
@@ -173,7 +174,12 @@ class FaxFollowUpView(generic.FormView):
         delivered = refusal == RESEND_DELIVERED
         in_progress = refusal == RESEND_IN_PROGRESS
         return self.in_place_of_the_form(
-            {"refused": refusal, "delivered": delivered, "in_progress": in_progress},
+            {
+                "refused": refusal,
+                "delivered": delivered,
+                "in_progress": in_progress,
+                "direct": self.fax.direct,
+            },
             # A link past its window is a dead link, a 404 as in
             # intake_resume_views; a delivered fax, or one still being
             # sent, is a plain answer.
@@ -195,6 +201,9 @@ class FaxFollowUpView(generic.FormView):
         fax_phone = None if self.on_file_number_used_up() else self.fax.destination
         return {"fax_ref": self.fax_ref, "fax_phone": fax_phone}
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), "direct": self.fax.direct}
+
     def get_context_data(self, **kwargs):
         # Which fax the form is for, in the person's own details: the day
         # they sent it and the number on file. Nothing from the letter.
@@ -207,6 +216,7 @@ class FaxFollowUpView(generic.FormView):
             fax_number=self.fax.destination,
             number_used_up=self.on_file_number_used_up(),
             max_resends=MAX_RESENDS_PER_NUMBER,
+            direct=self.fax.direct,
             known_non_fax=known_non_fax_number(self.fax),
             # Why the last send failed, as the fax line told us; only for a
             # send that did fail.
@@ -219,19 +229,32 @@ class FaxFollowUpView(generic.FormView):
         )
 
     def number_used_up(self, form):
+        # A direct fax may not be to an insurer.
+        check = (
+            "check the number"
+            if self.fax.direct
+            else "check the number with your insurance company"
+        )
         form.add_error(
             "fax_phone",
             f"We've already re-sent this fax to that number "
             f"{MAX_RESENDS_PER_NUMBER} times, so we can't send it there again. "
-            "Please check the number with your insurance company and enter a "
-            "different one, or email support42@fighthealthinsurance.com.",
+            f"Please {check} and enter a different one, or email "
+            "support42@fighthealthinsurance.com.",
         )
+        return self.form_invalid(form)
+
+    def daily_limit_reached(self, form, refusal: str):
+        form.add_error("fax_phone", refusal)
         return self.form_invalid(form)
 
     def form_valid(self, form):
         fax_phone = form.cleaned_data["fax_phone"]
         if SendFaxHelper.resend_limit_reached(self.fax, fax_phone):
             return self.number_used_up(form)
+        daily_limit = SendFaxHelper.direct_resend_refusal(self.fax, fax_phone)
+        if daily_limit is not None:
+            return self.daily_limit_reached(form, daily_limit)
         sent = SendFaxHelper.resend(
             fax_phone=fax_phone,
             uuid=str(self.fax.uuid),
@@ -239,14 +262,19 @@ class FaxFollowUpView(generic.FormView):
         )
         if not sent:
             # Delivered, past the window, a send under way since dispatch
-            # looked, or another submit used up the number's last try. No
-            # refusal now means that send has just finished.
+            # looked, or another submit used up the number's last try or the
+            # day's last direct fax. No refusal now means that send has just
+            # finished.
             self.fax.refresh_from_db()
             refusal = SendFaxHelper.resend_refusal(self.fax)
             if refusal is None and SendFaxHelper.resend_limit_reached(
                 self.fax, fax_phone
             ):
                 return self.number_used_up(form)
+            if refusal is None:
+                daily_limit = SendFaxHelper.direct_resend_refusal(self.fax, fax_phone)
+                if daily_limit is not None:
+                    return self.daily_limit_reached(form, daily_limit)
             return self.refused(refusal or RESEND_IN_PROGRESS)
         return render(
             self.request,
@@ -345,12 +373,16 @@ class FaxPaymentCancelledView(View):
                 "email": fax.email,
                 "semi_sekret": denial.semi_sekret,
                 "fax_phone": fax.destination or denial.appeal_fax_number,
-                # The insurer as the person typed it on the fax form, and
-                # whether the health history went, from the reference: the
-                # staged fax keeps the history's text but neither choice.
-                # Their name is not kept anywhere; the page fills it in from
+                # The insurer as the person typed it on the fax form, from the
+                # reference or the staged fax, and whether the health history
+                # went, from the reference: the staged fax keeps the history's
+                # text but not the choice. The page fills their name in from
                 # what this browser holds.
-                "insurance_company": choices.get("insurer") or denial.insurance_company,
+                "insurance_company": (
+                    choices.get("insurer")
+                    or fax.insurance_company
+                    or denial.insurance_company
+                ),
                 "include_provided_health_history": choices.get(
                     "include_history", False
                 ),
@@ -594,6 +626,12 @@ class StageFaxView(generic.FormView):
     def form_valid(self, form):
         logger.debug("Valid fax form received")
         form_data = form.cleaned_data
+        # Before anything is staged: an error page after that would read as a
+        # failed fax, and sending the form again would fax it twice.
+        fax_amount, amount_error = posted_fax_amount(self.request)
+        if amount_error is not None:
+            form.add_error(None, amount_error)
+            return self.form_invalid(form)
         # Get all of the articles the user wants to send
         pubmed_checkboxes = [
             key[len("pubmed_") :]
@@ -631,6 +669,7 @@ class StageFaxView(generic.FormView):
             email=form_data["email"],
             fax_number=form_data["fax_phone"],
             name=form_data["name"],
+            insurance_company=form_data["insurance_company"],
             health_history=common_view_logic.AppealAssemblyHelper.health_history_to_send(
                 denial, form_data["include_provided_health_history"]
             ),
@@ -641,11 +680,6 @@ class StageFaxView(generic.FormView):
                 "Fax staged with placeholders the sender confirmed: "
                 f"{form.placeholders_sent_as_they_are}"
             )
-        fax_amount, amount_error = posted_fax_amount(self.request)
-        if amount_error is not None:
-            form.add_error(None, amount_error)
-            return self.form_invalid(form)
-
         if fax_amount == 0:
             # Free fax - send immediately
             logger.debug(f"Fax amount is zero, sending directly.")
@@ -668,8 +702,8 @@ class StageFaxView(generic.FormView):
         )
         if cancel_ref:
             cancel_path += "?" + urlencode({DENIAL_REF_QUERY_PARAM: cancel_ref})
-        return redirect(
-            fax_checkout_url(
+        try:
+            checkout_url = fax_checkout_url(
                 self.request,
                 staged,
                 email=form.cleaned_data["email"],
@@ -685,4 +719,13 @@ class StageFaxView(generic.FormView):
                 ),
                 cancel_url=self.request.build_absolute_uri(cancel_path),
             )
-        )
+        except Exception:
+            # The fax is already sending, as in DirectFaxView, so the page
+            # says so, and that payment couldn't start.
+            logger.opt(exception=True).error(
+                "Could not start checkout for an appeal fax that is sending"
+            )
+            return render(
+                self.request, "fax_thankyou.html", {"payment_unavailable": True}
+            )
+        return redirect(checkout_url)

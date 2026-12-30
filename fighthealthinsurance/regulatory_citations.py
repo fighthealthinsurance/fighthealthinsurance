@@ -395,6 +395,14 @@ def applicable_hooks(
     return hooks
 
 
+def only_government_employer_laws(hooks: Iterable[RegulatoryHook]) -> bool:
+    """Whether every state law listed covers a government employer's own plan
+    and nothing else. Being insured or self-funded does not decide whether
+    such a law applies, so the usual note about insured plans would mislead."""
+    state_hooks = [h for h in hooks if h.jurisdiction != "US"]
+    return bool(state_hooks) and all(h.government_employer_only for h in state_hooks)
+
+
 def get_regulatory_citation_context(
     state: Optional[str],
     denial_text: Optional[str] = None,
@@ -448,9 +456,16 @@ def get_regulatory_citation_context(
 
     bullet_lines = "\n".join(f"- {h.name} ({h.effective}): {h.summary}" for h in hooks)
 
-    # A state's only law may not reach this plan (West Virginia's covers the
-    # state employee plan alone), and then no state law is listed.
-    if any(h.jurisdiction != "US" for h in hooks):
+    # A state's only law may cover the state employee plan alone, as West
+    # Virginia's does, whether that plan is insured or self-funded. When the
+    # plan is known to be another kind, no state law is listed.
+    if only_government_employer_laws(hooks):
+        state_laws_note = (
+            "the state law listed above covers only the government employer "
+            "plan it names, whether that plan is insured or self-funded, so "
+            "rely on it only if the denial is from that plan."
+        )
+    elif any(h.jurisdiction != "US" for h in hooks):
         state_laws_note = (
             "the state laws listed above generally apply to fully-insured "
             "plans; self-insured (ERISA) employer plans are typically exempt, so "

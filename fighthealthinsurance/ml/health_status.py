@@ -599,8 +599,10 @@ class _HealthStatus:
             for attr in ("last_model_card", "last_backup_model_card"):
                 if hasattr(m, attr):
                     setattr(m, attr, None)
+        # Only internal backends that can draft count toward the all-dead
+        # alert: the arena's base model answering helps no patient.
         for m in candidates:
-            if not getattr(m, "external", True):
+            if not getattr(m, "external", True) and id(m) not in non_drafting_ids:
                 internal_total += 1
         # Run health checks in parallel with a shared deadline (_probe_all),
         # then classify every backend from its final state.
@@ -640,8 +642,8 @@ class _HealthStatus:
                 drafting = id(m) not in non_drafting_ids
                 if drafting:
                     alive_count += 1
-                if is_internal:
-                    internal_alive += 1
+                    if is_internal:
+                        internal_alive += 1
                 passed.append(
                     PassedProbe(
                         model=m,

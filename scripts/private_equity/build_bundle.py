@@ -24,10 +24,13 @@ OUT = (
 # key, label, owners file prefix, enrollments file prefix
 SETTINGS = [
     ("nursing_homes", "Nursing homes", "SNF_All_Owners", "SNF_Enrollments"),
-    ("hospitals", "Hospitals", "Hospital_Owners", "Hospital_Enrollments"),
+    ("hospitals", "Hospitals", "Hospital_All_Owners", "Hospital_Enrollments"),
     ("hospices", "Hospices", "Hospice_All_Owners", "Hospice_Enrollments"),
     ("home_health", "Home health agencies", "HHA_All_Owners", "HHA_Enrollments"),
 ]
+
+# Another name CMS has used for the same file.
+ALSO_NAMED = {"Hospital_All_Owners": ("Hospital_Owners",)}
 
 STATES = (
     "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS "
@@ -40,14 +43,17 @@ REIT = "REIT - OWNER"
 
 def newest(raw: Path, prefix: str) -> Path:
     """The latest dated file for a prefix, e.g. SNF_All_Owners_2026.11.12.csv."""
-    files = sorted(raw.glob(f"{prefix}_*.csv"))
+    names = [f"{name}_*.csv" for name in (prefix, *ALSO_NAMED.get(prefix, ()))]
+    files = [f for name in names for f in raw.glob(name)]
     if not files:
-        raise SystemExit(f"missing {prefix}_*.csv in {raw}")
-    return files[-1]
+        raise SystemExit(f"missing {' or '.join(names)} in {raw}")
+    # By the date, not the whole name: two prefixes don't sort by date.
+    return max(files, key=lambda f: (file_date(f), f.name))
 
 
 def file_date(path: Path) -> str:
-    m = re.search(r"(\d{4})\.(\d{2})\.(\d{2})\.csv$", path.name)
+    # CMS has reissued a file as ..._2026.07.31_update.csv.
+    m = re.search(r"(\d{4})\.(\d{2})\.(\d{2})(?:_update)?\.csv$", path.name)
     if not m:
         raise SystemExit(f"no date in {path.name}")
     return "-".join(m.groups())

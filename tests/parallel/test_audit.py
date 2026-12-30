@@ -21,6 +21,7 @@ from fhi_users.audit import (
     log_exception_error,
     is_audit_enabled,
     get_client_ip,
+    get_client_ip_from_scope,
     get_user_agent,
     extract_tracking_info,
     extract_tracking_info_from_scope,
@@ -341,6 +342,23 @@ class GetClientIPTest(TestCase):
         # RequestFactory sets REMOTE_ADDR to 127.0.0.1 by default
         ip = get_client_ip(request)
         self.assertEqual(ip, "127.0.0.1")
+
+    def test_a_cloudflare_header_that_is_no_address_is_passed_over(self):
+        request = self.factory.get(
+            "/",
+            HTTP_CF_CONNECTING_IP="not-an-address",
+            HTTP_X_FORWARDED_FOR="198.51.100.1",
+        )
+        self.assertEqual(get_client_ip(request), "198.51.100.1")
+
+    def test_a_socket_cloudflare_header_that_is_no_address_is_passed_over(self):
+        scope = {
+            "headers": [
+                (b"cf-connecting-ip", b"not-an-address"),
+                (b"x-forwarded-for", b"198.51.100.1"),
+            ]
+        }
+        self.assertEqual(get_client_ip_from_scope(scope), "198.51.100.1")
 
 
 class TrackingInfoTest(TestCase):
@@ -889,6 +907,14 @@ class ClientBehindCloudflareTest(TestCase):
 
     def test_without_the_cloudflare_header_the_forwarded_address_is_used(self):
         request = RequestFactory().get("/", HTTP_X_FORWARDED_FOR=self.CLIENT_IP)
+        self.assertEqual(extract_tracking_info(request).asn_name, "HOME-ISP")
+
+    def test_an_unusable_cloudflare_header_still_records_the_network(self):
+        request = RequestFactory().get(
+            "/",
+            HTTP_CF_CONNECTING_IP="not-an-address",
+            HTTP_X_FORWARDED_FOR=self.CLIENT_IP,
+        )
         self.assertEqual(extract_tracking_info(request).asn_name, "HOME-ISP")
 
     def test_a_professionals_kept_address_is_their_own(self):

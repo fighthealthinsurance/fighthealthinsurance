@@ -239,6 +239,26 @@ class TestBackfillMigration(TestCase):
         denial.refresh_from_db()
         self.assertEqual(denial.appeal_outcome_at.date(), datetime.date(2026, 1, 1))
 
+    def _reported_day(self, denial: Denial) -> datetime.date:
+        denial.refresh_from_db()
+        return denial.appeal_outcome_at.date()
+
+    def test_a_result_reported_twice_keeps_its_first_day(self):
+        denial = _make_denial()
+        self._old_style_reply(denial, "Yes", datetime.date(2026, 1, 1))
+        self._old_style_reply(denial, "Do not know yet", datetime.date(2026, 2, 1))
+        self._old_style_reply(denial, "Yes", datetime.date(2026, 3, 1))
+        self.migration.backfill(django_apps, None)
+        self.assertEqual(self._reported_day(denial), datetime.date(2026, 1, 1))
+
+    def test_a_result_that_changed_and_changed_back_takes_the_last_day(self):
+        denial = _make_denial()
+        self._old_style_reply(denial, "Yes", datetime.date(2026, 1, 1))
+        self._old_style_reply(denial, "No", datetime.date(2026, 2, 1))
+        self._old_style_reply(denial, "Yes", datetime.date(2026, 3, 1))
+        self.migration.backfill(django_apps, None)
+        self.assertEqual(self._reported_day(denial), datetime.date(2026, 3, 1))
+
     def test_reads_each_followup_reply(self):
         denial = _make_denial()
         self._old_style_reply(denial, "No Appeal Sent", datetime.date(2026, 1, 1))

@@ -14,7 +14,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from fhi_users import emails as fhi_emails
-from fhi_users.models import ProfessionalUser, UserDomain, VerificationToken
+from fhi_users.models import (
+    ProfessionalDomainRelation,
+    ProfessionalUser,
+    UserDomain,
+    VerificationToken,
+)
 from fighthealthinsurance import fax_send_core
 from fighthealthinsurance.common_view_logic import (
     PatientNotificationHelper,
@@ -252,6 +257,42 @@ class SendAgainTest(TestCase):
         self.assertEqual(len(sent_to_patient()), 1)
 
 
+class KeptActivationEmailTest(TestCase):
+    """Its link works only while its token is the person's current one."""
+
+    def setUp(self):
+        user = get_user_model().objects.create_user(username="pat", email=PATIENT)
+        fail_to_send(lambda: fhi_emails.send_verification_email(None, user))
+        self.kept = unsent_emails().get()
+        self.tokens = VerificationToken.objects.filter(user=user)
+
+    def assert_not_sent(self):
+        with self.assertRaises(EmailNotSentError):
+            send_again(self.kept)
+        self.assertEqual(sent_to_patient(), [])
+
+    def test_a_link_that_still_works_is_sent(self):
+        send_again(self.kept)
+        self.assertEqual(len(sent_to_patient()), 1)
+
+    def test_a_replaced_link_is_not_sent(self):
+        self.tokens.update(token="a-newer-token")
+        self.assert_not_sent()
+
+    def test_a_used_link_is_not_sent(self):
+        self.tokens.all().delete()
+        self.assert_not_sent()
+
+    def test_an_expired_link_is_not_sent(self):
+        self.tokens.update(expires_at=timezone.now() - datetime.timedelta(minutes=1))
+        self.assert_not_sent()
+
+    def test_staff_still_see_it_and_why_it_was_not_sent(self):
+        self.tokens.all().delete()
+        self.assert_not_sent()
+        self.assertIn("Activation link was replaced", unsent_emails().get().last_error)
+
+
 class StripeSendsTheEventAgainTest(TestCase):
     def deliver(self, session_id="cs_1", event_type="expired", **metadata):
         session = SimpleNamespace(
@@ -380,6 +421,60 @@ class StripeSendsTheEventAgainTest(TestCase):
         self.deliver(**paid)
         (email,) = sent_to_patient()
         self.assertEqual(email.subject, "Activate your account.")
+
+    def replace_the_link_and_redeliver(self):
+        paid = self.paid_subscription()
+        self.deliver_and_fail(**paid)
+        VerificationToken.objects.update(token="a-newer-token")
+        self.deliver(**paid)
+
+    def test_a_kept_activation_email_with_a_replaced_link_stays_unsent(self):
+        self.replace_the_link_and_redeliver()
+        self.assertEqual(sent_to_patient(), [])
+        self.assertEqual(unsent_emails().count(), 1)
+
+    def test_a_replaced_activation_link_does_not_fail_the_event(self):
+        self.replace_the_link_and_redeliver()
+        self.assertTrue(self.event().success)
+
+    def expired_subscription_email_kept(self):
+        expired = {**self.paid_subscription(), "event_type": "expired"}
+        # Stripe's metadata is text, and this session's is stored as JSON.
+        expired["domain_id"] = str(expired["domain_id"])
+        self.deliver_and_fail(**expired)
+        self.assertEqual(unsent_emails().count(), 1)
+        return expired
+
+    def pay_in_another_checkout(self):
+        UserDomain.objects.update(active=True, stripe_subscription_id="sub_2")
+
+    def test_an_expired_checkout_paid_for_since_is_not_emailed_about(self):
+        expired = self.expired_subscription_email_kept()
+        self.pay_in_another_checkout()
+        self.deliver(**expired)
+        self.assertEqual(sent_to_patient(), [])
+
+    def test_the_kept_email_of_a_checkout_paid_for_since_is_dropped(self):
+        expired = self.expired_subscription_email_kept()
+        self.pay_in_another_checkout()
+        self.deliver(**expired)
+        self.assertFalse(unsent_emails().exists())
+        self.assertTrue(self.event().success)
+
+    def test_a_professional_with_an_active_domain_is_not_emailed_about_it(self):
+        expired = self.expired_subscription_email_kept()
+        ProfessionalDomainRelation.objects.create(
+            professional=ProfessionalUser.objects.get(),
+            domain=UserDomain.objects.create(name="other clinic", active=True),
+            pending_domain_relation=False,
+        )
+        self.deliver(**expired)
+        self.assertEqual(sent_to_patient(), [])
+
+    def test_an_expired_checkout_still_unpaid_is_emailed_about(self):
+        expired = self.expired_subscription_email_kept()
+        self.deliver(**expired)
+        self.assertEqual(len(sent_to_patient()), 1)
 
     def test_an_activation_email_that_could_not_be_kept_goes_out(self):
         paid = self.paid_subscription()

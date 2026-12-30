@@ -44,7 +44,8 @@ function deal(ul,d){
     else li.append(" The list doesn't say what happened next.");
   }
   // k: 2 = our source names this hospital, 1 = it covers the buyout as a whole.
-  li.append(d.k===2?(d.kx?" We read a source for this hospital's buyout and for what came next.":" We read a source for this hospital's buyout, not for what came next."):d.k===1?" We read a source for the buyout as a whole. This hospital's place in it, and what came next, are from the research list.":" From the research list. We looked for a source for this buyout and found none that confirms it.");
+  // xd: a source we read disagreed on what came next, and the line above already says so.
+  li.append(d.k===2?(d.kx?" We read a source for this hospital's buyout and for what came next.":d.xd?" We read a source for this hospital's buyout.":" We read a source for this hospital's buyout, not for what came next."):d.k===1?" We read a source for the buyout as a whole. This hospital's place in it, and what came next, are from the research list.":" From the research list. We looked for a source for this buyout and found none that confirms it.");
   for(const [href,text] of [[d.a,'Source for the deal'],[d.xl,'Source for what came next']])if(href&&href.startsWith('https://')){const a=el('a','',text);a.href=href;li.append(' ',a,'.');}
   ul.append(li);
 }
@@ -69,7 +70,7 @@ function show(){
         }else for(const s of ss)line(li,...owned(s),s.url,'our source');
       }
     }
-    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record has a private equity fund's name. We researched it and found no clear source for who owns the company today.");
+    if(p.e)line(li,'Estimated private equity-owned.',"An owner on its Medicare record has a private equity fund's name. We haven't confirmed which of the fund's companies owns it, or that the fund still does, so we name no firm.");
     if(p.y)line(li,'Told Medicare it has a private equity owner.','Self-reported.');
     if(p.k)line(li,'On a research list of private equity-owned hospitals,',`from a ${p.k} sale. The list marks it as ongoing.`);
     if(p.h){

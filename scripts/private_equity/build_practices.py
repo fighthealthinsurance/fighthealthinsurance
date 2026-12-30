@@ -3,8 +3,9 @@ Equity State Tracker data (the "Data (2015-2023)" sheet, saved as CSV).
 
 Each row of that sheet is one practice-location record: a state, a specialty,
 a ZIP code and the year of the private equity deal. We publish state counts by
-specialty only. Hospital rows are left out: they repeat the Kim and others
-list the lookup already uses. See README.md.
+specialty, and counts by ZIP code, kind of care and year. Hospital rows are
+left out: they repeat the Kim and others list the lookup already uses. See
+README.md.
 
     python -I scripts/private_equity/build_practices.py --data data.csv
 """

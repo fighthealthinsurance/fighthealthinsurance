@@ -298,6 +298,19 @@ class PrivateEquitySourcesTest(TestCase):
         self.assertIn("partial support from the American Investment Council", method)
         self.assertIn("calls its numbers an approximation", method)
 
+    def test_the_hospital_study_sizes_match_the_studies_cited(self):
+        limits = _text(self.soup.find(id="research-limits"))
+        self.assertIn("51 to 73 hospitals", limits)
+        self.assertIn("covers 257", limits)
+        method = _text(self.soup.find(id="method-research"))
+        for size in ("51 hospitals", "67 hospitals", "73 hospitals", "257 hospitals"):
+            self.assertIn(size, method)
+
+    def test_the_nursing_home_deaths_study_is_linked_in_the_finding_and_the_method(self):
+        study = "https://econpapers.repec.org/article/ouprfinst/v_3a37_3ay_3a2024_3ai_3a4_3ap_3a1029-1077..htm"
+        for section in ("find-nursing-homes", "method-research"):
+            self.assertIsNotNone(self.soup.find(id=section).find("a", href=study), section)
+
     def test_outside_links_are_https(self):
         for a in self.soup.find(class_="dw").find_all("a", href=True):
             if not a["href"].startswith(("#", "/", "tel:")):
@@ -490,6 +503,12 @@ class PrivateEquityLookupPageTest(TestCase):
         self.assertIn("', when '+d.cn+' was sold'", js)
         self.assertIn("not today's", _text(self.soup.find(id="method-chains")))
 
+    def test_a_contradicted_outcome_is_not_followed_by_no_source_for_it(self):
+        js = (ROOT / "fighthealthinsurance" / "static" / "js" / "private_equity.js").read_text()
+        self.assertIn("""d.xd?" We read a source for this hospital's buyout.":""", js)
+        # An outcome is either confirmed or contradicted by a source, never both.
+        self.assertFalse([d for d in LOOKUP["deals"] if d.get("xd") and d.get("kx")])
+
     def test_every_named_firm_shows_its_source(self):
         shown = self.soup.select("#lookup-firms li")
         self.assertEqual(len(shown), len(LOOKUP["firms"]))
@@ -565,8 +584,65 @@ class PrivateEquityLookupBundleTest(TestCase):
             ok = {(r["firm"], r["portfolio_company"], r["source_url"]) for r in csv.DictReader(f) if r["status"] == "CONFIRMED_CURRENT" and r["read_directly"] == "yes" and r["source_url"].startswith("https://") and r["quote"]}
         self.assertEqual({(x["firm"], x["company"], x["url"]) for x in LOOKUP["firms"]}, ok)
 
+    def test_our_corrections_to_who_owns_a_provider_are_in_the_bundle(self):
+        overrides = _lookup_builder().load_overrides(ROOT / "scripts" / "private_equity" / "owner_overrides.csv")
+        self.assertTrue(overrides)
+        by_id = {p["i"]: p for p in LOOKUP["providers"] if "i" in p}
+        for (enrollment, firm), row in overrides.items():
+            provider = by_id.get(enrollment, {})
+            named = {(LOOKUP["firms"][i]["firm"], LOOKUP["firms"][i]["company"]) for i in provider.get("f", [])}
+            if row["action"] == "unnamed":
+                self.assertNotIn((firm, row["portfolio_company"]), named, row["provider"])
+                self.assertTrue({"f", "e"} & set(provider), row["provider"])
+            else:
+                self.assertNotIn(firm, {f for f, _ in named}, row["provider"])
+                self.assertNotIn("e", provider, row["provider"])
+
+    def test_each_firms_share_is_what_the_checked_in_file_says(self):
+        build = _lookup_builder()
+        stakes = build.load_stakes(build.CONFIRMED)
+        for x in LOOKUP["firms"]:
+            shown = {k: x[k] for k in ("stake", "with") if k in x}
+            self.assertEqual(shown, stakes.get((x["firm"], x["company"]), {}), x)
+
+    def test_the_checked_in_review_files_pass_the_builders_checks(self):
+        build = _lookup_builder()
+        checks = build.load_checks(build.CHECKS)
+        self.assertTrue(checks)
+        self.assertEqual(len(build.load_chains(build.CHAINS, checks)), LOOKUP["hospital_deals"]["chain_named_deals"])
+
+    def test_no_replaced_link_is_in_the_bundle(self):
+        build = _lookup_builder()
+        fixes = build.load_link_fixes(build.LINK_FIXES)
+        self.assertTrue(fixes)
+        shown = {d[k].split("#")[0] for d in LOOKUP["deals"] for k in ("a", "xl") if k in d}
+        self.assertEqual(shown & set(fixes), set())
+
+    def _buyout_years(self, name: str, city: str) -> list[int]:
+        (p,) = (p for p in LOOKUP["providers"] if p["t"] == "H" and (p["n"], p["c"]) == (name, city))
+        return [LOOKUP["deals"][i]["y"] for i in p["h"]]
+
+    def test_a_deal_our_source_ties_to_another_hospital_is_not_shown(self):
+        # The 2001 purchase was Phoenix Memorial, not this hospital.
+        self.assertEqual(self._buyout_years("Abrazo Central Campus", "Phoenix"), [2004])
+        # Bought with St. Joseph in 2002, not again with Lovelace in 2003.
+        self.assertEqual(self._buyout_years("Lovelace Medical Center", "Albuquerque"), [2002, 2015])
+
+    def test_the_buyouts_by_year_add_up_to_the_total(self):
+        deals = LOOKUP["hospital_deals"]
+        self.assertEqual(sum(buyouts for _, buyouts, _ in deals["years"]), deals["buyout_rows"])
+        self.assertEqual(sum(others for _, _, others in deals["years"]), deals["other_rows"])
+        self.assertEqual(deals["buyout_rows"] + deals["other_rows"] + deals["left_out_rows"], deals["rows"])
+
+    def test_the_letter_after_an_apostrophe_is_not_a_capital_s(self):
+        for p in LOOKUP["providers"]:
+            for shown in (p["n"], p["c"], p.get("o", "")):
+                self.assertNotRegex(shown, r"'S\b")
+
 
 CHAIN_NAMES = {r["name"] for r in csv.DictReader((ROOT / "scripts" / "private_equity" / "chain_names.csv").open(newline=""))}
+OVERRIDE_COLS = ["enrollment_id", "firm", "portfolio_company", "action", "reason", "source_url"]
+LINK_FIX_COLS = ["old_url", "new_url", "reason"]
 CHECK_COLS = ["deal_id", "ccn", "deal", "next", "source_url", "next_source_url", "reason"]
 DEAL_COLS = ["deal_id", "hospital_id", "hospital_cms_id", "deal_year", "hospital_name", "deal_type", "deal_announcement_link", "deal_closing_link", "deal_exit_type", "deal_exit_date", "deal_exit_link", "lbo_ambigious_flag"]
 
@@ -586,7 +662,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
             writer.writerows(rows)
         return path
 
-    def _build(self) -> dict:
+    def _build(self, overrides: list[list[str]] | None = None) -> dict:
         build = _lookup_builder()
         enroll = ["ENROLLMENT ID", "ENROLLMENT STATE", "CCN", "PROPRIETARY_NONPROFIT", "ORGANIZATION NAME", "DOING BUSINESS AS NAME", "CITY", "STATE"]
         owner = ["ENROLLMENT ID", "ASSOCIATE ID - OWNER", "ROLE TEXT - OWNER", "PRIVATE EQUITY COMPANY - OWNER", "REIT - OWNER"]
@@ -668,7 +744,7 @@ class PrivateEquityLookupBuilderTest(TestCase):
             )
             chains = build.load_chains(self._csv(raw / "chains.csv", ["deal_id", "role", "name", "source_url"], [["D-1", "ran", "Florence Nightingale Health", "https://example.com/a"]]), checks)
             history, summary = build.hospital_history(deals, checks, chains)
-            got = build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals, checks), history)
+            got = build.build(raw, build.load_reviewed(reviewed), build.load_confirmed(confirmed), build.load_exited(confirmed), build.held_hospitals(deals, checks), history, overrides=build.load_overrides(self._csv(raw / "overrides.csv", OVERRIDE_COLS, overrides or [])))
             got["hospital_deals"] = summary
             return got
 
@@ -690,6 +766,52 @@ class PrivateEquityLookupBuilderTest(TestCase):
         self.assertNotIn("Ada Lovelace Capital", json.dumps(got))
         self.assertNotIn("Grace Hopper Equity", json.dumps(got))
         self.assertEqual(got["counts"]["hospices"], {"label": "Hospices", "as_of": "2026-01-01", "listed": 4, "named": 1, "estimated": 2, "said_yes": 2, "on_list": 0, "signs": 4})
+
+    def test_a_provider_of_another_of_the_firms_companies_keeps_its_sign_but_not_the_name(self):
+        got = self._build([["E1", "Marie Curie Partners", "Alpha Care", "unnamed", "The fund owns this one through Theta Care.", "https://example.com/theta"]])
+        alpha = next(p for p in got["providers"] if p["n"] == "Alpha Hospice")
+        self.assertEqual(alpha.get("e"), 1)
+        self.assertNotIn("f", alpha)
+        self.assertEqual({k: got["counts"]["hospices"][k] for k in ("listed", "named", "estimated", "signs")}, {"listed": 4, "named": 0, "estimated": 3, "signs": 4})
+
+    def test_a_correction_about_another_company_leaves_the_name(self):
+        got = self._build([["E1", "Marie Curie Partners", "Theta Care", "unnamed", "Why.", "https://example.com/theta"]])
+        self.assertEqual(next(p for p in got["providers"] if p["n"] == "Alpha Hospice")["f"], [0])
+
+    def test_a_stake_sold_long_ago_gives_no_sign_unless_the_provider_reports_one(self):
+        gone = lambda enrollment, firm: [enrollment, firm, "", "no_sign", "Sold in 2010.", "https://example.com/sold"]  # noqa: E731
+        got = self._build([gone("E1", "Marie Curie Partners"), gone("E2", "Ada Lovelace Capital")])
+        by_name = {p["n"]: p for p in got["providers"]}
+        self.assertNotIn("Alpha Hospice", by_name)
+        # It told Medicare it has a private equity owner: that stays, our estimate goes.
+        self.assertEqual(by_name["Beta Care Llc"].get("y"), 1)
+        self.assertNotIn("e", by_name["Beta Care Llc"])
+        # The same firm's fund on another provider still counts.
+        self.assertEqual(by_name["Eta Hospice"].get("e"), 1)
+        self.assertEqual({k: got["counts"]["hospices"][k] for k in ("listed", "named", "estimated", "signs")}, {"listed": 3, "named": 0, "estimated": 1, "signs": 3})
+
+    def test_an_overrides_file_with_a_bad_row_stops_the_build(self):
+        build = _lookup_builder()
+        ok = ["E1", "Marie Curie Partners", "Alpha Care", "unnamed", "Why.", "https://example.com/a"]
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(list(build.load_overrides(self._csv(Path(tmp) / "o.csv", OVERRIDE_COLS, [ok]))), [("E1", "Marie Curie Partners")])
+            for bad in (
+                [ok, ok],
+                [["", *ok[1:]]],
+                [["E1 ", *ok[1:]]],
+                [[*ok[:2], "", *ok[3:]]],  # which company isn't it?
+                [[*ok[:3], "no_sign", *ok[4:]]],  # no_sign covers every company
+                [[*ok[:3], "remove", *ok[4:]]],
+                [[*ok[:4], "", ok[5]]],
+                [[*ok[:5], "http://example.com/a"]],
+            ):
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    build.load_overrides(self._csv(Path(tmp) / "o.csv", OVERRIDE_COLS, bad))
+
+    def test_names_keep_a_small_s_after_an_apostrophe(self):
+        build = _lookup_builder()
+        self.assertEqual(build.name_case("ST. MARY'S HOSPICE"), "St. Mary's Hospice")
+        self.assertEqual(build.name_case("O'SHEA HOME CARE LLC"), "O'Shea Home Care Llc")
 
     def test_a_hospitals_deals_are_listed_oldest_first_with_what_came_next(self):
         got = self._build()
@@ -742,6 +864,35 @@ class PrivateEquityLookupBuilderTest(TestCase):
             self.assertEqual((summary["still_held_rows"], summary["next_differs_rows"]), (0, 2))
             self.assertEqual(build.held_hospitals(deals, checks), {})
             self.assertEqual(build.held_hospitals(deals), {"010006": "2020"})
+
+    def test_a_dead_link_in_the_list_is_replaced_or_dropped(self):
+        build = _lookup_builder()
+        old, new, gone = "https://example.com/old", "https://example.com/new", "https://example.com/gone"
+        rows = [
+            _deal("010006", "2018", "LBO", "M&A", bought=old, exit_date="45000", exit_link=old + "#:~:text=Sold%2C%20today"),
+            _deal("010007", "2018", "LBO", "M&A", bought=gone, exit_date="45000", exit_link=gone),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            deals = self._csv(Path(tmp) / "deals.csv", DEAL_COLS, rows)
+            fixes = build.load_link_fixes(self._csv(Path(tmp) / "fixes.csv", LINK_FIX_COLS, [[old, new, "Moved."], [gone, "", "Not found."]]))
+            history, summary = build.hospital_history(deals, link_fixes=fixes)
+        shown = {"y": 2018, "t": "L", "xt": "M", "x": 2023}
+        self.assertEqual(history, {"010006": [{**shown, "a": new, "xl": new}], "010007": [shown]})
+        self.assertEqual(summary["no_purchase_link"], 1)
+
+    def test_a_link_fixes_file_with_a_bad_row_stops_the_build(self):
+        build = _lookup_builder()
+        ok = ["https://example.com/old", "https://example.com/new", "Moved."]
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad in (
+                [ok, ok],
+                [["", *ok[1:]]],
+                [[ok[0] + "#part", *ok[1:]]],  # matched without its "#" part, so it would never apply
+                [[ok[0], "http://example.com/new", ok[2]]],
+                [[*ok[:2], ""]],
+            ):
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    build.load_link_fixes(self._csv(Path(tmp) / "fixes.csv", LINK_FIX_COLS, bad))
 
     def test_a_chain_is_named_only_for_a_deal_checked_as_a_whole(self):
         build = _lookup_builder()
@@ -884,6 +1035,29 @@ class PrivateEquityBuildersRefuseBadInputTest(TestCase):
         for script in ("build_bundle.py", "build_lookup.py", "build_practices.py"):
             done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "private_equity" / script), "--help"], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, script + done.stderr[-300:])
+
+    def test_the_newest_hospital_file_is_found_under_either_of_medicares_names(self):
+        build = _builder()
+        owners = next(prefix for key, _, prefix, _ in build.SETTINGS if key == "hospitals")
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp)
+            with self.assertRaises(SystemExit) as raised:
+                build.newest(raw, owners)
+            for name in ("Hospital_All_Owners_*.csv", "Hospital_Owners_*.csv"):
+                self.assertIn(name, str(raised.exception))
+            (raw / "Hospital_All_Owners_2026.09.29.csv").touch()
+            (raw / "Hospital_Owners_2026.11.12.csv").touch()
+            self.assertEqual(build.newest(raw, owners).name, "Hospital_Owners_2026.11.12.csv")
+            (raw / "Hospital_All_Owners_2026.12.10.csv").touch()
+            self.assertEqual(build.newest(raw, owners).name, "Hospital_All_Owners_2026.12.10.csv")
+
+    def test_a_reissued_file_is_dated_and_beats_the_one_it_replaces(self):
+        build = _builder()
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("SNF_All_Owners_2026.07.31.csv", "SNF_All_Owners_2026.07.31_update.csv"):
+                (Path(tmp) / name).touch()
+            got = build.newest(Path(tmp), "SNF_All_Owners")
+        self.assertEqual((got.name, build.file_date(got)), ("SNF_All_Owners_2026.07.31_update.csv", "2026-07-31"))
 
     def test_a_fund_tied_to_two_companies_names_only_the_one_in_the_providers_name(self):
         build = _lookup_builder()

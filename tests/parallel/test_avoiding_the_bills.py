@@ -1,5 +1,8 @@
 """The Avoiding the Bills page (insurance navigation, very early)."""
 
+from unittest.mock import patch
+
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils.html import escape
@@ -15,6 +18,15 @@ from fighthealthinsurance.avoiding_bills import (
     REMINDERS,
 )
 from fighthealthinsurance.hospital_ownership import load_ownership
+from fighthealthinsurance.views import StaticIshView
+
+# The test configuration uses DummyCache, which would never serve a cached page.
+LOCMEM_CACHE = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "avoiding-the-bills-staging",
+    }
+}
 
 
 class AvoidingTheBillsPageTest(TestCase):
@@ -130,8 +142,21 @@ class AvoidingTheBillsStagingTest(TestCase):
         response = self.client.options(reverse("avoiding-the-bills"))
         self.assertEqual(response.status_code, 404)
 
+    @override_settings(CACHES=LOCMEM_CACHE)
     def test_a_cached_page_stops_serving_once_disabled(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
         url = reverse("avoiding-the-bills")
-        self.assertEqual(self.client.get(url).status_code, 200)
+        with patch.object(
+            StaticIshView,
+            "render_to_response",
+            autospec=True,
+            side_effect=StaticIshView.render_to_response,
+        ) as rendered:
+            self.assertEqual(self.client.get(url).status_code, 200)
+            self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(
+            rendered.call_count, 1, "the second page did not come from the cache"
+        )
         with override_settings(AVOIDING_THE_BILLS_PAGE_ENABLED=False):
             self.assertEqual(self.client.get(url).status_code, 404)

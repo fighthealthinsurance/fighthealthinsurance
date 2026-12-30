@@ -469,6 +469,25 @@ class TestStatePriorAuthLaws(unittest.TestCase):
                     self.assertRegex(citation, r"\d")
                     self.assertRegex(url, r"^https?://\S+$")
 
+    def test_no_source_is_at_an_address_that_fails_or_expires(self):
+        # Virginia's update list drops a section after its year, and that
+        # Oklahoma host has no valid HTTPS address.
+        for law in STATE_LAWS:
+            for url in law.sources.values():
+                with self.subTest(law=law.name, url=url):
+                    self.assertNotIn("/vacodeupdates/", url)
+                    self.assertNotIn("webserver1.lsb.state.ok.us", url)
+
+    def test_arkansas_sources_cover_the_deadline_and_deemed_approval(self):
+        law = next(law for law in STATE_LAWS if law.abbr == "AR")
+        labels = list(law.sources)
+        # The first source is the one shown to people.
+        self.assertIn("Act 510 of 2025", labels[0])
+        self.assertIn("deemed approval under 23-99-1116", labels[0])
+        self.assertTrue(
+            any("Act 1106 of 2015" in x and "2 business days" in x for x in labels)
+        )
+
     def test_no_wrapped_line_splits_a_hyphenated_word(self):
         for hook in STATE_HOOKS:
             with self.subTest(law=hook.name):
@@ -538,6 +557,23 @@ class TestStatePriorAuthLaws(unittest.TestCase):
         assert block is not None
         self.assertIn("CMS-0057-F", block)
 
+    def test_note_beside_the_west_virginia_law_is_about_the_plan_it_names(self):
+        for programs in ((), ("government",), ("government", "medicare_advantage")):
+            with self.subTest(programs=programs):
+                block = get_regulatory_citation_context(
+                    "WV", programs=programs, as_of=self.IN_2027
+                )
+                assert block is not None
+                self.assertIn("West Virginia public employee plan", block)
+                self.assertNotIn("generally apply to fully-insured plans", block)
+                self.assertIn("covers only the government employer plan", block)
+
+    def test_note_beside_an_ordinary_state_law_is_about_insured_plans(self):
+        block = get_regulatory_citation_context("MA", programs=("government",))
+        assert block is not None
+        self.assertIn("generally apply to fully-insured plans", block)
+        self.assertNotIn("covers only the government employer plan", block)
+
     def test_note_does_not_mention_state_laws_when_none_is_listed(self):
         block = get_regulatory_citation_context("WV", programs=("marketplace",))
         assert block is not None
@@ -553,10 +589,15 @@ class TestStatePriorAuthLaws(unittest.TestCase):
         assert block is not None
         self.assertIn("override step therapy is treated as granted", block)
 
-    def test_missed_deadline_is_not_an_approval_in_new_york_or_arkansas(self):
-        texts = {law.abbr: law.text for law in reversed(STATE_LAWS)}
-        self.assertIn("counts as a denial that can be appealed", texts["NY"])
-        self.assertNotRegex(texts["AR"], "deemed|automatic")
+    def test_missed_deadline_is_not_an_approval_in_new_york(self):
+        block = get_regulatory_citation_context("NY")
+        assert block is not None
+        self.assertIn("counts as a denial that can be appealed", block)
+
+    def test_arkansas_text_makes_no_claim_about_a_missed_deadline(self):
+        # The plan may refer the matter to the state instead of approving.
+        law = next(law for law in STATE_LAWS if law.abbr == "AR")
+        self.assertNotRegex(law.text, "deemed|automatic")
 
 
 class TestMedicaidManagedCareRule(unittest.TestCase):

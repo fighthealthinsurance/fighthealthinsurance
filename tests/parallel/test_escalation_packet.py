@@ -332,6 +332,26 @@ class RecipientRoutingByPlanTest(TestCase):
         overseer = public_plan_overseer(_FakeDenial(regulator=regulator))
         self.assertEqual(overseer.website, "https://tricare.mil/appeals")
 
+    def test_a_federal_employee_plan_overseer_links_the_disputed_claims_page(self):
+        overseer = public_plan_overseer(
+            _FakeDenial(plan_sources=("Employer -- Federal Government",))
+        )
+        self.assertEqual(
+            overseer.website,
+            "https://www.opm.gov/healthcare-insurance/healthcare/"
+            "consumer-protections/#url=Disputed-Claims",
+        )
+
+    def test_medicare_overseer_links_medicares_own_appeals_page(self):
+        for source in ("Medicare Advantage", "Medicare Regular"):
+            with self.subTest(source=source):
+                overseer = public_plan_overseer(_FakeDenial(plan_sources=(source,)))
+                self.assertEqual(
+                    overseer.website,
+                    "https://www.medicare.gov/providers-services/"
+                    "claims-appeals-complaints",
+                )
+
     def test_medicaid_overseer_is_the_state_agency(self):
         overseer = public_plan_overseer(
             _FakeDenial(state="CA", plan_sources=("Medicaid",))
@@ -796,10 +816,68 @@ class AppealLevelTest(TestCase):
             "Your request to expedite your appeal has been denied. We will "
             "decide your appeal within 30 days.",
             "The service is not medically necessary. Late appeals are denied.",
+            "Your request for an expedited review of your appeal has been "
+            "denied. We will decide your appeal within 30 days.",
+            "Your request to expedite the review of your appeal has been denied.",
+            "Your request for expedited handling of your appeal was denied "
+            "because your condition is not urgent.",
+            "Your request to expedite processing of the appeal is denied.",
+            "Your request to expedite  your appeal is denied.",
+            "Your request to expedite\nyour appeal is denied.",
+            "Your expedited review request for your appeal has been denied.",
+            "Your request for an expedited decision on your appeal has been denied.",
+            "Your request for an\nexpedited review of your appeal has been denied.",
+            "Your request for an expedited review of\nyour appeal has been denied.",
         ):
             with self.subTest(text=text):
                 denial = _FakeDenial(denial_text=text)
                 self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
+
+    def test_a_denied_appeal_beside_an_expedite_request_is_second_level(self):
+        for text in (
+            "We granted your request to expedite, and your appeal was denied.",
+            "Following your request for an expedited appeal, we denied your appeal.",
+            "Following your request for an expedited appeal we denied your appeal.",
+            "Expedited Appeal Request Decision - Your appeal was denied.",
+            "Expedited Appeal Request\nYour appeal was denied.",
+            "In response to your expedited appeal request your appeal has been denied.",
+        ):
+            with self.subTest(text=text):
+                denial = _FakeDenial(denial_text=text)
+                self.assertEqual(appeal_level(denial), APPEAL_LEVEL_SECOND)
+
+    def test_rights_for_after_an_appeal_is_denied_are_still_first_level(self):
+        for notice in (
+            "You can ask for an external review after your appeal is denied.",
+            "After your appeal has been denied you can ask for an external review.",
+            "When your appeal is denied in whole or in part, we will send you a "
+            "letter explaining external review.",
+            "You have the right to an external review when your appeal is denied.",
+            "You must wait until your appeal is denied before requesting a hearing.",
+            "You can request a State Fair Hearing after the appeal is denied.",
+            "You can ask for an external review after\nthis appeal is denied.",
+        ):
+            with self.subTest(notice=notice):
+                denial = _FakeDenial(
+                    denial_text=f"We have denied your request for an MRI. {notice}"
+                )
+                self.assertEqual(appeal_level(denial), APPEAL_LEVEL_FIRST)
+
+    def test_a_denial_after_something_else_still_counts(self):
+        for text, level in (
+            ("After careful review, your appeal is denied.", APPEAL_LEVEL_SECOND),
+            (
+                "After your first-level appeal was denied, you asked us to look again.",
+                APPEAL_LEVEL_SECOND,
+            ),
+            (
+                "After second-level review, the denial is upheld.",
+                APPEAL_LEVEL_FINAL,
+            ),
+        ):
+            with self.subTest(text=text):
+                denial = _FakeDenial(denial_text=text)
+                self.assertEqual(appeal_level(denial), level)
 
     def test_a_later_level_appeal_not_yet_decided_is_not_final(self):
         for text in (
@@ -1092,7 +1170,9 @@ class EscalationPacketViewTest(TestCase):
         self._set_plan_source("Medicare Advantage")
         response = self._post_packet()
         self.assertContains(response, 'id="escalation-overseer"')
-        self.assertContains(response, "Centers for Medicare and Medicaid")
+        self.assertContains(
+            response, "overseen by the Centers for Medicare &amp; Medicaid Services"
+        )
 
     def test_a_medicare_plan_is_not_asked_for_a_state(self):
         self._set_plan_source("Medicare Advantage")

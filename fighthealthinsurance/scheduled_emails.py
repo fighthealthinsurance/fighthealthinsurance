@@ -14,6 +14,7 @@ Stripe does by sending the event again.
 
 import datetime
 from typing import Any, Optional
+from urllib.parse import parse_qs, urlsplit
 
 from django.contrib import messages
 from django.db import transaction
@@ -133,6 +134,37 @@ class EmailNotSentError(Exception):
     """``send_again`` had a reason not to send the email."""
 
 
+class EmailOutOfDateError(EmailNotSentError):
+    """What the email says stopped being true, so it must never go out."""
+
+
+def _out_of_date_reason(queued: ScheduledEmail) -> Optional[str]:
+    """Why a kept email no longer works, or None when it still does.
+
+    Only an account activation email goes out of date by itself: its link holds
+    a token that is deleted when it is used or a newer email replaces it
+    (fhi_users.emails.send_verification_email), and that expires.
+    """
+    if queued.template_name != "acc_active_email":
+        return None
+    # Imported here: fhi_users imports this package's modules.
+    from fhi_users.models import VerificationToken
+
+    link = str((queued.context or {}).get("activation_link") or "")
+    params = parse_qs(urlsplit(link).query)
+    token = params.get("token", [""])[0]
+    uid = params.get("uid", [""])[0]
+    if (
+        token
+        and uid.isdecimal()
+        and VerificationToken.objects.filter(
+            user_id=uid, token=token, expires_at__gt=timezone.now()
+        ).exists()
+    ):
+        return None
+    return "Activation link was replaced, used or has expired"
+
+
 def send_again(queued: ScheduledEmail) -> None:
     """Send one of ``unsent_emails()`` now, whatever the time of day.
 
@@ -152,6 +184,9 @@ def send_again(queued: ScheduledEmail) -> None:
     try:
         if is_blocked_email(queued.to_email):
             raise EmailNotSentError("Recipient is blocked")
+        out_of_date = _out_of_date_reason(queued)
+        if out_of_date:
+            raise EmailOutOfDateError(out_of_date)
         _send(queued)
     except Exception as e:
         row.update(
@@ -194,9 +229,13 @@ def send_chosen_again(request: Any, chosen: QuerySet[ScheduledEmail]) -> None:
 
 def send_again_for(reference: str) -> None:
     """Send the unsent emails kept with this reference. Raises on the first
-    that fails; does nothing when staff have sent or deleted them already."""
+    that fails; does nothing when staff have sent or deleted them already.
+    One that is out of date is left to staff: trying it again can't help."""
     for queued in unsent_emails_for(reference):
-        send_again(queued)
+        try:
+            send_again(queued)
+        except EmailOutOfDateError as e:
+            logger.info(f"Scheduled email {queued.pk} was not sent again: {e}")
 
 
 def unsent_emails_for(reference: str) -> QuerySet[ScheduledEmail]:

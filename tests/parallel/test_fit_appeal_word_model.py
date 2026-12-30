@@ -110,3 +110,8 @@ class TestRunAndPage(WordModelCase):
         response = self.page()
         self.assertContains(response, "Beats the simple guesses?")
         self.assertContains(response, "trials")
+
+    def test_the_page_says_professionals_cases_are_left_out(self):
+        self.fit()
+        words = self.page().content.decode().split('id="words"')[1]
+        self.assertIn("professionals' cases are left out", words)

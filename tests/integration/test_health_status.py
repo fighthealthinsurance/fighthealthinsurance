@@ -494,6 +494,24 @@ class TestHealthStatus(TestCase):
         assert "internal_alive=0" in alerts[0].body
 
     @mock.patch("fighthealthinsurance.ml.ml_router.ml_router")
+    def test_a_live_internal_model_that_cannot_draft_does_not_stop_the_alert(
+        self, fake_router
+    ):
+        """The arena's base model is ours but never writes a person's appeal."""
+        fake_router.all_models_by_cost = [_InternalBad()]
+        fake_router.context_only_models_by_cost = []
+        fake_router.chat_outside_models_by_name = {"base": _InternalGood()}
+        from fighthealthinsurance.ml.health_status import _HealthStatus
+
+        _HealthStatus._refresh(health_status)
+
+        alerts = [
+            m for m in mail.outbox if "internal models are dead" in m.subject.lower()
+        ]
+        assert len(alerts) == 1
+        assert "internal_total=1" in alerts[0].body
+
+    @mock.patch("fighthealthinsurance.ml.ml_router.ml_router")
     def test_some_internal_alive_no_alert(self, fake_router):
         """At least one internal backend alive => no alert."""
         fake_router.all_models_by_cost = [_InternalGood(), _InternalBad()]

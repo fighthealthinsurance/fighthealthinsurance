@@ -104,6 +104,18 @@ class NoPluginLeftWithNothingToDoTest(SimpleTestCase):
             f"these still carry a parallax attribute that nothing reads: {marked}",
         )
 
+    def test_no_in_page_link_is_handed_to_the_smooth_scroll_plugin(self):
+        """smoothscroll.js cancels the click on a .smoothScroll link and
+        scrolls document.body, which does not move in Chrome or Edge, so the
+        button does nothing. A plain #anchor works, and custom.css makes it
+        glide."""
+        handed = [
+            f"{path.relative_to(REPO_ROOT)}: {match.group(0)}"
+            for path in templates()
+            for match in re.finditer(r"<a\b[^>]*\bsmoothScroll\b[^>]*>", read(path))
+        ]
+        self.assertEqual(handed, [], f"these links do nothing in Chrome: {handed}")
+
     def test_base_html_loads_none_of_them(self):
         seen = loaded_by(read(BASE_HTML))
         # The reader has to be seeing the shell's scripts at all, or finding

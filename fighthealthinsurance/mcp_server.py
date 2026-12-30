@@ -144,6 +144,7 @@ from fighthealthinsurance.regulatory_citations import (
     RegulatoryHook,
     applicable_hooks,
     classify_plan,
+    only_government_employer_laws,
     plan_law_paragraphs,
 )
 from fighthealthinsurance.state_help import (
@@ -654,7 +655,13 @@ def _laws_for_plan(
                 "HealthCare.gov plans are left out until the kind of plan is "
                 "known."
             )
-    if not public and any(h.jurisdiction != "US" for h in hooks):
+    if not public and only_government_employer_laws(hooks):
+        notes.append(
+            "The state law listed covers only the government employer plan it "
+            "names, whether that plan is insured or self-funded, so it helps "
+            "only if the denial is from that plan."
+        )
+    elif not public and any(h.jurisdiction != "US" for h in hooks):
         notes.append(
             "The state laws listed generally apply to fully insured plans. "
             "Self-funded (ERISA) employer plans are usually exempt, so check "

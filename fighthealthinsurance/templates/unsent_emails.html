@@ -31,7 +31,9 @@
     <p class="muted">
       Nothing sends these by itself, except that Stripe asks again for a few days about
       checkout emails. Sending one again sends the same email, so check that it still
-      makes sense: an account activation link stops working after 24 hours.
+      makes sense. An account activation link stops working after 24 hours, or as soon as
+      the person uses it or asks for a new one, and an email with one that stopped working
+      isn't sent: its last error says so.
     </p>
     {% if page.object_list %}
     <form method="post">

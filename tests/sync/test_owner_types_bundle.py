@@ -205,6 +205,17 @@ class OwnerLookupFilesTest(SimpleTestCase):
         same = Counter({("N", "Nightingale Home", "Akron", "G", 0, "365001"): 1, ("N", "Nightingale Home", "Akron", "G", 0, "365002"): 2})
         self.assertEqual(build.merge(same), [["N", "Nightingale Home", "Akron", "G", 0, 3]])
         self.assertEqual(build.tidy("BLACKWELL CHILDREN'S CARE LLC"), "Blackwell Children's Care LLC")
+        self.assertEqual(build.tidy("ST MARY'S HOSPITAL OF MT VERNON"), "St Mary's Hospital Of Mt Vernon")
+        self.assertEqual(build.tidy("FT LAUDERDALE"), "Ft Lauderdale")
+        self.assertEqual(build.tidy("BJC HOME CARE LP"), "BJC Home Care LP")
+        self.assertEqual(build.tidy("MT CARMEL HOME HEALTH BUTTE MT"), "Mt Carmel Home Health Butte MT")
+
+    def test_no_name_or_city_shouts_an_everyday_abbreviation(self):
+        for f in self.FOLDER.glob("??.json"):
+            for row in json.loads(f.read_text())["providers"]:
+                # A name can end in Montana's MT.
+                words = set(f"{row[1].removesuffix(' MT')} {row[2]}".split(" "))
+                self.assertFalse(words & {"ST", "MT", "FT", "DR", "JR", "SR"}, (f.stem, row))
 
     def test_every_sign_in_a_state_file_is_an_enrollment_the_private_equity_bundle_marks(self):
         per_state = {}

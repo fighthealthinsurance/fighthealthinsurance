@@ -168,24 +168,28 @@ _LEFT_OUT = (
 #: "The plan", "its health plan": what an employer takes out of ERISA.
 _ITS_PLAN = r"(?:the|this|its|their)\s+(?:[\w-]+\s+){0,3}?plans?\s+"
 #: A word that keeps a sentence on the plan it began with: never "not",
-#: "another", "unlike", "such as", a condition, or the plan named again.
+#: "another", "unlike", "such as", a condition, or the plan named again. What
+#: follows it is a space or a kept line break (_squash): a column's short lines
+#: break a sentence before a name ("by the\nCity of Fraser").
 _ON = (
     r"(?:(?!(?:not|no|neither|never|nor|cannot|other|another|unlike|such|if"
-    r"|whether|unless|except|than)\b|(?:this|the) plan\b)"
-    r"[\w'’()/&-]+(?<!n['’]t),? )"
+    r"|whether|unless|except|than)\b|(?:this|the)\splan\b)"
+    r"[\w'’()/&-]+(?<!n['’]t),?\s)"
 )
 #: The plan, called a governmental or church plan later in its sentence:
 #: "the Plan is maintained by a church and is a church plan", "the Plan, a
-#: governmental plan, is". Not "the Plan pays after a governmental plan".
+#: governmental plan, is". Not "the Plan pays after a governmental plan". Only
+#: a space follows "the Plan": a line that ends there is a heading ("About the
+#: Plan"), not part of the sentence under it.
 _THIS_PLAN_IS = (
-    r"\b(?:this|the)\s+plan(?:, (?=an? )|,? "
+    r"\b(?:this|the)\s+plan(?:, (?=an?\s)|,? "
     + _ON
-    + r"{0,40}?(?:is|are|be|been|being|remains?|constitutes?|qualif(?:y|ies) as) "
+    + r"{0,40}?(?:is|are|be|been|being|remains?|constitutes?|qualif(?:y|ies)\sas)\s"
     r"(?:(?:therefore|thus|accordingly|also|still|hence|consequently|currently"
-    r"|now|considered|deemed|treated as|classified as|intended to be|to be) )"
-    r"{0,2})(?:an? (?:(?!(?:not|no|neither|never)\b)[\w-]+,? ){0,3}?)?"
+    r"|now|considered|deemed|treated\sas|classified\sas|intended\sto\sbe|to\sbe)\s)"
+    r"{0,2})(?:an?\s(?:(?!(?:not|no|neither|never)\b)[\w-]+,?\s){0,3}?)?"
     + _QUOTE
-    + r"(?:governmental|church) (?:[\w-]+ ){0,2}?plans?\b"
+    + r"(?:governmental|church)\s(?:[\w-]+\s){0,2}?plans?\b"
 )
 #: Words that say a plan is not under ERISA. "own": the words name the plan
 #: they speak of themselves.
@@ -228,9 +232,11 @@ _NOT_UNDER_ERISA = re.compile(
     r"|\b" + _NAMED + r"\s+(?:(?:(?:does|do|will|shall|would)\s+not"
     r"|(?:does|do|wo|would)n['’]t)\s+(?:apply|govern|cover|regulate)"
     r"|(?:is\s+not|isn['’]t)\s+applicable)"
-    # "This plan is a governmental plan", never "the other plan is".
+    # "This plan is a governmental plan", "the Fraser Health Plan (the "Plan")
+    # is", never "the other plan is".
     r"|(?P<own>" + _THIS_PLAN_IS + r"|(?<!other )(?<!another )"
-    r"\b(?:plans?|programs?|coverage)\s+"
+    r"(?<!other [\"'“‘])(?<!another [\"'“‘])"
+    r"\b(?:plans?|programs?|coverage)[\"'”’]?(?:\s*\([^()\n]{0,40}\))?\s+"
     r"(?:is|are|qualif(?:y|ies)\s+as|(?:is|are)\s+considered|constitutes?)\s+"
     r"(?:an?\s+)?" + _LEFT_OUT + r"|\bthis\s+is\s+(?:an?\s+)?" + _LEFT_OUT
     # "As a governmental plan", never "such as a governmental plan".
@@ -424,6 +430,16 @@ def _would_be(lead: str, names_plan: bool) -> bool:
 _EXAMPLE = re.compile(
     r"\s*(?:such\s+as|including|like|e\.\s?g\.|for\s+example)\b", re.IGNORECASE
 )
+#: This file's plan, as an example names it: "like this one", "such as ours".
+_OWN_EXAMPLE = re.compile(
+    _OWN_PLAN.pattern + r"|\b(?:this|our)\s+one\b|\bours\b", re.IGNORECASE
+)
+
+
+def _gives_own_plan(words: str) -> bool:
+    """Whether ``words``, right after plans in general, give this file's plan
+    as an example of them: "such as this Plan", "like this one"."""
+    return bool(_EXAMPLE.match(words) and _OWN_EXAMPLE.search(words))
 
 
 def _of_something_else(lead: str, rest: str) -> bool:
@@ -439,8 +455,7 @@ def _of_something_else(lead: str, rest: str) -> bool:
     after, _, more = rest.partition(",")
     # An example set off by a comma names the plan too: "to governmental
     # plans, such as this Plan".
-    example = more.partition(",")[0]
-    if _EXAMPLE.match(example) and _OWN_PLAN.search(example):
+    if _gives_own_plan(more.partition(",")[0]):
         return False
     for first, clause in ((True, before), (False, after)):
         if _OWN_PLAN.search(clause):
@@ -451,6 +466,8 @@ def _of_something_else(lead: str, rest: str) -> bool:
             return True
         plans = _PLANS.search(clause)
         if plans:
+            if _gives_own_plan(clause[plans.end() :]):
+                return False
             # Before the words, or between them and the plans they speak of.
             said = clause if first else before + " " + clause[: plans.end()]
             return not _OURS.search(said)

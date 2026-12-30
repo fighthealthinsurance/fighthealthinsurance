@@ -44,6 +44,11 @@ REPAIRED = [
     # Terms with a digit in them
     ("HbAlc 9.1, HgbAIc 8.0", "HbA1c 9.1, HgbA1c 8.0"),
     ("Hemoglobin Alc of 9", "Hemoglobin A1c of 9"),
+    ("Hemoglobin AIC test", "Hemoglobin A1c test"),
+    ("an AIC of 9.1 and AIc: 8.2", "an A1c of 9.1 and A1c: 8.2"),
+    ("AIC level was 7.4% in May", "A1c level was 7.4% in May"),
+    ("AIC (8.2%), AIC > 9", "A1c (8.2%), A1c > 9"),
+    ("AIC greater than 9%", "A1c greater than 9%"),
     ("a GLP-l agonist", "a GLP-1 agonist"),
     ("PD-Ll and PD-l", "PD-L1 and PD-1"),
     ("BRCAl positive", "BRCA1 positive"),
@@ -52,12 +57,14 @@ REPAIRED = [
     ("COVlD-l9", "COVID-19"),
     ("fusion at L4-LS and L5-Sl", "fusion at L4-L5 and L5-S1"),
     ("type ll diabetes", "type II diabetes"),
+    ("Class Ill obesity", "Class III obesity"),
     # Words
     ("not rnedically necessary", "not medically necessary"),
     ("Mernber and Patlent", "Member and Patient"),
     ("lnsurance c1aim", "Insurance claim"),
     ("Member lnformation", "Member Information"),
     ("NOTICE OF DENlAL", "NOTICE OF DENIAL"),
+    ("MEDlCARE and CIaim", "MEDICARE and Claim"),
     ("intemal and extemal review", "internal and external review"),
     ("pre-authorizatlon", "pre-authorization"),
     ("certi\ufb01cation of bene\ufb01ts", "certification of benefits"),
@@ -69,12 +76,16 @@ REPAIRED = [
     ("lCD-1O: MS4.5", "ICD-10: M54.5"),
     ("ICD-10 code El1.9", "ICD-10 code E11.9"),
     ("ICD-10: M54.16, 110, E11.9", "ICD-10: M54.16, I10, E11.9"),
+    ("ICD-10: 110 Essential hypertension", "ICD-10: I10 Essential hypertension"),
     ("ICD-10 125.10 (heart disease)", "ICD-10 I25.10 (heart disease)"),
+    ("ICD-10: 110\nUnits: 4", "ICD-10: I10\nUnits: 4"),
+    ("ICD-10 Code: 125.10\nVisits Requested: 12", "ICD-10 Code: I25.10\nVisits Requested: 12"),
     ("Diagnosis code: l10", "Diagnosis code: I10"),
     # Doses
     ("1O mg twice daily", "10 mg twice daily"),
     ("l0mg or O.5 mL", "10mg or 0.5 mL"),
     ("25 rng and 40 mg/m1", "25 mg and 40 mg/mL"),
+    ("1O.l mg", "10.1 mg"),
     ("8O% coinsurance", "80% coinsurance"),
 ]
 
@@ -86,6 +97,10 @@ LEFT_ALONE = [
     "ICD-10-PCS 0SR9019",
     # A count after the codes, and an ICD-9 code, not ICD-10's I codes
     "ICD-10 E11.9, 120 units",
+    "ICD-10: E11.9, 100 Units of insulin daily",
+    "ICD-10: M17.11; 120 TABLETS",
+    "ICD-10 Code: E66.01 / 180 Day Supply",
+    "ICD-10: E66.01, 180-Day Supply",
     "Diagnosis code: 110",
     # HCPCS codes that start with a letter OCR also makes of a digit
     "CPT S9083, B4185",
@@ -109,8 +124,25 @@ LEFT_ALONE = [
     "50 meg",
     "Alc use: none",
     "O2 at 2 L/min",
+    # The l or I may have been a slash: 5/325, 1/2, 10/325
+    "hydrocodone 5l325 mg",
+    "Symbicort 160l4.5 mcg",
+    "Take 1I2 tablet daily",
+    "Take ll2 tablet daily",
+    "1Ol325 mg",
+    # An ambulatory infusion center, and a claims examiner's designation
+    "infusion at an ambulatory infusion center (AIC) instead",
+    "an AIC is a lower-cost site of care",
+    "the AIC is 2.5 miles away and 15 miles from the hospital",
+    "an AIC is 15% less than the hospital",
+    "the AIC at 12 Oak Street",
+    "Jane Smith, AIC, Claims Examiner",
+    # A name styled with a digit
+    "services billed by Med1Care, LLC are not covered",
     # Real words that lookalikes fold near
     "medial meniscus, modern modem, ileum and ilium",
+    "arterial phase ill-defined lesion",
+    "end stage ill patients",
     "Type III, Grade 3, IV, IVF, MRI, L5-S1, HbA1c, GLP-1",
     "column one\tcolumn two\n\n  indented  \n",
     "",

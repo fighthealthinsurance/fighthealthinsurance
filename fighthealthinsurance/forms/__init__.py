@@ -522,9 +522,14 @@ class FaxNumberCheckMixin:
     the number calls for it, like FaxForm's "Send it as it is" box, so no
     other page shows it. Once ticked it stays ticked while the number is
     still on the list, so another error on the page does not ask again.
+
+    The box and the note speak of the insurer's fax number for appeals,
+    except on a form for a direct fax (FaxesToSend.direct), which can go to
+    anyone: that form sets ``direct_fax``.
     """
 
     FAX_NUMBER_BOX = "fax_number_is_right"
+    direct_fax: bool = False
 
     @staticmethod
     def fax_number_box() -> forms.BooleanField:
@@ -543,6 +548,8 @@ class FaxNumberCheckMixin:
 
     def _hold_fax_number_box(self) -> None:
         self._fax_number_box = self.fields.pop(self.FAX_NUMBER_BOX)
+        if self.direct_fax:
+            self._fax_number_box.label = "I've checked: this is a fax number"
 
     def _check_fax_number(self) -> None:
         from fighthealthinsurance.fax_number_check import lookup_non_fax_number
@@ -568,12 +575,18 @@ class FaxNumberCheckMixin:
         self.fields = dict(fields)
         if confirmed:
             return
+        if self.direct_fax:
+            where_to_check = "Please check the number with whoever you're faxing. "
+        else:
+            where_to_check = (
+                "Please check your denial letter or your "
+                "insurance company's website for the fax number for appeals. "
+            )
         self.add_error(  # type: ignore[attr-defined]
             "fax_phone",
             forms.ValidationError(
                 f"We think {number} is {non_fax.description}, so a fax to it "
-                "won't go through. Please check your denial letter or your "
-                "insurance company's website for the fax number for appeals. "
+                f"won't go through. {where_to_check}"
                 "If you're sure this is the right fax number, tick the box "
                 "under it and send again.",
                 code="known_non_fax_number",
@@ -738,7 +751,8 @@ class EntityExtractForm(DenialRefForm):
 class FaxResendForm(forms.Form, FaxNumberCheckMixin):
     """The fax follow-up page's form. fax_ref says which of the faxes the
     session holds the form is for (fax_views.FaxFollowUpView): a random ref
-    that means nothing outside the session, so the form holds no fax ids."""
+    that means nothing outside the session, so the form holds no fax ids.
+    ``direct`` says that fax is a direct fax."""
 
     # No longer than FaxesToSend.destination, which it is saved into. The
     # page fills it with the number on file.
@@ -746,8 +760,11 @@ class FaxResendForm(forms.Form, FaxNumberCheckMixin):
     fax_number_is_right = FaxNumberCheckMixin.fax_number_box()
     fax_ref = forms.CharField(required=True, widget=forms.HiddenInput)
 
-    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:
+    def __init__(
+        self, *args: typing.Any, direct: bool = False, **kwargs: typing.Any
+    ) -> None:
         super().__init__(*args, **kwargs)
+        self.direct_fax = direct
         self._hold_fax_number_box()
 
     def clean(self) -> typing.Optional[dict[str, typing.Any]]:
@@ -806,6 +823,7 @@ class DirectFaxForm(ReCaptchaOptionalMixin, forms.Form, FaxNumberCheckMixin):
     )
     captcha = forms.CharField(required=False, widget=forms.HiddenInput())
 
+    direct_fax = True
     document_bytes: bytes = b""
 
     def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:

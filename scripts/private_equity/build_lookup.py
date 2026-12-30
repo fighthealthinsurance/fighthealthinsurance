@@ -3,9 +3,11 @@
 Usage: python -I scripts/private_equity/build_lookup.py --raw-dir DIR
            --reviewed reviewed_owners.csv --hospital-deals deals.csv
 
-Only providers with a signal are listed; the page says "could not verify" for
-the rest. A firm is named only when confirmed_firms.csv (beside this script)
-has a source for that firm and the company it owns. See README.md.
+Providers with a sign today, and hospitals with a past buyout, are listed; the
+page says no sign was found for the rest. A firm is named only when
+confirmed_firms.csv (beside this script) has a source for that firm and the
+company it owns, and owner_overrides.csv doesn't say this provider belongs to
+another of the firm's companies. See README.md.
 """
 
 import argparse
@@ -26,6 +28,8 @@ OUT = HERE.parents[1] / "fighthealthinsurance" / "static" / "private_equity_look
 CONFIRMED = HERE / "confirmed_firms.csv"
 CHECKS = HERE / "deal_checks.csv"
 CHAINS = HERE / "chain_names.csv"
+LINK_FIXES = HERE / "link_fixes.csv"
+OVERRIDES = HERE / "owner_overrides.csv"
 
 # Roles that are ownership, not management, a mortgage or a board seat.
 OWNER_ROLES = ("OWNERSHIP", "PARTNERSHIP INTEREST")
@@ -102,6 +106,32 @@ def load_reviewed(path: Path) -> dict[str, dict]:
         same = lambda a: (a["firm"], a.get("portfolio_company", ""))  # noqa: E731
         if same(out.setdefault(r["associate_id_owner"], r)) != same(r):
             raise SystemExit(f"{path.name}: owner {r['associate_id_owner']} is reviewed twice with different answers")
+    return out
+
+
+def load_overrides(path: Path | None) -> dict[tuple[str, str], dict]:
+    """(enrollment, firm) to our correction, for a provider whose fund rows
+    don't mean what the reviewed owners file says. "unnamed": the firm is an
+    owner, but not through this company, so the company isn't named.
+    "no_sign": the firm sold long ago and its rows are leftovers."""
+    out: dict[tuple[str, str], dict] = {}
+    if path is None:
+        return out
+    for r in csv.DictReader(path.open(newline="")):
+        key = (r["enrollment_id"], r["firm"])
+        bad = lambda why: SystemExit(f"{path.name}: {key} {why}")  # noqa: E731
+        if any(v != v.strip() for v in r.values()):
+            raise bad("has a value with spaces around it")
+        if key in out or not all(key):
+            raise bad("is repeated, or has no enrollment or firm")
+        if r["action"] not in ("unnamed", "no_sign"):
+            raise bad("has an unknown action")
+        # "no_sign" covers the firm whatever the company, so it names none.
+        if (r["action"] == "unnamed") != bool(r["portfolio_company"]):
+            raise bad("needs a company for unnamed, and none for no_sign")
+        if not r["reason"] or not _link(r["source_url"]):
+            raise bad("needs a reason and an https source")
+        out[key] = r
     return out
 
 
@@ -192,11 +222,31 @@ def _link(text: str) -> str:
     return url if re.fullmatch(r"https://[^\s/]+\.[^\s/]+(/\S*)?", url) else ""
 
 
-def hospital_history(path: Path, checks: dict | None = None, chains: dict | None = None) -> tuple[dict[str, list[dict]], dict]:
+def load_link_fixes(path: Path | None) -> dict[str, str]:
+    """A dead link in the research list to the page we show in its place, or
+    to "" when we have none and show no link."""
+    out: dict[str, str] = {}
+    if path is None:
+        return out
+    for r in csv.DictReader(path.open(newline="")):
+        old, new = r["old_url"], r["new_url"]
+        if not old or old in out or _link(old) != old or "#" in old or (new and _link(new) != new) or not r["reason"].strip():
+            raise SystemExit(f"{path.name}: bad or repeated row for {old!r}")
+        out[old] = new
+    return out
+
+
+def hospital_history(path: Path, checks: dict | None = None, chains: dict | None = None, link_fixes: dict | None = None) -> tuple[dict[str, list[dict]], dict]:
     """CCN to every buyout the research list records for that hospital, oldest
     first, and a summary of the whole list (hospitals with no CCN match too).
     Stakes and other investments are counted, not shown."""
-    checks, chains = checks or {}, chains or {}
+    checks, chains, fixes = checks or {}, chains or {}, link_fixes or {}
+
+    def source(text: str) -> str:
+        # Some of the list's links end in "#:~:text=...", which marks a passage on the same page.
+        url = _link(text)
+        return fixes.get(url.split("#")[0], url)
+
     named = 0
     by_ccn: dict[str, list[dict]] = defaultdict(list)
     rows = list(csv.DictReader(path.open(newline="")))
@@ -243,11 +293,11 @@ def hospital_history(path: Path, checks: dict | None = None, chains: dict | None
                 raise SystemExit(f"hospital deals: an exit date with no exit type ({r['hospital_name']}, {year})")
             if exit_year is not None:
                 deal["x"] = exit_year
-            if _link(r["deal_exit_link"]) and deal["xt"] not in ("", "O"):
-                deal["xl"] = _link(r["deal_exit_link"])
+            if source(r["deal_exit_link"]) and deal["xt"] not in ("", "O"):
+                deal["xl"] = source(r["deal_exit_link"])
             still_held += deal["xt"] == "O"
             no_next += deal["xt"] == ""
-        bought = _link(r["deal_closing_link"]) or _link(r["deal_announcement_link"])
+        bought = source(r["deal_closing_link"]) or source(r["deal_announcement_link"])
         if bought:
             deal["a"] = bought
         else:
@@ -282,9 +332,14 @@ def hospital_history(path: Path, checks: dict | None = None, chains: dict | None
     return dict(by_ccn), summary
 
 
-def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, history: dict | None = None, stakes: dict | None = None) -> dict:
+def name_case(text: str) -> str:
+    """Title case for an all-capitals record, keeping "Mary's" as it is."""
+    return re.sub(r"'S\b", "'s", text.title())
+
+
+def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, history: dict | None = None, stakes: dict | None = None, overrides: dict | None = None) -> dict:
     providers, counts = [], {}
-    history = history or {}
+    history, overrides = history or {}, overrides or {}
     deals: list[dict] = []
     order = {pair: i for i, pair in enumerate(sorted(confirmed))}
     government_text = load_government_text()
@@ -309,7 +364,12 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
             row = reviewed.get(r["ASSOCIATE ID - OWNER"])
             if row is None or (row["firm"], row.get("portfolio_company", "").strip()) in exited:
                 continue
+            override = overrides.get((e, row["firm"]), {})
+            if override.get("action") == "no_sign":
+                continue
             pairs = confirmed_pairs(row, confirmed, f"{info[e]['DOING BUSINESS AS NAME']} {info[e]['ORGANIZATION NAME']}")
+            if override:
+                pairs = [p for p in pairs if p[1] != override["portfolio_company"]]
             if pairs:
                 firms[e].update(pairs)
             else:
@@ -324,8 +384,8 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
             r = info[e]
             p = {
                 "t": LETTER[key],
-                "n": (r["DOING BUSINESS AS NAME"] or r["ORGANIZATION NAME"]).title(),
-                "c": r["CITY"].title(),
+                "n": name_case(r["DOING BUSINESS AS NAME"] or r["ORGANIZATION NAME"]),
+                "c": name_case(r["CITY"]),
                 "s": r["STATE"],
             }
             if e in signs:
@@ -334,7 +394,7 @@ def build(raw: Path, reviewed: dict, confirmed: dict, exited: set, held: dict, h
                 # Medicare's enrollment number, so other bundles can match this exact record.
                 p["i"] = e
             if r["DOING BUSINESS AS NAME"] and r["ORGANIZATION NAME"] != r["DOING BUSINESS AS NAME"]:
-                p["o"] = r["ORGANIZATION NAME"].title()
+                p["o"] = name_case(r["ORGANIZATION NAME"])
             if e in firms:
                 p["f"] = [order[pair] for pair in sorted(firms[e])]
                 tally["named"] += 1
@@ -367,10 +427,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--exited-from", type=Path, default=None)
     ap.add_argument("--deal-checks", type=Path, default=CHECKS)
     ap.add_argument("--chain-names", type=Path, default=CHAINS)
+    ap.add_argument("--link-fixes", type=Path, default=LINK_FIXES)
+    ap.add_argument("--overrides", type=Path, default=OVERRIDES)
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     checks = load_checks(args.deal_checks)
-    history, summary = hospital_history(args.hospital_deals, checks, load_chains(args.chain_names, checks))
+    history, summary = hospital_history(args.hospital_deals, checks, load_chains(args.chain_names, checks), load_link_fixes(args.link_fixes))
     exited = load_exited(args.exited_from)
     bundle = build(
         args.raw_dir,
@@ -380,6 +442,7 @@ def main(argv: list[str] | None = None) -> None:
         held_hospitals(args.hospital_deals, checks),
         history,
         load_stakes(args.confirmed),
+        load_overrides(args.overrides),
     )
     bundle["hospital_deals"] = summary
     bundle["exited_pairs"] = len(exited)

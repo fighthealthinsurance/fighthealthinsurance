@@ -223,7 +223,7 @@ FEDERAL_REGULATORS: dict[str, RegulatorDefaults] = {
     "U.S. Office of Personnel Management (OPM)": RegulatorDefaults(
         "U.S. Office of Personnel Management",
         "OPM",
-        "https://www.opm.gov/healthcare-insurance/healthcare/reference-materials/#url=Disputed-Claims",
+        "https://www.opm.gov/healthcare-insurance/healthcare/consumer-protections/#url=Disputed-Claims",
         "",
     ),
     "Defense Health Agency (DHA)": RegulatorDefaults(

@@ -116,6 +116,12 @@ function repairedWord(token: string): string | null {
   if (term === undefined || term === lower) {
     return null;
   }
+  // A capital inside a small-letter word is a name styled that way
+  // ("Med1Care"), not Medicare misread. l, I and O do not count: they are the
+  // lookalikes, as in "DENlAL" and "CIaim".
+  if (/[a-km-z]/.test(token) && /.[A-HJ-NP-Z]/.test(token)) {
+    return null;
+  }
   // The case is read off the letters that are not themselves lookalikes.
   const sure = token.replace(/[0-9lIO]/g, "");
   if (sure !== "" && sure === sure.toUpperCase()) {
@@ -168,6 +174,16 @@ function repairTerms(text: string): string {
   });
 }
 
+// "AIC" is also an ambulatory infusion center and a claims examiner's
+// designation, so it is A1c only when a lab value follows: "AIC of 9", "AIC
+// was 7.4%", "AIC > 9". "2.5 miles", "15% less" and "12 Oak Street" are about
+// the center.
+const TO_LAB_VALUE =
+  /(?: (?:level|value|result|reading)s?)?(?: (?:of|is|was|at))?(?: (?:less than|greater than|above|below|over))?[ :=(<>≤≥]{0,3}/;
+const LAB_VALUE =
+  /\d{1,2}(?:\.\d+(?: ?%)?| ?%)(?!\d| ?%| (?:miles?|less|lower|cheaper|more|higher)\b)|\d{1,2}(?! ?[A-Za-z\d%]|[.,/-]\d)/;
+const A1C_WITH_VALUE = new RegExp(`\\bAI[cC]\\b(?=${TO_LAB_VALUE.source}(?:${LAB_VALUE.source}))`, "g");
+
 // Terms with a digit in them, where the letter is the misread. Each pattern
 // spells out enough of the term that nothing else fits. The ICD-10 label
 // comes first: the code repair below looks for it. With one group in the
@@ -175,9 +191,9 @@ function repairTerms(text: string): string {
 const MIXED_TERMS: [RegExp, string][] = [
   [/\b[I1l]CD([- ]?)[1Il][0Oo]\b/g, "ICD$110"],
   [/\bH(g?)bA[lI1][cC]\b/g, "H$1bA1c"],
-  [/\bAI[cC]\b/g, "A1c"],
+  [A1C_WITH_VALUE, "A1c"],
   // "Alc" alone may be short for alcohol.
-  [/\b(hemoglobin|glycated|glycosylated) Al[cC]\b/gi, "$1 A1c"],
+  [/\b(hemoglobin|glycated|glycosylated) A[lI][cC]\b/gi, "$1 A1c"],
   [/\b(vitamin B-?)[lI]2\b/gi, "$112"],
   [/\bGLP(-?)[lI]\b/g, "GLP$11"],
   [/\bPD-L[lI]\b/g, "PD-L1"],
@@ -192,6 +208,8 @@ const MIXED_TERMS: [RegExp, string][] = [
 ];
 
 // "Type ll diabetes". One lone "l" could be 1 or I, so it stays.
+// Any case is for the label only: a small i is not a misread numeral, and
+// "phase ill-defined" is two words.
 const ROMAN_AFTER = /\b(type|stage|phase|class)( )([Il]{2,3})\b/gi;
 
 function repairMixedTerms(text: string): string {
@@ -201,7 +219,8 @@ function repairMixedTerms(text: string): string {
   );
   return repaired.replace(
     ROMAN_AFTER,
-    (_match: string, word: string, space: string, numeral: string) => word + space + numeral.replace(/l/g, "I"),
+    (match: string, word: string, space: string, numeral: string) =>
+      /^[Il]+$/.test(numeral) ? word + space + numeral.replace(/l/g, "I") : match,
   );
 }
 
@@ -258,10 +277,16 @@ function repairedDiagnosisCode(token: string): string | null {
 // Tesseract reads I10 (hypertension) as 110 more often than not. Every
 // ICD-10-CM code starts with a letter, so under a label that says ICD-10 a
 // leading 1 was an I, unless words follow that make it a count ("120 units").
+// A capitalised word may be the diagnosis ("110 Essential hypertension"), so
+// only a unit makes it a count in any case ("120 Tablets", "180-Day Supply"),
+// and only on the same line: the next one may be a field ("Units: 4").
 const COUNTED_AFTER = /^\s*[a-z%]/;
+const UNIT_AFTER =
+  /^[ \t-]*(?:units?|tablets?|capsules?|pills?|vials?|pens?|syringes?|patch(?:es)?|strips?|days?|weeks?|months?|hours?|visits?|sessions?|doses?|refills?|each|mg|mcg|ml|g|kg|iu)\b/i;
 
 function withLetterInFront(token: string, after: string): string {
-  return /^1[0-9OolI]{2}(?:\.|$)/.test(token) && !COUNTED_AFTER.test(after) ? "I" + token.slice(1) : token;
+  const isCount = COUNTED_AFTER.test(after) || UNIT_AFTER.test(after);
+  return /^1[0-9OolI]{2}(?:\.|$)/.test(token) && !isCount ? "I" + token.slice(1) : token;
 }
 
 function repairCodes(text: string): string {
@@ -306,9 +331,11 @@ function repairCodes(text: string): string {
 // A number, then its unit: "1O mg", "l0 mg", "O.5 mL", "8O%". At least one
 // digit must have been read as one, and an O in front counts only before a
 // decimal point, so "O2" stays oxygen. "meg" is left alone: it may have been
-// mcg or mEq, and those are not the same dose.
+// mcg or mEq, and those are not the same dose. So is an l or I with a digit on
+// each side: it may have been a slash ("5l325 mg", "1l2 tablet").
 const MISREAD_AMOUNT =
   /(^|[\s(])((?:[Oo](?=\.)|[1-9lI])[0-9OolI]*(?:[.,][0-9OolI]+)*)( ?)(mg|mcg|kg|g|mL|ml|mm|cm|mmol|units?|tablets?|capsules?|%)(?![A-Za-z0-9])/g;
+const MAYBE_SLASH = /[0-9OolI][lI][0-9Oo]/;
 // The unit misread, after a number.
 const MISREAD_UNIT = /(\d ?)(rng|rncg|rnL|rnl|mI|m1)(?![A-Za-z0-9])/g;
 const MISREAD_PER_ML = /\b(mg|mcg|g|units?)\/(?:rnL|rnl|mI|m1)(?![A-Za-z0-9])/g;
@@ -321,7 +348,7 @@ function repairDoses(text: string): string {
     })
     .replace(MISREAD_PER_ML, "$1/mL")
     .replace(MISREAD_AMOUNT, (match: string, before: string, amount: string, space: string, unit: string) =>
-      /\d/.test(amount) && /[OolI]/.test(amount)
+      /\d/.test(amount) && /[OolI]/.test(amount) && !MAYBE_SLASH.test(amount)
         ? before + amount.replace(/[Oo]/g, "0").replace(/[lI]/g, "1") + space + unit
         : match,
     );

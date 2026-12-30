@@ -10,7 +10,12 @@ from django.template.loader import render_to_string
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from fighthealthinsurance.models import Denial, FollowUpSched, FollowUpType
+from fighthealthinsurance.models import (
+    Denial,
+    FollowUpSched,
+    FollowUpType,
+    PlanSource,
+)
 from fighthealthinsurance.followup_emails import (
     FollowUpEmailSender,
     ThankyouEmailSender,
@@ -380,6 +385,23 @@ class TestFollowUpEmailSender:
         FollowUpEmailSender().dosend(follow_up_sched=test_followup_sched)
 
         assert mock_send_email.call_args[1]["context"]["appeal_level"] == "final"
+
+    @pytest.mark.parametrize(
+        "plan_source, applies", [("Medicare Advantage", False), (None, True)]
+    )
+    @patch("fighthealthinsurance.followup_emails.send_fallback_email")
+    def test_dosend_says_whether_a_state_regulator_has_a_say_over_the_plan(
+        self, mock_send_email, test_denial, test_followup_sched, plan_source, applies
+    ):
+        if plan_source:
+            source, _ = PlanSource.objects.get_or_create(
+                name=plan_source,
+                defaults={"regex": "zzznever", "negative_regex": "zzznever"},
+            )
+            test_denial.plan_source.add(source)
+        FollowUpEmailSender().dosend(follow_up_sched=test_followup_sched)
+
+        assert mock_send_email.call_args[1]["context"]["state_regulator"] is applies
 
     @patch("fighthealthinsurance.followup_emails.send_fallback_email")
     def test_dosend_passes_the_patients_union_link_when_set(
@@ -822,6 +844,7 @@ def _render_followup(template, ext, **overrides):
         "selected_appeal": True,
         "generated_proposals": True,
         "appeal_level": None,
+        "state_regulator": True,
         "patients_union_url": "",
     }
     context.update(overrides)
@@ -901,6 +924,33 @@ class TestFollowUpEmailAppealLevel:
         body = _render_followup(template, ext, appeal_level="first")
         assert "If your first-level appeal was" in body
         assert "second-level appeal" in body
+
+    @pytest.mark.parametrize(
+        "template", ["followup", "followup_30day", "followup_90day"]
+    )
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    def test_a_second_level_appeal_is_not_said_to_be_usual(self, template, ext):
+        """Mostly employer plans have one; others go to an external review."""
+        body = _render_followup(template, ext, appeal_level="first")
+        assert "most plans" not in body.lower()
+        assert "usually an external review by an independent reviewer" in body
+        assert "some plans, mostly employer plans" in body
+
+    @pytest.mark.parametrize(
+        "template", ["followup", "followup_30day", "followup_90day"]
+    )
+    @pytest.mark.parametrize("ext", ["html", "txt"])
+    @pytest.mark.parametrize("level", ["second", "final"])
+    @pytest.mark.parametrize("applies", [True, False])
+    def test_the_state_regulator_is_named_only_when_one_oversees_the_plan(
+        self, template, ext, level, applies
+    ):
+        body = _render_followup(
+            template, ext, appeal_level=level, state_regulator=applies
+        )
+        assert ("your state's insurance" in body) is applies
+        assert ("the agency that oversees your plan" in body) is not applies
+        assert "external review" in body
 
     @pytest.mark.parametrize("template", ["followup_30day", "followup_90day"])
     @pytest.mark.parametrize("ext", ["html", "txt"])

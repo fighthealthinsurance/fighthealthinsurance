@@ -1069,3 +1069,15 @@ class TestCombinedStorageOpenKeepsALocalCopy(TestCase):
             with storage.open(name, "rb") as f:
                 f.read()
         self.assertFalse(os.path.exists(self.copy_path()))
+
+    def test_an_open_that_starts_during_a_deletion_keeps_no_copy(self):
+        delete_from_bucket = self.bucket.delete
+
+        def opened_just_before(name):
+            self.assertEqual(self.read(), self.STORED)
+            delete_from_bucket(name)
+
+        with patch.object(self.bucket, "delete", side_effect=opened_just_before):
+            self.storage.delete(self.name)
+        self.assertFalse(self.bucket.exists(self.name))
+        self.assertFalse(os.path.exists(self.copy_path()))

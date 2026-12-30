@@ -131,7 +131,7 @@ narrow a run with `-k`, which matches test, class and module names.
 
 ```bash
 # from the repository root
-pip install tox                          # CI uses: uv tool install tox --with tox-uv
+pip install tox                          # CI uses: uv tool install tox --with tox-uv --with setuptools
 tox -e py313-django52-parallel-unit         # one suite
 tox -e py313-django52-selenium -- -k appeal_generation   # part of a suite
 tox -e py313-django52-parallel -- -n 0 -k test_no_multiline_hash_comments_in_any_template   # one test by name
@@ -236,7 +236,7 @@ pull request.
 | `fighthealthinsurance/migrations/`, `fighthealthinsurance/fixtures/` | Migrations, and the fixtures `setup_local_db` loads. |
 | `fhi_users/` | Users (`PatientUser`, `ProfessionalUser`, `UserDomain`), login and REST auth under `/v0/auth/` (`fhi_users/auth/`), and `fhi_users/audit.py` (audit log, GeoIP lookups). |
 | `charts/` | Staff charts at `/timbit/charts/`. |
-| `tests/` | One directory per tox env, plus `tests/js/` (node harnesses run from the sync suite). |
+| `tests/` | One directory per tox env, plus `tests/js/` (node harnesses run from the parallel suite). |
 | `scripts/` | Dev, CI and deploy scripts. The `*pg*`, `cutover-*` and `rollback-*` scripts act on the production database; leave them to a human. |
 | `k8s/` | Deploy manifests, the web `Dockerfile`, `ray/` and `temporal/`. |
 | `conf/` | uvicorn logging and nginx config. |

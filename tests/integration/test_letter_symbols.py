@@ -13,6 +13,7 @@ from pypdf import PdfReader
 from fighthealthinsurance.common_view_logic import AppealAssemblyHelper
 from fighthealthinsurance.fax_utils import FlexibleFaxMagic
 from fighthealthinsurance.utils import PANDOC_SYMBOL_FONT
+from tests.conftest import skip_if_pandoc_cannot_make_pdf
 
 SENTENCES = (
     "The policy covers a BMI ≥ 35.",
@@ -38,7 +39,12 @@ def _missing_tools() -> str:
     return "" if fonts.stdout.strip() else f"no {PANDOC_SYMBOL_FONT} font"
 
 
-pytestmark = pytest.mark.skipif(bool(_missing_tools()), reason=_missing_tools())
+# The shared guard passes with pdflatex alone, which cannot print these symbols,
+# so the tools and font they need are checked as well.
+pytestmark = [
+    skip_if_pandoc_cannot_make_pdf,
+    pytest.mark.skipif(bool(_missing_tools()), reason=_missing_tools()),
+]
 
 
 def _printed(pdf_path: str) -> str:

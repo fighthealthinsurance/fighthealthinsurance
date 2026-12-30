@@ -707,11 +707,13 @@ before giving it: `check_links {"urls": [...]}` (chat/tools/link_check_tool.py,
 up to 5 links a call, 6 calls a session). Each link comes back WORKS (2xx,
 with its page title, so the model can see it is the page it meant), BROKEN
 (no such host, 404 or 410, or a 2xx page titled "not found"; never given)
-or UNCONFIRMED (the site refused or failed the check, which many government
-and insurer sites do to automated requests; given only with a note that it
-couldn't be checked). It uses fetch_doc's SSRF guard (`validate_url`) on the
-first URL and every redirect, reads at most the first 64 KB of a page, keeps
-nothing, and logs only the scheme, path size and verdict. Its prompt entry
+or UNCONFIRMED (the site refused or failed the check, or answered 2xx with a
+page that turns automated requests away, which many government and insurer
+sites do; given only with a note that it couldn't be checked). It uses
+fetch_doc's SSRF guard (`validate_url`) on the first URL and every redirect,
+and connects only to an address that passes the same rule. It reads at most
+the first 64 KB of a page, keeps nothing, and logs only the scheme, path size
+and verdict. Its prompt entry
 is in every chat, so the Medicaid prompt's token ceiling in
 tests/parallel-unit/test_chat_context_budget.py was raised for it.
 

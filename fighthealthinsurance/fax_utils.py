@@ -958,8 +958,9 @@ class FlexibleFaxMagic(object):
                 total_input_pages += page_count
         if len(modified_paths) == 0:
             raise Exception(f"Rejected all inputs from {input_paths}")
-        # How many chunks do we need to make + 1
-        number_of_transmissions = 1 + int(total_input_pages / self.max_pages)
+        # How many transmissions it takes, rounding up: a page count that
+        # fills the last one exactly doesn't get another holding only a cover.
+        number_of_transmissions = -(-total_input_pages // self.max_pages)
         results: list[str] = []
         # Iterate through making the chunks
         input_index = 0
@@ -969,7 +970,7 @@ class FlexibleFaxMagic(object):
             # Compute the number of pages in this transmission.
             x_pages = self.max_pages
             if i == number_of_transmissions:
-                x_pages = total_input_pages % self.max_pages
+                x_pages = total_input_pages - self.max_pages * (i - 1)
             # Write out the header
             header_path = ""
             with tempfile.NamedTemporaryFile(

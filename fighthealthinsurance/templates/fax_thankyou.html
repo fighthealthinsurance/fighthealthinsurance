@@ -26,6 +26,9 @@
   {% include "partials/page_title.html" with title="Thank you!" %}
   {% endif %}
   <div class="fhi-stack">
+  {% if payment_unavailable %}
+  <p>We couldn't open the payment page just now, so nothing was charged. That doesn't affect your fax: it's already sending, so please don't send it again.</p>
+  {% endif %}
   {% if already_sent %}
   <p>
 	Good news &mdash; this appeal fax is already in our system and being processed (or has already been delivered). You don't need to send it again; you're all set.

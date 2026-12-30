@@ -887,7 +887,8 @@ The public page shows two things, both safe to publish:
   than `PUBLIC_RANKINGS_MIN_SHOWN` votes are listed as warming up. Models
   are named without their provider (`public_model_label`): every
   `provider/model` label serving one model counts as a single row, on the
-  broad assumption that providers of the same model are equivalent. Each
+  broad assumption that providers of the same model are equivalent. A model
+  its providers spell differently needs an entry in `_SAME_MODEL_LABELS`. Each
   table names its **leader**, the first ranked model (best win rate, ties to
   the one flagged less), or none while every model is warming up; the page
   opens with the all-time leaders (`Who is winning`), marks the leading row

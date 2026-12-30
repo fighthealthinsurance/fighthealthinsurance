@@ -20,6 +20,8 @@ from bs4 import BeautifulSoup
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from fighthealthinsurance.agent_docs import build_llms_txt
+
 IN_SEASON = date(2026, 10, 28)
 AFTER_SEASON = date(2027, 1, 16)
 
@@ -230,6 +232,15 @@ class DenialWatchMenuTest(TestCase):
     @override_settings(DENIAL_WATCH_PAGE_ENABLED=False)
     def test_hidden_when_the_flag_is_off(self):
         self.assertIsNone(_soup("about").find(id="denialwatchmenu"))
+
+
+class LlmsTxtTest(TestCase):
+    def test_the_ownership_pages_are_listed_by_their_title_with_a_note(self):
+        lines = build_llms_txt().splitlines()
+        for title in ("Who owns your care", "Private equity in health care"):
+            with self.subTest(page=title):
+                (line,) = [x for x in lines if x.startswith(f"- [{title}](")]
+                self.assertRegex(line, r"\): \w+")
 
 
 class SharePageMatchesTheNumberPagesTest(TestCase):

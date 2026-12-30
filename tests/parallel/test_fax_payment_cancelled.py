@@ -19,6 +19,7 @@ from django.urls import reverse
 
 from fighthealthinsurance.helpers.fax_helpers import FaxHelperResults
 from fighthealthinsurance.models import (
+    Appeal,
     Denial,
     FaxesToSend,
     PubMedArticleSummarized,
@@ -105,6 +106,13 @@ class FaxPaymentCancelledViewTest(TestCase):
         form = self.get(ref).context["fax_form"]
         self.assertEqual(form.initial["insurance_company"], "Example Health of Ohio")
         self.assertTrue(form.initial["include_provided_health_history"])
+
+    def test_the_insurer_kept_on_the_fax_comes_back_without_choices(self):
+        FaxesToSend.objects.update(insurance_company="Example Health of Ohio")
+        form = self.get(mint(self.client, self.fax.uuid, self.hashed_email)).context[
+            "fax_form"
+        ]
+        self.assertEqual(form.initial["insurance_company"], "Example Health of Ohio")
 
     def test_without_choices_the_history_box_starts_unticked(self):
         form = self.get(mint(self.client, self.fax.uuid, self.hashed_email)).context[
@@ -320,3 +328,100 @@ class StageFaxCancelUrlTest(TestCase):
         payload = json.loads(fernet.decrypt(token.encode()).decode())
         self.assertNotIn("Pat Example", json.dumps(payload))
         self.assertEqual(set(payload), {"k", "f", "h", "i", "n"})
+
+
+class StageFaxAmountAndCheckoutTest(TestCase):
+    """Once the fax is sending, nothing on the page reads as a failed fax."""
+
+    def setUp(self):
+        self.denial = Denial.objects.create(
+            denial_text="denied",
+            semi_sekret="the-case-secret",
+            hashed_email=Denial.get_hashed_email(EMAIL),
+            insurance_company="Example Health",
+        )
+
+    def stage(self, **fields):
+        def assemble(*_args, **_kwargs):
+            return Appeal.objects.create(for_denial=self.denial, appeal_text=LETTER)
+
+        with (
+            patch(
+                "fighthealthinsurance.common_view_logic.AppealAssemblyHelper"
+                ".create_or_update_appeal",
+                side_effect=assemble,
+            ),
+            patch(
+                "fighthealthinsurance.fax_views.fax_checkout_url",
+                side_effect=RuntimeError("stripe is down"),
+            ),
+            patch(
+                "fighthealthinsurance.helpers.fax_helpers._dispatch_or_ray_fax"
+            ) as dispatch,
+        ):
+            response = self.client.post(
+                reverse("stagefaxview"),
+                {
+                    "denial_id": self.denial.denial_id,
+                    "email": EMAIL,
+                    "semi_sekret": self.denial.semi_sekret,
+                    "name": "Pat Example",
+                    "insurance_company": "UMR Appeals Department",
+                    "fax_phone": "15551234567",
+                    "completed_appeal_text": LETTER,
+                    **fields,
+                },
+            )
+        return response, dispatch
+
+    def test_an_out_of_range_amount_sends_nothing(self):
+        response, dispatch = self.stage(fax_pwyw="custom", fax_amount_custom="5000")
+        self.assertEqual(
+            response.context["fax_form"].non_field_errors(),
+            ["Fax amount must be between 0 and 1000."],
+        )
+        dispatch.assert_not_called()
+        self.assertFalse(FaxesToSend.objects.exists())
+
+    def test_a_checkout_failure_says_the_fax_is_sending(self):
+        response, dispatch = self.stage(fax_pwyw="5")
+        self.assertContains(response, "please don't send it again")
+        dispatch.assert_called_once()
+
+    def test_the_staged_fax_keeps_the_insurer_typed(self):
+        self.stage(fax_pwyw="5")
+        self.assertEqual(
+            FaxesToSend.objects.get().insurance_company, "UMR Appeals Department"
+        )
+
+
+class RebuiltCoverInsurerTest(TestCase):
+    """Who the cover of a fax rebuilt from its stored letter is addressed to."""
+
+    def addressed_to(self, typed, on_denial):
+        denial = Denial.objects.create(
+            denial_text="denied",
+            hashed_email=Denial.get_hashed_email(EMAIL),
+            insurance_company=on_denial,
+        )
+        fax = FaxesToSend.objects.create(
+            paid=True,
+            hashed_email=denial.hashed_email,
+            email=EMAIL,
+            appeal_text=LETTER,
+            denial_id=denial,
+            insurance_company=typed,
+        )
+        return fax._gather_appeal_parameters()["insurance_company"]
+
+    def test_the_insurer_typed_on_the_fax_form_comes_first(self):
+        self.assertEqual(
+            self.addressed_to("UMR Appeals Department", "Example Health"),
+            "UMR Appeals Department",
+        )
+
+    def test_with_none_typed_it_is_the_denials(self):
+        self.assertEqual(self.addressed_to(None, "Example Health"), "Example Health")
+
+    def test_with_neither_it_is_a_general_name(self):
+        self.assertEqual(self.addressed_to(None, None), "Insurance Company")

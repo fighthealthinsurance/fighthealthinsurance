@@ -2704,6 +2704,9 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
     paid = models.BooleanField()
     email = models.CharField(max_length=300)
     name = models.CharField(max_length=300, null=True, blank=True)
+    # The insurer typed on the fax form, which the cover is addressed to. Kept
+    # so a rebuilt cover says the same: it can differ from the denial's.
+    insurance_company = models.CharField(max_length=300, null=True, blank=True)
     appeal_text = models.TextField()
     pmids = models.JSONField(null=True, blank=True)
     health_history = models.TextField(null=True, blank=True)
@@ -2819,8 +2822,10 @@ class FaxesToSend(ExportModelOperationsMixin("FaxesToSend"), models.Model):  # t
         # Get patient name from FaxesToSend or fallback
         patient_name = self.name or "Patient"
 
-        # Get insurance company
-        insurance_company = denial.insurance_company or "Insurance Company"
+        # Get insurance company, as typed on the fax form when we have it
+        insurance_company = (
+            self.insurance_company or denial.insurance_company or "Insurance Company"
+        )
 
         # Get claim ID
         claim_id = denial.claim_id

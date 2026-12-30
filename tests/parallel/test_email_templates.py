@@ -67,6 +67,7 @@ def _followups(name, nothing_made_branch=True):
                 branch,
                 followup_link=FOLLOWUP_LINK,
                 appeal_level=level,
+                state_regulator=True,
                 patients_union_url=UNION_LINK if level == "first" else "",
             ),
             FHI,
@@ -296,6 +297,20 @@ class SenderFixesTest(TestCase):
         sent = mail.outbox[0]
         self.assertIn("optional", sent.subject)
         self.assertIn("whether or not you pay", sent.body)
+
+    def test_an_expired_fax_checkout_does_not_call_the_fax_an_appeal(self):
+        # A direct fax's checkout gets this email too, and that fax may not
+        # be an appeal.
+        send_checkout_session_expired(
+            None,
+            email="patient@test-fhi.com",
+            link=CHECKOUT_LINK,
+            item="Fight Health Insurance Fax",
+            payment_type="fax",
+        )
+        sent = mail.outbox[0]
+        for part in (sent.subject, sent.body, sent.alternatives[0][0]):
+            self.assertNotIn("appeal", part.lower())
 
     def test_the_delete_confirmation_goes_to_the_person_alone(self):
         # Its link carries the token and the address that confirm deletion.
