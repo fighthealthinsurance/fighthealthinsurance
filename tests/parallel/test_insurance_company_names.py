@@ -82,12 +82,9 @@ class NormalizeTest(NamesTestCase):
     def test_alt_name_links(self):
         self.assert_links("ah", self.acme)
 
-    def test_name_only_one_pattern_fits_links(self):
-        self.assert_links("Zenith of Ohio", self.zenith)
-
-    def test_name_two_patterns_fit_waits_for_staff(self):
-        self.assert_links("Acme Zenith", None)
-        self.assertEqual(self.waiting(), {"Acme Zenith": 1})
+    def test_name_only_a_pattern_fits_waits_for_staff(self):
+        self.assert_links("Zenith of Ohio", None)
+        self.assertEqual(self.waiting(), {"Zenith of Ohio": 1})
 
     def test_company_already_set_is_kept(self):
         self.assert_links("Acme Health", self.zenith, insurance_company_obj=self.zenith)
@@ -132,7 +129,7 @@ class NormalizeTest(NamesTestCase):
         self.assertEqual(self.waiting(), {"Borealis Plan": 3})
 
     def test_second_run_changes_nothing(self):
-        make_denial("Acme")
+        make_denial("Acme Health")
         make_denial("Borealis")
         normalize(apply=True)
         again = normalize(apply=True)
@@ -305,6 +302,10 @@ class StaffPageTest(NamesTestCase):
     def test_close_company_is_suggested(self):
         matcher = insurance_company_names.CompanyMatcher()
         self.assertEqual(matcher.suggestions("Zenit Care"), [self.zenith])
+
+    def test_company_whose_pattern_fits_is_suggested_first(self):
+        matcher = insurance_company_names.CompanyMatcher()
+        self.assertEqual(matcher.suggestions("Zenith of Ohio")[0], self.zenith)
 
     def test_match_links_waiting_rows(self):
         self.post("match", company=self.zenith.pk)

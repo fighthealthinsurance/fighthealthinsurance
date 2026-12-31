@@ -18,7 +18,11 @@ A name is linked when it means exactly one company, tried in this order:
 3. a company's name, ignoring punctuation and how "Blue Cross Blue Shield" is
    written
 4. a company's alt name, the same way
-5. a company's `regex`, when only one company's pattern fits
+
+A name that only fits a company's `regex` waits for staff, with that company
+first under "Closest". The patterns are written to find a company in a whole
+letter, so in a short name they also fit others: "Blue Cross Blue Shield of West
+Virginia" fits only CareFirst's.
 
 Left alone:
 

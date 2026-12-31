@@ -181,9 +181,11 @@ class CompanyMatcher:
     """The one company a name means, or None. Loads the catalog and staff's
     decisions once, so it can go through many names.
 
-    Stricter than ``resolve_insurance_company_by_name``, which takes the first
-    of several companies: what this finds is stored, so when several fit, staff
-    decide.
+    Stricter than ``resolve_insurance_company_by_name``: what this finds is
+    stored, so staff decide when several companies fit, or when only a
+    company's ``regex`` does. The patterns are written to find a company in a
+    whole letter, and in a short name they also fit others: "Blue Cross Blue
+    Shield of West Virginia" fits only CareFirst's.
     """
 
     def __init__(self) -> None:
@@ -226,7 +228,7 @@ class CompanyMatcher:
         for index in (self._by_name, self._by_alt_name):
             if key in index:
                 return self._only(index[key])
-        return self._only({company.pk for company in regex_companies_for_name(name)})
+        return None  # Any pattern it fits is among the suggestions.
 
     def _only(self, company_ids: set[int]) -> Optional[InsuranceCompany]:
         return (
