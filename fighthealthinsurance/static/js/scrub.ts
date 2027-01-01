@@ -2,7 +2,9 @@ import { storeLocal, storeTextareaLocal, getLocalStorageItemWithTTL, setLocalSto
 
 import { type OnDeviceRead, containsNormalised, isAdvancedOCREnabled, recognize } from "./scrub_ocr";
 
-import { clean } from "./scrub_scrub";
+import { letterAsRead, setupRemoval, takeOutDetails, whileAdding, withDetailsPutBack } from "./personal_details";
+
+import { setupSubmitBar } from "./submit_bar";
 
 import { fillDetailsFromLetter, watchLetterForDetails } from "./letter_details";
 
@@ -141,7 +143,7 @@ const recognizeEvent = async function (evt: Event) {
   // message their typing had just cleared.
   const textarea = document.getElementById("denial_text") as HTMLTextAreaElement;
   // Whatever reached the box without an input event since the last look
-  // (a Remove PII pass, a script) is absorbed before the baseline is taken,
+  // (a script) is absorbed before the baseline is taken,
   // so the first keystroke during this pass is diffed against the box as it
   // really is (page check: a stale baseline marked the chunk dirty).
   syncTracker(textarea.value);
@@ -164,7 +166,9 @@ const recognizeEvent = async function (evt: Event) {
     // so the append lands on positions that are current.
     syncTracker(textarea.value);
     const wasLength = textarea.value.length;
-    addText(text);
+    whileAdding(() => {
+      addText(text);
+    });
     noteProgrammaticAppend(chunk, wasLength, textarea.value);
     pieces.push({ text, read });
   };
@@ -201,10 +205,12 @@ const recognizeEvent = async function (evt: Event) {
   // on-device model still run if the fill fails.
   if (ocrChars > 0) {
     try {
-      fillDetailsFromLetter(textarea.value, setLocalStorageItemWithTTL);
+      fillDetailsFromLetter(letterAsRead(textarea), setLocalStorageItemWithTTL);
     } catch (error) {
       noteAboutYouNotFilled(error);
     }
+    // Then what the fields hold comes out of what was just read.
+    takeOutDetails();
   }
 
   // The on-device model, if the person turned it on, reads after the standard
@@ -339,8 +345,7 @@ function noteProgrammaticAppend(chunk: TrackedChunk, wasLength: number, value: s
 
 // Brings the tracker up to date with the box. Called from the input
 // listener, and again before every decision, because not every write comes
-// through an input event: the Remove PII button assigns the value directly
-// (review). Whatever changed since the last look is treated as one
+// through an input event (review). Whatever changed since the last look is treated as one
 // contiguous replacement and counted as the person's edit.
 function syncTracker(value: string): void {
   const previous = lastKnownValue;
@@ -387,6 +392,25 @@ function syncTracker(value: string): void {
       chunk.dirty = true;
     }
   });
+}
+
+// Taking personal details out, and putting them back, is neither the
+// person's edit nor new text: a chunk it happens inside grows or shrinks with
+// it and is still that chunk. The model's pass puts them back before it
+// compares (withDetailsPutBack), so it finds the text it left.
+function noteDetailsEdit(start: number, end: number, length: number, value: string): void {
+  const delta = length - (end - start);
+  trackedChunks.forEach((chunk) => {
+    if (end <= chunk.start) {
+      chunk.start += delta;
+      chunk.end += delta;
+    } else if (start >= chunk.start && end <= chunk.end) {
+      chunk.end += delta;
+    } else if (start < chunk.end) {
+      chunk.dirty = true;
+    }
+  });
+  lastKnownValue = value;
 }
 
 // Every input event counts as the person's edit, whether or not the value
@@ -661,7 +685,7 @@ async function improveWithOnDeviceModel(
     const placed = trackRange(start, start + applied.length);
     onDeviceStatus("Replaced with the on-device model's reading.", {
       label: "Undo",
-      run: () => {
+      run: () => withDetailsPutBack(() => {
         if (selection !== latestOcrSelection) {
           clearOnDeviceStatus();
           return;
@@ -675,13 +699,13 @@ async function improveWithOnDeviceModel(
         }
         setValue(current.slice(0, placed.start) + restore + current.slice(placed.end));
         onDeviceStatus("Back to the standard reading.");
-      },
+      }),
     });
   };
   const offerAppend = (): void => {
     onDeviceStatus("You changed the text it read, so its reading was not applied.", {
       label: "Add its reading below",
-      run: () => {
+      run: () => withDetailsPutBack(() => {
         if (selection !== latestOcrSelection) {
           clearOnDeviceStatus();
           return;
@@ -691,7 +715,7 @@ async function improveWithOnDeviceModel(
         const appended = separator + Array.from(readings.values()).join("\n\n") + "\n";
         setValue(current + appended);
         undoable(current.length, appended, "");
-      },
+      }),
     });
   };
   const apply = (): void => {
@@ -709,16 +733,21 @@ async function improveWithOnDeviceModel(
     setValue(previous.slice(0, chunk.start) + improvedText + previous.slice(chunk.end));
     undoable(chunk.start, improvedText, standardText);
   };
-  syncTracker(textarea.value);
-  const untouched =
-    userEditsSeen === editsAtStart &&
-    !chunk.dirty &&
-    textarea.value.slice(chunk.start, chunk.end) === standardText;
-  if (untouched) {
-    apply();
-  } else {
-    onDeviceStatus("The on-device model finished reading.", { label: "Use its reading instead", run: apply });
-  }
+  withDetailsPutBack(() => {
+    syncTracker(textarea.value);
+    const untouched =
+      userEditsSeen === editsAtStart &&
+      !chunk.dirty &&
+      textarea.value.slice(chunk.start, chunk.end) === standardText;
+    if (untouched) {
+      apply();
+    } else {
+      onDeviceStatus("The on-device model finished reading.", {
+        label: "Use its reading instead",
+        run: () => withDetailsPutBack(apply),
+      });
+    }
+  });
 }
 
 // The About you fill is a convenience, so a failure in it is noted and the
@@ -785,12 +814,12 @@ function setupScrub(): void {
   // After both restores, so what this browser kept for About you is in its
   // fields first and is never written over. A pasted letter, or one the
   // server put in the box, fills only the fields still empty. Whatever goes
-  // wrong in that fill, the upload, Remove personal details and the submit
-  // check below are still wired up.
+  // wrong in that fill, the upload, the removal of personal details and the
+  // submit check below are still wired up.
   const letterBox = document.getElementById("denial_text") as HTMLTextAreaElement | null;
   if (letterBox != null) {
     try {
-      watchLetterForDetails(letterBox, setLocalStorageItemWithTTL);
+      watchLetterForDetails(letterBox, setLocalStorageItemWithTTL, letterAsRead);
     } catch (error) {
       noteAboutYouNotFilled(error);
     }
@@ -802,13 +831,15 @@ function setupScrub(): void {
   if (elm != null) {
     elm.addEventListener("change", recognizeEvent);
   }
-  const scrub = document.getElementById("scrub");
-  if (scrub != null) {
-    scrub.onclick = clean;
-  }
-  const scrub2 = document.getElementById("scrub-2");
-  if (scrub2 != null) {
-    scrub2.onclick = clean;
+  // After the restores and the fill, so what is in About you already comes
+  // out of a letter that is already here.
+  if (letterBox != null) {
+    try {
+      setupRemoval(letterBox, noteDetailsEdit);
+    } catch (error) {
+      // Only the kind of error: the letter is in play here.
+      console.warn("scrub: personal details not removed:", error instanceof Error ? error.name : typeof error);
+    }
   }
   const form = document.getElementById(
     "fuck_health_insurance_form",
@@ -821,6 +852,7 @@ function setupScrub(): void {
     form.pii.addEventListener("input", hideErrorMessages);
     form.email.addEventListener("input", hideErrorMessages);
     form.denial_text.addEventListener("input", hideErrorMessages);
+    setupSubmitBar();
     focusFirstRefusedField(form);
   } else {
     console.log("Missing form?!?");

@@ -496,7 +496,7 @@ def test_nothing_is_logged_sent_or_navigated(compiled, arrive):
 WIRED = {
     "upload": 1,
     "paste": 1,
-    "removePersonalDetails": True,
+    "removal": 1,
     "submitCheck": 1,
 }
 
@@ -546,7 +546,8 @@ def test_the_page_with_working_storage_fills_and_remembers(compiled):
     assert result["wired"] == WIRED
     assert result["remembering"] is True
     assert result["fields"] == JORDAN
-    assert set(result["stored"]) == set(FILLABLE)
+    # And the letter without them, with the name its greeting gave.
+    assert set(result["stored"]) == {*FILLABLE, "denial_text", "name"}
 
 
 @needs_node
@@ -600,7 +601,7 @@ def test_a_broken_fill_never_stops_the_page(compiled):
     # Everything but the fill's own paste listener, which is what broke.
     assert result["wired"] == dict(WIRED, paste=0)
     assert result["fields"] == EMPTY
-    assert result["box"] == TYPICAL_LETTER + as_read(PDF_LETTER)
+    assert result["asRead"] == TYPICAL_LETTER + as_read(PDF_LETTER)
     warning = ["warn", "scrub: About you was not filled from the letter:", "TypeError"]
     # Once on load, once after the file was read.
     warned = [entry for entry in result["logs"] if entry[0] == "warn"]
@@ -677,8 +678,8 @@ def test_a_text_pdf_keeps_its_lines_and_fills_about_you(compiled):
     columns shows in the box as a tab."""
     result = run(compiled, page=True, pdf=[pdf_page(PDF_LETTER)])
     assert result["setupError"] is None
-    assert "Member ID: XYZ000000\tGroup number: 00000\n" in result["box"]
-    assert result["box"] == as_read(PDF_LETTER)
+    assert "Member ID: XYZ000000\tGroup number: 00000\n" in result["asRead"]
+    assert result["asRead"] == as_read(PDF_LETTER)
     assert result["fields"] == JORDAN
     assert hinted(result) == set(FILLABLE)
 
@@ -692,7 +693,7 @@ def test_a_right_column_on_the_street_line_is_not_part_of_the_street(compiled):
         "123 Sample Street\n", "123 Sample Street        Member ID: XYZ000000\n"
     )
     result = run(compiled, page=True, pdf=[pdf_page(letter)])
-    assert "123 Sample Street\tMember ID: XYZ000000\n" in result["box"]
+    assert "123 Sample Street\tMember ID: XYZ000000\n" in result["asRead"]
     assert result["fields"] == JORDAN
 
 
@@ -709,7 +710,7 @@ def test_a_member_name_label_with_a_right_column_fills_the_name(compiled):
         "You can appeal this decision within 180 days of this letter.\n"
     )
     result = run(compiled, page=True, pdf=[pdf_page(letter)])
-    assert "Member name: Jordan Example\tService Date: 09/01/2026\n" in result["box"]
+    assert "Member name: Jordan Example\tService Date: 09/01/2026\n" in result["asRead"]
     assert result["fields"] == JORDAN_NAME_ONLY
 
 
@@ -747,7 +748,7 @@ def test_a_heading_in_a_right_column_keeps_the_block_under_it_out(compiled):
         text_run(FINDING, 570, height=11, width=366.2),
     ]
     result = run(compiled, page=True, pdf=[page])
-    assert "Member ID: XYZ000000\tServices for:\nJordan Example\n" in result["box"]
+    assert "Member ID: XYZ000000\tServices for:\nJordan Example\n" in result["asRead"]
     assert result["fields"] == JORDAN_NAME_ONLY
 
 
@@ -777,7 +778,7 @@ def test_a_zip_two_monospaced_spaces_past_the_state_is_read(compiled):
         courier_run("You can appeal this decision within 180 days.", 608),
     ]
     result = run(compiled, page=True, pdf=[page])
-    assert "Springfield, IL\t62701\n" in result["box"]
+    assert "Springfield, IL\t62701\n" in result["asRead"]
     assert result["fields"] == JORDAN
 
 
@@ -796,9 +797,7 @@ def test_remove_personal_details_finds_a_street_the_letter_splits(compiled):
         page=True,
         typed=typed,
         letter=APARTMENT_LETTER,
-        removePersonalDetails=True,
     )
-    assert result["removeError"] is None
     assert "{{ADDRESS}}" in result["box"]
     assert "Sample Street" not in result["box"]
     assert "Apt 4B" not in result["box"]
@@ -1149,13 +1148,13 @@ def test_the_page_watches_the_box_after_both_restores():
     """What this browser kept for About you is in its fields before the
     letter is looked at, so it is never written over."""
     setup = _js_function((JS / "scrub.ts").read_text(), "function setupScrub")
-    watch = setup.index("watchLetterForDetails(letterBox, setLocalStorageItemWithTTL);")
+    watch = setup.index("watchLetterForDetails(letterBox, setLocalStorageItemWithTTL, letterAsRead);")
     assert setup.index("nodes.forEach(handleStorage);") < watch, setup
     assert setup.index("textareas.forEach") < watch, setup
     # And before the file button, Remove personal details and the submit
     # check, which a failed fill must not keep from being wired up.
     assert re.search(
-        r"try \{\s*watchLetterForDetails\(letterBox, setLocalStorageItemWithTTL\);"
+        r"try \{\s*watchLetterForDetails\(letterBox, setLocalStorageItemWithTTL, letterAsRead\);"
         r"\s*\} catch",
         setup,
     ), setup
@@ -1164,7 +1163,7 @@ def test_the_page_watches_the_box_after_both_restores():
 def test_a_file_read_here_fills_once_its_current_selection_is_done():
     reader = _js_function((JS / "scrub.ts").read_text(), "const recognizeEvent")
     fill = reader.index(
-        "fillDetailsFromLetter(textarea.value, setLocalStorageItemWithTTL);"
+        "fillDetailsFromLetter(letterAsRead(textarea), setLocalStorageItemWithTTL);"
     )
     assert reader.index("endOcr(selection);") < fill, reader
     superseded = reader.index("if (selection !== latestOcrSelection) {")
@@ -1211,7 +1210,16 @@ class TheFakePageIsTheIntakePageTest(TestCase):
         and the four boxes the submit check reads, by the ids and names the
         script looks for."""
         driver = DRIVER.read_text()
-        for control in ("uploader", "scrub-2", "persistence_enabled"):
+        for control in (
+            "uploader",
+            "personal_details_status",
+            "personal_details_review",
+            "personal_details_panel",
+            "personal_details_title",
+            "personal_details_list",
+            "personal_details_close",
+            "persistence_enabled",
+        ):
             with self.subTest(control=control):
                 self.assertEqual(len(self.soup.find_all(id=control)), 1)
                 self.assertIn(f'id="{control}"', driver)

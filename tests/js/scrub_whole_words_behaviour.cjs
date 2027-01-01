@@ -12,7 +12,7 @@
 //        typedValueMatches) put in [[double brackets]], overlapping ones as
 //        one, or null where the value is not looked for
 //   {"remove": {"inputs": [{id, type, value, attrs}, ...], "cases": [[typed, letter], ...]}}
-//        each letter after Remove personal details (scrub_scrub.ts clean),
+//        each letter after Remove personal details (scrub_scrub.ts scrubLetter),
 //        on a page with the intake page's inputs: every one, with the value
 //        the page gives it and its data- attributes ({name: value}), then
 //        {field id: value} typed over them
@@ -139,15 +139,12 @@ if (spec.remove) {
     if (request === 'pdfjs-dist') return {GlobalWorkerOptions: {}};
     return load.call(this, request, ...rest);
   };
-  const {clean} = require(path.join(built, 'scrub_scrub.js'));
-  const box = doc.getElementById('denial_text');
+  const {scrubLetter} = require(path.join(built, 'scrub_scrub.js'));
   const letters = spec.remove.cases.map(([typed, letter]) => {
     for (const {input, value} of inputs) {
       input.value = Object.prototype.hasOwnProperty.call(typed, input.id) ? typed[input.id] : value;
     }
-    box.value = letter;
-    clean();
-    return box.value;
+    return scrubLetter(letter).text;
   });
   process.stdout.write(JSON.stringify({letters, logs}) + '\n');
   process.exit(0);

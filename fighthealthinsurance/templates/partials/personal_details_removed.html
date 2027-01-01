@@ -1,0 +1,17 @@
+{% comment %} How many personal details came out of the letter, and the list of them
+   (personal_details.ts). After the About you fields, which is where the
+   person is as they come out. The list is a popover where the browser has
+   them. Its heading takes the focus when it opens. {% endcomment %}
+<div class="fhi-field-group">
+    <div class="fhi-removed-bar">
+	<span id="personal_details_status" role="status">Nothing removed from your letter yet.</span>
+	<button type="button" id="personal_details_review" class="fhi-button fhi-button-secondary fhi-button-small" hidden>Review</button>
+    </div>
+    <small class="fhi-hint">As you fill these in, we take your name, email, street and ZIP code out of your letter, in your browser. Check the letter for anything we missed, like a member ID or date of birth.</small>
+    <div id="personal_details_panel" class="fhi-removed-panel" role="dialog" aria-labelledby="personal_details_title" hidden>
+	<p class="fhi-removed-heading" id="personal_details_title" tabindex="-1"><strong>Removed from your letter</strong></p>
+	<p class="fhi-hint">The letter we get has placeholders where these were. Your details go back into your finished appeal.</p>
+	<ul id="personal_details_list" class="fhi-removed-list"></ul>
+	<button type="button" id="personal_details_close" class="fhi-button fhi-button-primary fhi-button-small">Done</button>
+    </div>
+</div>

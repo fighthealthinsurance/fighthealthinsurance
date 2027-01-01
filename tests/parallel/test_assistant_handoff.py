@@ -387,7 +387,7 @@ class HandoffPageTest(TestCase):
         self.assertEqual(box.group(1), LETTER)
         self.assertContains(
             page,
-            "Your assistant filled this in. Check it, remove personal details, "
+            "Your assistant filled this in. Check it, fill in About you, "
             "and submit when ready.",
         )
         self.assertContains(page, "We deleted our copy of what your assistant sent")

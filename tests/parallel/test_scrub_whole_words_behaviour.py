@@ -827,9 +827,7 @@ class RemovePersonalDetailsTest(RemoveOnAPage, TestCase):
 
     def test_what_the_review_found_left_in_comes_out(self):
         """Each of these left a name, an email, a street or a ZIP code in
-        the letter that matching anywhere took out. The greeting rule reads
-        what main's did ("Dear Jos"), so the "é" it leaves stays, as on main;
-        the last name after it comes out."""
+        the letter that matching anywhere took out."""
         self.assert_removed(
             [
                 (
@@ -850,12 +848,12 @@ class RemovePersonalDetailsTest(RemoveOnAPage, TestCase):
                 (
                     {"store_fname": "José", "store_lname": "O'Neill"},
                     "Dear José O'Neill",
-                    "Dear {{FIRST_NAME}} {{LAST_NAME}}é {{LAST_NAME}}",
+                    "Dear {{FIRST_NAME}} {{LAST_NAME}}",
                 ),
                 (
                     {"store_fname": "José", "store_lname": "Smith-Jones"},
                     "Dear José Smith-Jones",
-                    "Dear {{FIRST_NAME}} {{LAST_NAME}}é {{LAST_NAME}}",
+                    "Dear {{FIRST_NAME}} {{LAST_NAME}}",
                 ),
                 (
                     {"store_zip": "62701 1234"},

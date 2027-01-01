@@ -45,7 +45,11 @@
 //    inside a longer one. A match with a word edge inside it ("283 24th St"
 //    in "283 24th Street", "Smith-Jones" in "Smith-Joneses") or with a
 //    letter of a script without capitals in it is held to it in full. That
-//    covers main's label rules too ("Dear Bob Roe" with nothing typed).
+//    covers what main's label rules found after the label too ("Bob Roe" in
+//    "Dear Bob Roe" with nothing typed), but for words that are nobody's
+//    name (NOBODYS: "the patient has", "Dear Mr"), "patient" as the end of
+//    "inpatient" or "outpatient", and an ID with no digit in it ("the group
+//    number on"). The label itself main wrote anew and the branch leaves.
 //    Matches from a value nobody typed (main also took the tick boxes'
 //    "checked" out) are not held to this.
 // 2. Nothing main kept is taken out, but the rest of a word a value of more
@@ -58,9 +62,10 @@
 //    personal details lost a value that an earlier one had broken up, so
 //    this is main's matching rather than what main's chat took out); or it
 //    must be the rest of the word that such a match of a value of more than
-//    one word starts or ends inside, between the match and that word's own
-//    end, and nothing past it. And of every word of that text the branch's
-//    typed values took a character out of, they took out the whole word.
+//    one word, or main's own match after a label, starts or ends inside,
+//    between the match and that word's own end, and nothing past it. And of
+//    every word of that text the branch's typed values took a character out
+//    of, they took out the whole word.
 // 3. No placeholder of the site is written into. The branch never replaces
 //    a character of a site placeholder ({{UPPER_CASE}} and the mixed-case
 //    ones the code writes, listed in SITE_PLACEHOLDER), one already in the
@@ -115,8 +120,15 @@ Module._load = function (request, ...rest) {
 };
 
 function scrubbersIn(dir) {
+  const {clean, scrubLetter} = require(path.join(dir, 'scrub_scrub.js'));
   return {
-    clean: require(path.join(dir, 'scrub_scrub.js')).clean,
+    // Main's reads and writes the letter box; the branch's is handed the
+    // letter and gives it back.
+    clean:
+      clean ||
+      (() => {
+        box.value = scrubLetter(box.value).text;
+      }),
     chat: require(path.join(dir, 'user_info_storage.js')).scrubPersonalInfo,
   };
 }
@@ -124,11 +136,8 @@ const main = scrubbersIn(spec.main);
 // Main's label rules ("Dear", "Patient:", ...), read out of its compiled
 // scrubber: each is new RegExp("<source>", "gmi").
 const MAIN_LABEL_SOURCES = new Set();
-// The label rules' sources, main's and the branch's (the branch only keeps a
-// label from eating a placeholder's braces), so both runs' label steps are
-// told apart from the typed values'.
-for (const dir of [spec.main, ...(spec.branch !== 'main' && spec.branch !== 'identity' ? [spec.branch] : [])]) {
-  const compiled = require('fs').readFileSync(path.join(dir, 'scrub_scrub.js'), 'utf8');
+{
+  const compiled = require('fs').readFileSync(path.join(spec.main, 'scrub_scrub.js'), 'utf8');
   const rule = /new RegExp\(("(?:[^"\\]|\\.)*"), "gmi"\)/g;
   let m;
   while ((m = rule.exec(compiled)) !== null) {
@@ -482,7 +491,9 @@ const MEDICAL = [
   'Mesalamine was denied.',
   'Christopher Roe, MD',
   "don't wait",
-  'the inpatient stay and outpatient services',
+  // Ends in a period: main's match on "outpatient services" would otherwise
+  // eat the start of a label run on after it, which the branch now reads.
+  'the inpatient stay and outpatient services.',
   'Smith-Jones Clinic',
   "O'Neill Hospital",
   'Day surgery',
@@ -768,6 +779,45 @@ function runChat(scrubbers, typed, letter) {
   return stopTracking(out);
 }
 
+// Words after a label in the corpus that are nobody's name.
+const NOBODYS = new Set(
+  ('a an and appeals are as been claim days department did does dr for group had has have health here id in is man medical ' +
+    'medicare member members mr mrs ms mx name names not of on or patient patients plan policy right same services stay ' +
+    'subscriber the this to type under was we were with you your').split(' '),
+);
+// At the end of a word too: "JoePatient".
+const LABEL_WORDS = /(?:patients?|patents?|member|dear|subscriber|group|^id|^number)$/i;
+
+// A label a scan ran together with the ID before it ("G12345Patient: Ann"):
+// the ID ends where the label starts.
+const ID_THEN_LABEL = /\d[a-z0-9]*?(?=group|subscriber|member|patient|dear)/i;
+
+// The words of the letter these characters are in that a label rule is held
+// to: not the label, nor what is nobody's.
+function namedAfterALabel(letter, map, taken, change) {
+  // The end of another word ("impatient", "INPATIENT", "endear"), not a
+  // label run together with what came before it ("G12345Patient:").
+  const before = letter.slice(0, change.firstOrigin);
+  if (/^(?:patient|dear|member)/i.test(change.matched)) {
+    if (/(?:in|out)$/i.test(before)) return [];
+    if (/\p{Script=Latin}$/u.test(before) && !/^[A-Z][a-z]/.test(letter.slice(change.firstOrigin))) return [];
+  }
+  const isId = /^(?:subscriber|group)/i.test(change.matched);
+  // "the patient responded": a verb, in lower case.
+  if (/^patients?\s+\p{Ll}+(?:ed|ing)$/iu.test(change.matched) && /\s\p{Ll}+$/u.test(change.matched)) return [];
+  const wordOf = (o) => (map.index[o] < 0 ? '' : letter.slice(map.words[map.index[o]].start, map.words[map.index[o]].end));
+  let inTheLabel = true;
+  return taken.filter((o) => {
+    const word = wordOf(o);
+    inTheLabel = inTheLabel && LABEL_WORDS.test(word.replace(/^_/, ''));
+    if (isId && map.index[o] >= 0) {
+      const joined = ID_THEN_LABEL.exec(word);
+      if (joined && o - map.words[map.index[o]].start >= joined.index + joined[0].length) return false;
+    }
+    return !inTheLabel && !(isId ? !/\d/.test(word) : NOBODYS.has(word.toLowerCase()));
+  });
+}
+
 function untouched(letter) {
   return {
     letter,
@@ -798,6 +848,7 @@ function newCounts() {
     mainMatchesInsideAWord: 0,
     mainMatchesFromUntypedBoxes: 0,
     charactersChecked: 0,
+    mainMatchesInProse: 0,
     charactersMainKeptChecked: 0,
     // Characters main kept that the branch took out as the rest of a word
     // a value of more words runs on into.
@@ -823,6 +874,7 @@ function compare(counts, which, typed, typedValues, letter, mainRun, branchRun, 
   const inPlaceholder = placeholderIds(letter);
   const map = wordMap(letter);
   const held = lettersDigitsAndMarks(letter);
+  const runOn = new Uint8Array(letter.length);
   const describe = () => ({scrubber: which, typed, letter, main: mainRun.text, branch: branchRun.text});
 
   // 1. Nothing main took out is left, but for a match strictly inside one
@@ -831,9 +883,19 @@ function compare(counts, which, typed, typedValues, letter, mainRun, branchRun, 
     const label = MAIN_LABEL_SOURCES.has(s.source);
     const fromTyped = label || typedSources === null || typedSources.has(s.source);
     for (const c of s.changes) {
-      const taken = c.removed.filter((o) => held[o] && !inPlaceholder[o]);
+      let taken = c.removed.filter((o) => held[o] && !inPlaceholder[o]);
       if (taken.length === 0) continue;
       counts.mainMatches++;
+      if (label) {
+        // The rest of the word main cut into, which the branch takes whole.
+        const end = taken[taken.length - 1] + 1;
+        if (!edgeAt(map, end)) for (let k = end; k < map.words[map.index[end]].end; k++) runOn[k] = 1;
+        taken = namedAfterALabel(letter, map, taken, c);
+        if (taken.length === 0) {
+          counts.mainMatchesInProse++;
+          continue;
+        }
+      }
       if (!fromTyped) {
         counts.mainMatchesFromUntypedBoxes++;
         continue;
@@ -873,7 +935,6 @@ function compare(counts, which, typed, typedValues, letter, mainRun, branchRun, 
   const searchedMap = wordMap(searched);
   const searchedHeld = lettersDigitsAndMarks(searched);
   const inAMatch = new Uint8Array(letter.length);
-  const runOn = new Uint8Array(letter.length);
   const mark = (flags, from, to) => {
     for (let k = from; k < to; k++) if (searchedOrigin[k] >= 0) flags[searchedOrigin[k]] = 1;
   };
@@ -897,6 +958,22 @@ function compare(counts, which, typed, typedValues, letter, mainRun, branchRun, 
       if (several && !edgeAt(searchedMap, end)) {
         mark(runOn, end, searchedMap.words[searchedMap.index[end]].end);
       }
+    }
+  }
+  // What main's label rules find in the letter, with the rest of the word:
+  // one that an earlier rule of main's had broken up ("Dear Bob Group ID: 5")
+  // is no less a label.
+  for (const source of MAIN_LABEL_SOURCES) {
+    const re = new RegExp(source, 'gmi');
+    let m;
+    while ((m = re.exec(letter)) !== null) {
+      const end = m.index + m[0].length;
+      re.lastIndex = m.index + 1;
+      // "Group ID: XYZ 123-45", of which main took "XYZ".
+      const rest = /^(?:group|subscriber)/i.test(m[0]) && /\b[A-Z]{1,4}$/i.test(m[0]) && /^[ \/-][A-Z0-9]*\d[A-Z0-9]*/i.exec(letter.slice(end));
+      if (rest) for (let k = end; k < end + rest[0].length; k++) runOn[k] = 1;
+      for (let k = m.index; k < end; k++) inAMatch[k] = 1;
+      if (!edgeAt(map, end)) for (let k = end; k < map.words[map.index[end]].end; k++) runOn[k] = 1;
     }
   }
   const tookOut = [];
@@ -930,7 +1007,7 @@ function compare(counts, which, typed, typedValues, letter, mainRun, branchRun, 
       }
       if (!touched) continue;
       counts.wordsTakenOutByTypedValues++;
-      if (!whole) {
+      if (!whole && !ID_THEN_LABEL.test(s.before.slice(w.start, w.end))) {
         violation(counts, 'took out part of a word', Object.assign(describe(), {
           word: s.before.slice(w.start, w.end),
         }));

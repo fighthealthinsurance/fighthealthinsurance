@@ -30,7 +30,7 @@ def _shared() -> str:
 
 def test_the_scrubber_stores_through_the_shared_helper():
     src = _scrubber()
-    assert "setLocalStorageItemWithTTL(scrubRegex[i][1], match[1]);" in src, (
+    assert "setLocalStorageItemWithTTL(scrubRegex[i][1], text.slice(span[0], span[1]));" in src, (
         "the scrubber no longer stores through the helper that honours the setting"
     )
     assert not re.search(r"localStorage\.setItem", src), (

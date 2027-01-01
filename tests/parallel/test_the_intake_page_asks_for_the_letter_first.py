@@ -162,7 +162,7 @@ class TheIntakePageAsksForTheLetterFirstTest(TestCase):
         letter, about, policies, optional = (self._heading(step) for step in STEPS)
         groups = [
             (letter, ("uploader", "ocr_in_progress", "denial_text")),
-            (about, IDENTITY_FIELDS + ("scrub-2",)),
+            (about, IDENTITY_FIELDS + ("personal_details_status",)),
             (policies, AGREEMENTS),
             (optional, OPTIONAL),
         ]
