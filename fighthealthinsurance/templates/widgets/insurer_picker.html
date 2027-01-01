@@ -1,0 +1,22 @@
+{% comment %}form_utils.InsurerPicker: the likeliest companies, then the whole list under "Another company", which the stylesheet shows only while that is ticked (the plan picker's follow-up rule).{% endcomment %}{% if widget.rows %}
+<div id="{{ widget.base_id }}" class="fhi-plan-picker" role="radiogroup"{% if widget.group_label %} aria-label="{{ widget.group_label }}"{% endif %}{% if widget.group_help %} aria-describedby="{{ widget.base_id }}_helptext"{% endif %}>
+  <div class="fhi-check-list">{% for row in widget.rows %}
+    <div class="fhi-check-row">
+      <input type="radio" name="{{ widget.name }}" value="{{ row.value }}" id="{{ widget.base_id }}_{{ row.value }}" class="fhi-check"{% if row.checked %} checked{% endif %}>
+      <label for="{{ widget.base_id }}_{{ row.value }}">{{ row.label }}</label>
+    </div>{% endfor %}
+    <div class="fhi-check-row">
+      <input type="radio" name="{{ widget.name }}" value="{{ widget.other }}" id="{{ widget.base_id }}_other" class="fhi-check"{% if widget.other_checked %} checked{% endif %}>
+      <label for="{{ widget.base_id }}_other">Another company</label>
+      <div class="fhi-plan-picker-follow-up">
+        <select name="{{ widget.name }}_other" class="{{ widget.attrs.class }}" aria-label="Another company">{% for group_name, group_choices, group_index in widget.optgroups %}{% for option in group_choices %}
+          <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>{% endfor %}{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="fhi-check-row">
+      <input type="radio" name="{{ widget.name }}" value="" id="{{ widget.base_id }}_none" class="fhi-check">
+      <label for="{{ widget.base_id }}_none">It isn't listed, or I'm not sure</label>
+    </div>
+  </div>
+</div>{% else %}{% include "django/forms/widgets/select.html" %}{% endif %}

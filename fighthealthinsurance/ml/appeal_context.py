@@ -449,6 +449,23 @@ ENTITY_TASKS: dict[str, str] = {
 }
 
 
+def insurer_match_task(options: Sequence[str]) -> str:
+    """Which company on our list sent the letter, by number."""
+    listed = "\n".join(f"{i}. {name}" for i, name in enumerate(options, 1))
+    return (
+        "Which company on this list is the health insurer or plan "
+        "administrator that sent the denial letter in <denial_letter>?\n"
+        f"{listed}\n"
+        "Pick one only if the letter itself shows it is that company, for "
+        "example in its name, logo, address or website. Blue Cross and Blue "
+        "Shield plans in different states are different companies. A doctor, "
+        "hospital, pharmacy or employer named in the letter is not the "
+        "insurer. If a plan administrator and a parent company are both "
+        "named, pick the administrator. Output only the number. If it is none "
+        "of these, or you are not sure, output 0."
+    )
+
+
 def stage_task(legacy_system_prompt: Optional[str], instructions: str) -> str:
     """A stage's <current_task>: the instructions its old system prompt
     carried (now that the system prompt is shared), then its own."""

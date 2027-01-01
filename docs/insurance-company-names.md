@@ -18,11 +18,13 @@ A name is linked when it means exactly one company, tried in this order:
 3. a company's name, ignoring punctuation and how "Blue Cross Blue Shield" is
    written
 4. a company's alt name, the same way
+5. either of those without spaces, "of" and plan types: "United Health Care PPO"
+6. a company's `regex`, only when the row's denial letter names that same company
+   and no other insurer
 
-A name that only fits a company's `regex` waits for staff, with that company
-first under "Closest". The patterns are written to find a company in a whole
-letter, so in a short name they also fit others: "Blue Cross Blue Shield of West
-Virginia" fits only CareFirst's.
+Any other name that only fits a `regex` waits for staff, with that company under
+"Closest". The patterns are written to find a company in a whole letter, so in a
+short name they also fit others: "Medicade" fit Medica's.
 
 Left alone:
 
@@ -70,3 +72,18 @@ overwritten by a later fixture entry. For the same reason a match is stored in
 To move a staff-added company into the fixture, keep its id and add the id to
 `PROMOTED_IDS` in `tests/parallel/test_insurance_company_names.py`. The same name
 under a new id breaks the unique name and fails the deploy's `loaddata`.
+
+## At intake
+
+When a letter is read (`DenialCreatorHelper._match_insurance_company`), the
+company it is from is the one the name read from it means, or the only insurer it
+names. A subsidiary counts over its parent: "UMR, a UnitedHealthcare Company" is
+UMR. When that doesn't settle it, a model is asked to pick from the likeliest
+companies, and can answer none of them. A `regex` only makes a company one of
+those choices. With no answer the match stays empty: what is stored addresses the
+appeal and can supply its fax number.
+
+The review page then shows the likeliest companies, the matched one first, with
+the whole list under "Another company". When the person changes the name or the
+company, the other follows it, and the old company's plan and published fax
+number go (`FindNextStepsHelper._settle_insurer`).

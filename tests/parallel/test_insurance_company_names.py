@@ -86,6 +86,20 @@ class NormalizeTest(NamesTestCase):
         self.assert_links("Zenith of Ohio", None)
         self.assertEqual(self.waiting(), {"Zenith of Ohio": 1})
 
+    def test_letter_naming_the_company_a_pattern_fits_links(self):
+        self.assert_links(
+            "Zenith of Ohio", self.zenith, denial_text="Zenith Care denied this."
+        )
+
+    def test_letter_naming_another_company_than_the_pattern_waits(self):
+        self.assert_links(
+            "Zenith of Ohio", None, denial_text="Acme Health denied this."
+        )
+        self.assertEqual(self.waiting(), {"Zenith of Ohio": 1})
+
+    def test_plan_type_and_spacing_do_not_matter(self):
+        self.assert_links("ZenithCare PPO", self.zenith)
+
     def test_company_already_set_is_kept(self):
         self.assert_links("Acme Health", self.zenith, insurance_company_obj=self.zenith)
 

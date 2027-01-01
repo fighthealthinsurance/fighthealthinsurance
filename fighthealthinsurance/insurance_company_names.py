@@ -52,6 +52,23 @@ NOT_NAMES = frozenset(
 #: separate companies use it, so it names none of them. The denial letter may
 #: say which one (CompanyMatcher.read_letter).
 SHARED_BRAND = frozenset({"blue cross", "blue shield", "blue cross blue shield"})
+#: Words after a company's name that don't change which company it is. Not
+#: "co", which is also Colorado.
+PLAN_TYPE_WORDS = frozenset(
+    {"ppo", "hmo", "epo", "pos", "hdhp", "hsa", "inc", "llc", "corp", "company"}
+)
+#: Other names of companies that are also ordinary words in a letter ("parent
+#: or guardian"). One word of up to five letters ("HIP", "SCAN") counts as one.
+ORDINARY_WORDS = frozenset({"guardian", "clover", "devoted", "emblem"})
+
+
+def without_plan_type(key: str) -> str:
+    return " ".join(word for word in key.split() if word not in PLAN_TYPE_WORDS)
+
+
+def is_shared_brand(key: str) -> bool:
+    """Whether ``key`` gives only the Blue Cross Blue Shield brand."""
+    return without_plan_type(key) in SHARED_BRAND
 
 
 #: Rows whose letter was read: the id, and the letter as it was then.
@@ -169,6 +186,22 @@ class LetterReading(NamedTuple):
     company: Optional[InsuranceCompany]
 
 
+class LetterNames(NamedTuple):
+    """The insurers a letter names."""
+
+    #: Those on our list, without one whose subsidiary is named too: "UMR, a
+    #: UnitedHealthcare company" is UMR's letter.
+    companies: tuple[InsuranceCompany, ...] = ()
+    #: Blue Cross or Blue Shield companies we don't have.
+    unlisted: tuple[str, ...] = ()
+
+    @property
+    def only(self) -> Optional[InsuranceCompany]:
+        if len(self.companies) == 1 and not self.unlisted:
+            return self.companies[0]
+        return None
+
+
 class Decision(NamedTuple):
     """What staff decided about a name; the defaults mean nothing yet."""
 
@@ -197,11 +230,17 @@ class CompanyMatcher:
         }
         self._by_name: dict[str, set[int]] = defaultdict(set)
         self._by_alt_name: dict[str, set[int]] = defaultdict(set)
+        # Without spaces, "of" or plan types: "United Health Care PPO".
+        self._by_loose_name: dict[str, set[int]] = defaultdict(set)
         for company in self.companies.values():
             self._by_name[name_key(company.name)].add(company.pk)
             for alt_name in company.alt_names.splitlines():
                 if key := name_key(alt_name):
                     self._by_alt_name[key].add(company.pk)
+        for index in (self._by_name, self._by_alt_name):
+            for key, company_ids in index.items():
+                if not is_shared_brand(key):
+                    self._by_loose_name[self._loose(key)] |= company_ids
         self._decisions = {
             key: Decision(*decision)
             for key, *decision in InsuranceCompanyNameReview.objects.values_list(
@@ -216,7 +255,7 @@ class CompanyMatcher:
     def match(self, name: str) -> Optional[InsuranceCompany]:
         key = name_key(name)
         decision = self.decision(key)
-        if key in NOT_NAMES or key in SHARED_BRAND:
+        if key in NOT_NAMES or is_shared_brand(key):
             return None
         if decision.ignored or decision.undone:
             return None
@@ -228,7 +267,13 @@ class CompanyMatcher:
         for index in (self._by_name, self._by_alt_name):
             if key in index:
                 return self._only(index[key])
-        return None  # Any pattern it fits is among the suggestions.
+        # A name that only fits a pattern is left to suggestions.
+        return self._only(self._by_loose_name.get(self._loose(key), set()))
+
+    @staticmethod
+    def _loose(key: str) -> str:
+        words = without_plan_type(key).split()
+        return "".join(word for word in words if word != "of")
 
     def _only(self, company_ids: set[int]) -> Optional[InsuranceCompany]:
         return (
@@ -242,6 +287,11 @@ class CompanyMatcher:
         one it names, on our list or "Blue Cross of" some state, or None when
         it names none or several. The brand alone says nothing, so it neither
         counts nor stands in the way."""
+        found = self._blue_readings(letter)
+        return found[0] if len(found) == 1 else None
+
+    def _blue_readings(self, letter: str) -> list[LetterReading]:
+        """Each Blue Cross or Blue Shield company ``letter`` names."""
         found: dict[Any, LetterReading] = {}
         # Matched as the letter spells it: "Anthem Blue Cross and Blue Shield"
         # and "Anthem Blue Cross Blue Shield" are two companies on our list.
@@ -254,7 +304,64 @@ class CompanyMatcher:
                 company.pk if company is not None else name,
                 LetterReading(name.title().replace(" Of ", " of "), company),
             )
-        return next(iter(found.values())) if len(found) == 1 else None
+        return list(found.values())
+
+    def names_in(self, letter: str) -> LetterNames:
+        """The insurers ``letter`` names outright: by a name or alt name on
+        our list, written as a name, or as a Blue Cross company."""
+        found: dict[int, InsuranceCompany] = {}
+        for mention in self._other_names.finditer(letter):
+            words = re.findall(r"[^\W_]+", mention.group())
+            # "your coordinated care" is not Coordinated Care.
+            if all(not word[0].islower() for word in words):
+                company = self.match(mention.group())
+                if company is not None:
+                    found[company.pk] = company
+        unlisted = []
+        for reading in self._blue_readings(letter):
+            if reading.company is not None:
+                found[reading.company.pk] = reading.company
+            else:
+                unlisted.append(reading.name)
+        parents = {pk for company in found.values() for pk in self._parents(company)}
+        return LetterNames(
+            tuple(company for pk, company in found.items() if pk not in parents),
+            tuple(unlisted),
+        )
+
+    def _parents(self, company: InsuranceCompany) -> set[int]:
+        parents: set[int] = set()
+        parent = company.parent_company_id
+        while parent is not None and parent not in parents | {company.pk}:
+            parents.add(parent)
+            above = self.companies.get(parent)
+            parent = above.parent_company_id if above is not None else None
+        return parents
+
+    def is_part_of(self, company: InsuranceCompany, parent: InsuranceCompany) -> bool:
+        return parent.pk in self._parents(company)
+
+    @cached_property
+    def _other_names(self) -> re.Pattern[str]:
+        """Finds the listed names other than Blue Cross and Blue Shield ones
+        (``_blue_names``), the longest first."""
+        names = set(self._by_name) | {
+            key
+            for key in self._by_alt_name
+            if " " in key or (len(key) > 5 and key not in ORDINARY_WORDS)
+        }
+        longest_first = sorted(
+            (key for key in names if key and not re.search(r"\bblue\b|bcbs", key)),
+            key=lambda key: (-len(key), key),
+        )
+        return re.compile(
+            r"\b(?:"
+            + "|".join(
+                r"[\W_]{0,3}".join(map(re.escape, key.split())) for key in longest_first
+            )
+            + r"|(?!))\b",
+            re.IGNORECASE,
+        )
 
     def is_blue_name(self, key: str) -> bool:
         """Whether ``key`` is a name ``read_letter`` can find, so made only of
@@ -296,16 +403,78 @@ class CompanyMatcher:
             rf"|(?:{listed_or}(?!))(?:{of_place})?)\b(?! city\b)"
         )
 
-    def suggestions(self, name: str, limit: int = 5) -> list[InsuranceCompany]:
-        """The companies ``name`` most likely means, for staff to choose from:
-        those whose pattern it fits, then those with the closest names."""
+    def suggestions(
+        self, name: str, limit: int = 5, letter: str = "", state: str = ""
+    ) -> list[InsuranceCompany]:
+        """The companies ``name`` most likely means, for a person or a model to
+        choose from, likeliest first: the one it is a name of, those
+        ``letter`` names, the Blue Cross companies of ``state`` when it gives
+        only the brand, those whose pattern it fits, those with the closest
+        names, and those whose pattern the letter fits."""
         key = name_key(name)
-        found = {company.pk for company in regex_companies_for_name(name)}
-        ordered = [pk for pk in self.companies if pk in found]
-        known = {**self._by_alt_name, **self._by_name}
-        for close in difflib.get_close_matches(key, known, n=limit, cutoff=0.6):
-            ordered.extend(sorted(known[close]))
-        return [self.companies[pk] for pk in dict.fromkeys(ordered)][:limit]
+        exact = self.match(name)
+        ordered = [exact.pk] if exact is not None else []
+        ordered.extend(company.pk for company in self.names_in(letter).companies)
+        if is_shared_brand(key):
+            ordered.extend(self._blue_companies_of(state))
+        else:
+            ordered.extend(self._fitting(name))
+            known = {**self._by_alt_name, **self._by_name}
+            for close in difflib.get_close_matches(key, known, n=limit, cutoff=0.6):
+                ordered.extend(sorted(known[close]))
+        ordered.extend(self._fitting(letter))
+        return [
+            self.companies[pk] for pk in dict.fromkeys(ordered) if pk in self.companies
+        ][:limit]
+
+    def _fitting(self, text: str) -> list[int]:
+        """The companies whose pattern ``text`` fits, in the catalog's order."""
+        found = {company.pk for company in regex_companies_for_name(text)}
+        return [pk for pk in self.companies if pk in found]
+
+    def _blue_companies_of(self, state: str) -> list[int]:
+        names = {
+            name_key(known.name)
+            for known in get_states_sorted_by_name()
+            if state.strip().casefold()
+            in (known.abbreviation.casefold(), known.name.casefold())
+        }
+        return sorted(
+            {
+                pk
+                for index in (self._by_name, self._by_alt_name)
+                for key, company_ids in index.items()
+                if "blue" in key
+                and any(re.search(rf"\b{re.escape(name)}\b", key) for name in names)
+                for pk in company_ids
+            }
+        )
+
+    def confirmed_by_letter(self, name: str, letter: str) -> Optional[InsuranceCompany]:
+        """The company ``name`` only fits the pattern of, when it is also the
+        one insurer ``letter`` names."""
+        decision = self.decision(name_key(name))
+        if decision.ignored or decision.undone:
+            return None
+        named = self.names_in(letter).only
+        if named is None or named.pk not in self._fitting(name):
+            return None
+        return named
+
+
+def suggestions_for(denial: Denial) -> list[InsuranceCompany]:
+    """The companies to offer on the review page, the one it has first."""
+    matcher = CompanyMatcher()
+    suggested = matcher.suggestions(
+        denial.insurance_company or "",
+        letter=denial.denial_text or "",
+        state=denial.your_state or denial.state or "",
+    )
+    stored = matcher.companies.get(denial.insurance_company_obj_id or 0)
+    if stored is not None:
+        others = [company for company in suggested if company.pk != stored.pk]
+        return [stored, *others][:5]
+    return suggested
 
 
 @dataclass
@@ -314,8 +483,8 @@ class NormalizeResult:
 
     linked_rows: int = 0
     linked_names: int = 0
-    #: Of the linked rows, those that give only the shared Blue Cross Blue
-    #: Shield brand and whose letter names the company.
+    #: Of the linked rows, those whose name doesn't settle the company and
+    #: whose letter does.
     linked_from_letter: int = 0
     #: Rows giving only the brand whose letter doesn't settle it.
     shared_brand_rows: int = 0
@@ -340,7 +509,7 @@ def normalize(apply: bool = False) -> NormalizeResult:
             key = name_key(name)
             if key in NOT_NAMES:
                 continue
-            if key in SHARED_BRAND:
+            if is_shared_brand(key):
                 by_reading: dict[LetterReading, ReadRows] = defaultdict(list)
                 read = 0
                 for pk, letter, reading in _readings(
@@ -368,7 +537,9 @@ def normalize(apply: bool = False) -> NormalizeResult:
                 continue
             company = matcher.match(name)
             if company is None:
-                waiting[key][name] += count
+                linked = _link_confirmed(matcher, source, name, result, apply)
+                if count > linked:
+                    waiting[key][name] += count - linked
                 continue
             if apply:
                 count = _link_as_decided(matcher, key, source, name, company)
@@ -392,6 +563,37 @@ def normalize(apply: bool = False) -> NormalizeResult:
         _file_waiting(waiting, known)
         _forget_unused_decisions(matcher)
     return result
+
+
+def _link_confirmed(
+    matcher: CompanyMatcher,
+    source: NameSource,
+    name: str,
+    result: NormalizeResult,
+    apply: bool,
+) -> int:
+    """Link the rows spelled ``name`` whose letter confirms the company it
+    fits the pattern of. Returns how many."""
+    by_company: dict[int, ReadRows] = defaultdict(list)
+    for pk, letter in source.letters(source.unlinked(), name):
+        confirmed = matcher.confirmed_by_letter(name, letter or "")
+        if confirmed is not None:
+            by_company[confirmed.pk].append((pk, letter))
+    total = 0
+    for company_id, rows in by_company.items():
+        company = matcher.companies[company_id]
+        if apply:
+            linked = _link_as_decided(
+                matcher, name_key(name), source, name, company, rows
+            )
+        else:
+            linked = source.count_linkable(name, company, rows)
+        total += linked
+        if linked:
+            result.companies[company.name] += linked
+    result.linked_rows += total
+    result.linked_from_letter += total
+    return total
 
 
 def _link_as_decided(
@@ -493,7 +695,7 @@ def _read_as(rows: QuerySet[Any], source: NameSource, key: str) -> dict[str, Rea
             if name_key(reading.name) == key
         ]
         for name, _ in source.names(rows)
-        if name_key(name) in SHARED_BRAND
+        if is_shared_brand(name_key(name))
     }
 
 

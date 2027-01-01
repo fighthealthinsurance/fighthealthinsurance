@@ -565,44 +565,14 @@ class ExtractInsuranceCompanyMatchingTests(TestCase):
         )
         self.assertEqual(match, self.empire)
 
-    def test_negative_regex_excludes_match(self):
-        """A company whose positive regex matches but whose negative_regex
-        also fires should be excluded from the regex-fallback matches."""
+    def test_company_only_a_pattern_fits_is_not_matched_without_a_model(self):
         from fighthealthinsurance.common_view_logic import DenialCreatorHelper
 
-        # Carrier whose positive regex matches "kaiser" but whose
-        # negative_regex excludes "foundation health" (a different entity).
-        # When BOTH match, the company must be excluded.
-        excluded = InsuranceCompany.objects.create(
-            name="Kaiser Permanente Test",
-            regex=r"kaiser",
-            negative_regex=r"foundation",
-        )
-        # A second carrier that does match cleanly so we can confirm the
-        # excluded one was actually skipped (vs. just no match).
-        winner = InsuranceCompany.objects.create(
-            name="Other Carrier Test",
-            regex=r"foundation\s*health",
-        )
-
-        # Text where both positive regexes hit, but excluded's negative_regex
-        # also fires. Without negative_regex handling, ``excluded`` would tie
-        # or beat ``winner`` since both regex matches score 60.0.
-        text = "kaiser foundation health denied the claim"
+        InsuranceCompany.objects.create(name="Acme Carrier", regex=r"acme.*denial")
         match = async_to_sync(DenialCreatorHelper._match_insurance_company)(
-            extracted_name=None,
-            denial_text=text,
+            extracted_name=None, denial_text="This is an acme denial letter."
         )
-        self.assertEqual(match, winner)
-        self.assertNotEqual(match, excluded)
-
-        # And confirm the excluded company is matched on a text where
-        # negative_regex does NOT fire.
-        match2 = async_to_sync(DenialCreatorHelper._match_insurance_company)(
-            extracted_name=None,
-            denial_text="kaiser denied my claim",
-        )
-        self.assertEqual(match2, excluded)
+        self.assertIsNone(match)
 
     def test_match_plan_by_regex_takes_precedence_over_state(self):
         from fighthealthinsurance.common_view_logic import DenialCreatorHelper
@@ -709,10 +679,9 @@ class ExtractInsuranceCompanyPropagationTests(TestCase):
         # Existing fax must NOT be overwritten
         self.assertEqual(denial.appeal_fax_number, "555-000-0000")
 
-    def test_resolved_name_set_when_only_regex_matches(self):
-        """When LLM extraction returns nothing but a company is matched via
-        regex fallback, the denial's text ``insurance_company`` field should
-        hold the matched company's canonical name - not None."""
+    def test_resolved_name_set_when_the_model_confirms_a_pattern(self):
+        """When no name is read but a model picks the company whose pattern
+        the letter fits, the text field holds its canonical name."""
         from fighthealthinsurance.common_view_logic import (
             EXTRACTION_OUTCOME_FOUND,
             DenialCreatorHelper,
@@ -733,6 +702,10 @@ class ExtractInsuranceCompanyPropagationTests(TestCase):
             "fighthealthinsurance.common_view_logic.appealGenerator.get_insurance_company",
             new_callable=AsyncMock,
             return_value=None,  # LLM extraction failed
+        ), patch(
+            "fighthealthinsurance.common_view_logic.appealGenerator.choose_insurance_company",
+            new_callable=AsyncMock,
+            return_value=0,
         ):
             result = async_to_sync(DenialCreatorHelper.extract_set_insurance_company)(
                 denial.denial_id

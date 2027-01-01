@@ -2020,6 +2020,8 @@ class FindNextStepsHelper:
         prior_state = denial.your_state or denial.state
         prior_employer = denial.employer_name
         prior_insurer = denial.insurance_company
+        prior_company_id = denial.insurance_company_obj_id
+        prior_plan_id = denial.insurance_plan_obj_id
 
         # Track exactly which fields THIS request assigns so the save below
         # can write only those columns. The old full-row ``denial.save()``
@@ -2127,6 +2129,9 @@ class FindNextStepsHelper:
         elif emptied("insurance_plan_obj", insurance_plan_obj):
             denial.insurance_plan_obj = None
             changed_fields.add("insurance_plan_obj")
+        changed_fields |= cls._settle_insurer(
+            denial, prior_insurer, prior_company_id, prior_plan_id
+        )
         if plan_id:
             denial.plan_id = plan_id
             changed_fields.add("plan_id")
@@ -2388,6 +2393,80 @@ class FindNextStepsHelper:
                 f"find_next_steps({denial.denial_id}): regulator re-run from "
                 "the plan answers failed"
             )
+
+    @staticmethod
+    def _settle_insurer(
+        denial: "Denial",
+        prior_insurer: Optional[str],
+        prior_company_id: Optional[int],
+        prior_plan_id: Optional[int],
+    ) -> set[str]:
+        """Make the insurer's name, its company, the plan and the fax number
+        agree once the person changed the name or picked a company. Sets them
+        on ``denial``, unsaved, and returns the fields it changed.
+
+        The one they changed wins. A plan of the company they moved away from
+        goes, and so does its fax number unless the letter itself gives it.
+        """
+        from fighthealthinsurance.insurance_company_names import CompanyMatcher
+
+        changed: set[str] = set()
+        typed = denial.insurance_company or ""
+        renamed = typed != (prior_insurer or "")
+        picked = denial.insurance_company_obj_id != prior_company_id
+        if not renamed and not picked:
+            return changed
+        matcher = CompanyMatcher()
+        company = matcher.companies.get(denial.insurance_company_obj_id or 0)
+        if picked and company is not None and not renamed:
+            named = matcher.match(typed)
+            if not typed or (named is not None and named.pk != company.pk):
+                denial.insurance_company = company.name
+                changed.add("insurance_company")
+        elif renamed and not picked and typed:
+            named = matcher.match(typed)
+            if company is None:
+                if not denial.cleared_on_review("insurance_company_obj"):
+                    company = named
+            elif DenialCreatorHelper._names_disagree(typed, company.name):
+                company = named
+            denial.insurance_company_obj = company
+            changed.add("insurance_company_obj")
+        if denial.insurance_company_obj_id == prior_company_id:
+            return changed
+
+        plan = denial.insurance_plan_obj
+        if (
+            plan is not None
+            and plan.pk == prior_plan_id
+            and plan.insurance_company_id != denial.insurance_company_obj_id
+        ):
+            denial.insurance_plan_obj = plan = None
+            changed.add("insurance_plan_obj")
+        old = {
+            *InsuranceCompany.objects.filter(pk=prior_company_id or 0).values_list(
+                "appeal_fax_number", flat=True
+            ),
+            *InsurancePlan.objects.filter(pk=prior_plan_id or 0).values_list(
+                "appeal_fax_number", flat=True
+            ),
+        }
+        fax = denial.appeal_fax_number or ""
+        digits = re.sub(r"\D", "", fax)
+        if (
+            fax
+            and fax in old
+            and digits not in re.sub(r"\D", "", denial.denial_text or "")
+        ):
+            fax = ""
+        if not fax:
+            fax = (plan.appeal_fax_number if plan is not None else "") or (
+                company.appeal_fax_number if company is not None else ""
+            )
+        if fax != (denial.appeal_fax_number or ""):
+            denial.appeal_fax_number = fax
+            changed.add("appeal_fax_number")
+        return changed
 
     @staticmethod
     def _note_cleared_on_review(denial: "Denial", field: str) -> None:
@@ -3655,10 +3734,11 @@ class DenialCreatorHelper:
     def _names_disagree(named: Optional[str], theirs: Optional[str]) -> bool:
         """Does the insurer the person wrote disagree with a carrier's name?
 
-        An empty box, or one naming the same carrier, is agreement.
+        An empty box, or one naming the same carrier, is agreement, and "BCBS
+        of Texas" names "Blue Cross Blue Shield of Texas".
         """
-        named = (named or "").strip().lower()
-        theirs = (theirs or "").strip().lower()
+        named = InsuranceCompanyNameReview.key_for(named)
+        theirs = InsuranceCompanyNameReview.key_for(theirs)
         if not named or not theirs:
             return False
         return not (named in theirs or theirs in named)
@@ -4374,113 +4454,58 @@ class DenialCreatorHelper:
 
     @classmethod
     async def _match_insurance_company(
-        cls, extracted_name: Optional[str], denial_text: str
+        cls, extracted_name: Optional[str], denial_text: str, state: str = ""
     ) -> Optional["InsuranceCompany"]:
-        """Find the best InsuranceCompany match for a denial.
+        """The company that sent the letter, or None for the person to pick
+        one on the review page (form_utils.InsurerPicker).
 
-        Tries in order:
-        1. Exact (case-insensitive) match on the LLM-extracted name.
-        2. Specificity-scored substring/alt_name match against the extracted name.
-        3. Regex match against the full denial text using each company's
-           ``regex`` pattern (with ``negative_regex`` exclusion).
-
-        Step 3 is a fallback for when steps 1-2 don't produce a name match
-        (LLM extraction missing, or none of the carriers' names/alt_names
-        appeared in the extracted text). Running it lazily avoids paying the
-        regex-search cost on every extraction.
+        What is stored here addresses the appeal and can supply its fax
+        number, so a company's ``regex`` alone is never enough: it makes the
+        company one of the options a model picks from. The model is asked
+        only when the name read from the letter and the names in it don't
+        settle it.
         """
-        from fighthealthinsurance.models import InsuranceCompany
+        from fighthealthinsurance.insurance_company_names import CompanyMatcher
 
-        # No useful input: nothing to match against.
-        if not extracted_name and not denial_text:
+        def look() -> (
+            tuple[CompanyMatcher, Optional[InsuranceCompany], list[InsuranceCompany]]
+        ):
+            matcher = CompanyMatcher()
+            name = extracted_name or ""
+            return (
+                matcher,
+                matcher.match(name),
+                matcher.suggestions(name, limit=8, letter=denial_text, state=state),
+            )
+
+        matcher: CompanyMatcher
+        by_name: Optional[InsuranceCompany]
+        options: list[InsuranceCompany]
+        matcher, by_name, options = await database_sync_to_async(look)()
+        named = matcher.names_in(denial_text)
+        if by_name is None:
+            if named.only is not None:
+                return named.only
+            if named.unlisted and not named.companies:
+                return None  # A Blue Cross company we don't have.
+        elif all(company.pk == by_name.pk for company in named.companies):
+            return by_name
+        if not options:
             return None
-
-        # 1. Exact match on the LLM-extracted name
-        if extracted_name:
-            matched = await InsuranceCompany.objects.filter(
-                name__iexact=extracted_name
-            ).afirst()
-            if matched:
-                return matched
-
-        # 2. Specificity-scored substring/alt_name match against extracted name.
-        # Cache companies during the iteration so step 3 doesn't have to re-query.
-        # Only fetch the columns we actually use to keep the working set small
-        # even as the routing TextFields grow.
-        matches: list[tuple[InsuranceCompany, float]] = []
-        all_companies: list[InsuranceCompany] = []
-        text_lower = extracted_name.lower() if extracted_name else ""
-
-        # Restrict to the matching-relevant + propagation-relevant columns to
-        # keep working-set size bounded as the routing TextFields grow. The
-        # caller (extract_set_insurance_company) reads ``appeal_fax_number``
-        # off the returned record for propagation; everything else (e.g.
-        # appeal_address) is fetched separately on demand.
-        company_qs = InsuranceCompany.objects.only(
-            "id",
-            "name",
-            "alt_names",
-            "regex",
-            "negative_regex",
-            "appeal_fax_number",
-        )
-        async for company in company_qs:
-            all_companies.append(company)
-            if not text_lower:
-                continue
-            company_lower = company.name.lower()
-
-            if company_lower == text_lower:
-                matches.append((company, 100.0))
-            elif company_lower in text_lower:
-                score = len(company_lower) / len(text_lower) * 90
-                matches.append((company, score))
-            elif text_lower in company_lower:
-                score = len(text_lower) / len(company_lower) * 80
-                matches.append((company, score))
-
-            if company.alt_names:
-                for alt in company.alt_names.split("\n"):
-                    alt = alt.strip().lower()
-                    if not alt:
-                        continue
-                    if alt == text_lower:
-                        matches.append((company, 95.0))
-                    elif alt in text_lower:
-                        score = len(alt) / len(text_lower) * 85
-                        matches.append((company, score))
-                    elif text_lower in alt:
-                        score = len(text_lower) / len(alt) * 75
-                        matches.append((company, score))
-
-        # 3. Regex fallback - only run when name/alt_name matching produced
-        # no candidates. Score 60.0 keeps these below any name-based match.
-        if not matches and denial_text:
-            for company in all_companies:
-                if not company.regex or not company.regex.pattern:
-                    continue
-                try:
-                    if company.regex.search(denial_text):
-                        if (
-                            company.negative_regex
-                            and company.negative_regex.pattern
-                            and company.negative_regex.search(denial_text)
-                        ):
-                            continue
-                        matches.append((company, 60.0))
-                except Exception as e:
-                    logger.opt(exception=True).debug(
-                        f"Error applying regex for company {company.id}: {e}"
-                    )
-
-        if not matches:
-            return None
-        matches.sort(key=lambda x: x[1], reverse=True)
-        best_company, best_score = matches[0]
-        logger.debug(
-            f"Matched '{extracted_name}' to '{best_company.name}' with score {best_score}"
-        )
-        return best_company
+        try:
+            chosen = await appealGenerator.choose_insurance_company(
+                denial_text, [company.name for company in options]
+            )
+        except ExtractionUnavailable:
+            # Nobody to ask: what the names say, a subsidiary over its parent.
+            if (
+                by_name is not None
+                and named.only is not None
+                and matcher.is_part_of(named.only, by_name)
+            ):
+                return named.only
+            return by_name
+        return options[chosen] if chosen is not None else None
 
     @classmethod
     async def _match_insurance_plan(
@@ -4546,13 +4571,12 @@ class DenialCreatorHelper:
                     denial_text=denial.denial_text
                 )
             except ExtractionUnavailable:
-                # The carrier regexes below need no model. Failed is the
+                # The names looked up below need no model. Failed is the
                 # answer only if they find nothing either.
                 reader_failed = True
 
-            # Reject obviously hallucinated names early - but still allow the
-            # regex-based fallback below to run, since a missing/invalid LLM
-            # extraction shouldn't block a known-carrier match.
+            # Reject obviously hallucinated names early - but still look for
+            # the insurer in the letter below.
             extracted_name: Optional[str] = None
             if insurance_company is not None:
                 if (insurance_company in (denial.denial_text or "")) or len(
@@ -4571,6 +4595,7 @@ class DenialCreatorHelper:
                 matched_company = await cls._match_insurance_company(
                     extracted_name=extracted_name,
                     denial_text=denial.denial_text or "",
+                    state=denial.your_state or denial.state or "",
                 )
                 if matched_company:
                     matched_plan = await cls._match_insurance_plan(

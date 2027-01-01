@@ -56,6 +56,7 @@ from loguru import logger
 from PIL import Image
 
 from fighthealthinsurance import (
+    insurance_company_names,
     agent_docs,
     assistant_handoff_views,
     blog,
@@ -2109,6 +2110,9 @@ def review_form(
             "insurance_plan_obj": denial.insurance_plan_obj_id,
             "denial_type_text": denial.denial_type_text,
         }
+    )
+    form.fields["insurance_company_obj"].widget.suggest(
+        company.pk for company in insurance_company_names.suggestions_for(denial)
     )
     form.initial["shown_filled"] = " ".join(
         name for name in core_forms.REVIEW_CLEARABLE_FIELDS if form.initial[name]

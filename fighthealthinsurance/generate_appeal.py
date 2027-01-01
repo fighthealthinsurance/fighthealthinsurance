@@ -2294,72 +2294,18 @@ class AppealGenerator(object):
         if denial_text is None:
             return None
 
-        # Try regex patterns first
-        company_patterns = [
-            r"^([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)\n",
-            r"letterhead:\s*([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)",
-            r"from:\s*([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)",
-        ]
+        # The one insurer the letter names, if it names one.
+        from channels.db import database_sync_to_async
 
-        # Try direct regex matches
-        for pattern in company_patterns:
-            match = re.search(pattern, denial_text, re.IGNORECASE | re.MULTILINE)
-            if match:
-                return match.group(1).strip()
+        from fighthealthinsurance.insurance_company_names import CompanyMatcher
 
-        # Load known companies from database dynamically
-        known_companies: list[str] = []
-        try:
-            from channels.db import database_sync_to_async
+        matcher: CompanyMatcher = await database_sync_to_async(CompanyMatcher)()
+        names = matcher.names_in(denial_text)
+        if names.only is not None:
+            return str(names.only.name)
+        if len(names.unlisted) == 1 and not names.companies:
+            return names.unlisted[0]
 
-            from fighthealthinsurance.models import InsuranceCompany
-
-            # Get all insurance companies from database
-            companies = await database_sync_to_async(
-                lambda: list(InsuranceCompany.objects.values_list("name", "alt_names"))
-            )()
-            for name, alt_names in companies:
-                known_companies.append(name)
-                if alt_names:
-                    # Add alternative names too
-                    for alt_name in alt_names.split("\n"):
-                        alt_name = alt_name.strip()
-                        if alt_name:
-                            known_companies.append(alt_name)
-        except Exception as e:
-            logger.opt(exception=True).debug(
-                f"Failed to load companies from database, using fallback list: {e}"
-            )
-            # Fallback to hardcoded list if database query fails
-            known_companies = [
-                "Aetna",
-                "Anthem",
-                "Blue Cross",
-                "Blue Shield",
-                "Cigna",
-                "Humana",
-                "Kaiser Permanente",
-                "UnitedHealthcare",
-                "United Healthcare",
-                "Centene",
-                "Molina Healthcare",
-                "WellCare",
-                "CVS Health",
-                "Empire BlueCross",
-                "Empire Health",
-            ]
-
-        # Try to find companies in the denial text
-        for company in known_companies:
-            if company in denial_text:
-                # Find the full company name (looking for patterns like "Aetna Health Insurance")
-                pattern = rf"({company}\s+[A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits))"
-                match = re.search(pattern, denial_text, re.IGNORECASE)
-                if match:
-                    return match.group(1).strip()
-                return company
-
-        # If regex fails, use ML models with known companies as context
         models_to_try = ml_router.entity_extract_backends(use_external)
         answered = False
         for model in models_to_try:
@@ -2380,11 +2326,41 @@ class AppealGenerator(object):
             if insurance_company is not None and "UNKNOWN" not in insurance_company:
                 return insurance_company
         if not answered:
-            # Nobody could be asked, or nobody answered: the caller has its
-            # own regexes to fall back on, and reports failed only if those
-            # find nothing either.
+            # Nobody could be asked, or nobody answered. A heading can read
+            # as a name ("Notice of Denial of Medical Coverage"), so these
+            # come last.
+            company_patterns = [
+                r"^([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)\n",
+                r"letterhead:\s*([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)",
+                r"from:\s*([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)",
+            ]
+            for pattern in company_patterns:
+                match = re.search(pattern, denial_text, re.IGNORECASE | re.MULTILINE)
+                if match:
+                    return match.group(1).strip()
             raise ExtractionUnavailable("no model answered get_insurance_company")
         return None
+
+    async def choose_insurance_company(
+        self, denial_text: str, options: list[str], use_external: bool = False
+    ) -> Optional[int]:
+        """Which of ``options`` sent the letter, as an index, or None when a
+        model says it is none of them. Raises ExtractionUnavailable when no
+        model gave an answer."""
+        for model in ml_router.entity_extract_backends(use_external):
+            if not hasattr(model, "choose_insurance_company"):
+                continue
+            try:
+                chosen = await model.choose_insurance_company(denial_text, options)
+            except Exception as e:
+                logger.debug(
+                    f"choose_insurance_company via {model} failed -- "
+                    f"{describe_model_error(e)}"
+                )
+                continue
+            if chosen is not None:
+                return chosen - 1 if chosen else None
+        raise ExtractionUnavailable("no model answered choose_insurance_company")
 
     async def get_plan_id(self, denial_text=None, use_external=False) -> Optional[str]:
         """
