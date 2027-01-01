@@ -10,9 +10,11 @@ from django.urls import reverse
 
 from fighthealthinsurance.chat_forms import UserConsentForm
 
+# The note under the box, which says what ticking it shares, describes it.
 CHECKED_CHECKBOX = (
     '<input type="checkbox" name="use_external_models" '
-    'class="fhi-check" id="use_external_models" checked>'
+    'class="fhi-check" id="use_external_models" '
+    'aria-describedby="use_external_models_note" checked>'
 )
 
 

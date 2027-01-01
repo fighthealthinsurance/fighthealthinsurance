@@ -408,7 +408,13 @@ const TypingAnimation: React.FC<{ startTime?: number | null }> = ({ startTime })
 
   return (
     <Box>
-      <span style={{ marginLeft: 4 }}>Typing{dots}</span>
+      {/* Read out once when the assistant starts writing. The dots and the
+          elapsed seconds below change every second, so they stay out of the
+          status region, where each change would be read out again. */}
+      <Box role="status">
+        <span className="fhi-visually-hidden">Assistant is typing</span>
+        <span style={{ marginLeft: 4 }} aria-hidden="true">Typing{dots}</span>
+      </Box>
       {statusMsg && (
         <MantineText size="xs" c="dimmed" mt="xs" style={{ fontStyle: "italic" }}>
           {statusMsg}
@@ -1479,13 +1485,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ defaultProcedure, default
         >
           {/* Messages container with padding and margin for spacing */}
           <Box style={{ marginBottom: 10, marginTop: 10 }}>
-            {state.messages.length === 0 ? (
-              <MantineText ta="center" c="dimmed" mt="xl">
-                No messages yet. Start a conversation!
-              </MantineText>
-            ) : (
-              state.messages.map(renderMessage)
-            )}
+            {/* The conversation, as a log: a screen reader reads each new
+                message as it arrives, without the person leaving the box. */}
+            <div role="log" aria-live="polite">
+              {state.messages.length === 0 ? (
+                <MantineText ta="center" c="dimmed" mt="xl">
+                  No messages yet. Start a conversation!
+                </MantineText>
+              ) : (
+                state.messages.map(renderMessage)
+              )}
+            </div>
 
             {state.isLoading && (
               <Paper
@@ -1597,6 +1607,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ defaultProcedure, default
                         style={{ width: '100%' }}
                         value={""}
                         placeholder={"Assistant is typing..."}
+                        aria-label="Message to the assistant"
                         disabled
                         styles={{
                           input: {
@@ -1615,6 +1626,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ defaultProcedure, default
                       <>
                         <Textarea
                           placeholder={"Type your message..."}
+                          aria-label="Message to the assistant"
                           value={state.input}
                           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                             setState({ ...state, input: e.target.value })

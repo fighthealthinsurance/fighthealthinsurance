@@ -1,0 +1,12 @@
+{% comment %} The list at the top of a form the server sent back: each thing to
+   fix, in page order, linked to its field, in the words under that field.
+   "error_summary" is a list of {"field_id", "text"}; a message with no
+   field_id is about the form as a whole and has no link. A live alert, so
+   it is read out when the page comes back. Draws nothing without errors.
+   {% endcomment %}
+{% if error_summary %}
+<div class="fhi-form-errors" role="alert">
+    <p>Please check these and send the form again:</p>
+    <ul>{% for error in error_summary %}<li>{% if error.field_id %}<a href="#{{ error.field_id }}">{{ error.text }}</a>{% else %}{{ error.text }}{% endif %}</li>{% endfor %}</ul>
+</div>
+{% endif %}

@@ -391,7 +391,9 @@ class EachMessageSitsUnderItsFieldTest(TestCase):
                 with self.subTest(field=field_id):
                     field = self.soup.find(id=field_id)
                     self.assertIsNone(field.get("aria-invalid"))
-                    self.assertIsNone(field.get("aria-describedby"))
+                    # Its hints describe it; none of the messages do yet.
+                    described_by = (field.get("aria-describedby") or "").split()
+                    self.assertFalse(set(described_by) & set(MESSAGES), described_by)
 
 
 class TheFormHoldsEveryControlTest(TestCase):
@@ -469,7 +471,10 @@ class TheServerSendsEachErrorBackByItsFieldTest(TestCase):
                 for field_id in fields:
                     field = soup.find(id=field_id)
                     self.assertEqual(field.get("aria-invalid"), "true")
-                    self.assertEqual(field.get("aria-describedby"), message_id)
+                    # After any hints the field already had.
+                    self.assertEqual(
+                        field.get("aria-describedby").split()[-1], message_id
+                    )
 
     def test_an_email_the_server_cannot_use_is_explained_in_its_own_words(self):
         data = dict(EVERYTHING_BUT_THE_PERSONAL_USE_BOX, personalonly="on")

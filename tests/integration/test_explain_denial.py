@@ -52,8 +52,12 @@ class TestExplainDenialView(TestCase):
         response = self.client.post(self.url, form_data)
         # Should re-render the form with validation error
         self.assertEqual(response.status_code, 200)
-        # TOS is a required field
-        self.assertContains(response, "This field is required", count=1)
+        # TOS is a required field, named in plain words rather than by the
+        # field's name: in the summary at the top and under the box.
+        self.assertContains(
+            response, "Please tick the box to agree to the Terms of Service."
+        )
+        self.assertNotContains(response, "tos_agreement:")
 
     def test_explain_denial_post_missing_privacy_policy(self):
         """Test POST without privacy policy agreement fails validation."""
@@ -68,7 +72,10 @@ class TestExplainDenialView(TestCase):
         response = self.client.post(self.url, form_data)
         # Should re-render the form with validation error
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "This field is required", count=1)
+        self.assertContains(
+            response, "Please tick the box to say you have read the Privacy Policy."
+        )
+        self.assertNotContains(response, "privacy_policy:")
 
     def test_explain_denial_post_valid_data_redirects_to_chat(self):
         """Test POST with valid data renders chat redirect template."""

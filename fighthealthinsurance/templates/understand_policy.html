@@ -1,8 +1,9 @@
 {% extends 'base.html' %}
 {% load static %}
 {% load bundles %}
+{% load field_description %}
 
-{% block title %}Understand My Policy - Fight Health Insurance{% endblock title %}
+{% block title %}{% if error_summary %}Error: {% endif %}Understand My Policy - Fight Health Insurance{% endblock title %}
 {% block metatitle %}Understand My Policy - Fight Health Insurance{% endblock metatitle %}
 {% block metadescription %}Upload your insurance policy document and get AI-powered analysis of coverage, exclusions, and appeal-relevant clauses.{% endblock metadescription %}
 
@@ -37,25 +38,9 @@
         <div class="fhi-card">
             <h2>Upload Your Policy Document</h2>
 
-            {% if form.errors or form.non_field_errors %}
-            <div class="fhi-notice fhi-notice-danger">
-                {% if form.non_field_errors %}
-                    {{ form.non_field_errors }}
-                {% endif %}
-                {% if form.errors %}
-                    <ul>
-                    {% for field, errors in form.errors.items %}
-                        {% for error in errors %}
-                        <li>{{ field }}: {{ error }}</li>
-                        {% endfor %}
-                    {% endfor %}
-                    </ul>
-                {% endif %}
-            </div>
-            {% endif %}
-
             <form class="fhi-stack" method="post" action="{% url 'understand_policy' %}" id="understand_policy_form" enctype="multipart/form-data">
                 {% csrf_token %}
+                {% include "partials/form_error_summary.html" %}
 
                 <!-- Document Upload Section -->
                 <div class="fhi-stack">
@@ -65,30 +50,33 @@
 
                     <div class="fhi-field-group">
                         <label for="document_type" class="fhi-label">Document type (required)</label>
-                        {{ form.document_type }}
-                        <div class="fhi-note">
+                        {{ form.document_type|described_by:"document_type_hint" }}
+                        {% include "partials/field_error.html" with id="id_document_type_error" message=field_messages.document_type errors=field_errors.document_type filled=field_errors.document_type %}
+                        <div class="fhi-note" id="document_type_hint">
                             Select the type of document you're uploading.
                         </div>
                     </div>
 
                     <div class="fhi-field-group">
                         <label for="policy_document" class="fhi-label">Policy document (required)</label>
-                        {{ form.policy_document }}
-                        <div class="fhi-note">
+                        {{ form.policy_document|described_by:"policy_document_hint policy_document_training" }}
+                        {% include "partials/field_error.html" with id="id_policy_document_error" message=field_messages.policy_document errors=field_errors.policy_document filled=field_errors.policy_document %}
+                        <div class="fhi-note" id="policy_document_hint">
                             Upload your document (PDF, DOCX, or TXT — max 20MB).
                         </div>
-                        <div class="fhi-note">
+                        <div class="fhi-note" id="policy_document_training">
                             <strong>Training use:</strong> Your document will be stored encrypted and may be used in de-identified form to train and improve our AI models, helping us better assist patients fighting insurance denials.
                         </div>
                     </div>
 
                     <div class="fhi-field-group">
                         <label for="plan_category" class="fhi-label">What kind of plan is this? (required)</label>
-                        {{ form.plan_category }}
-                        <div class="fhi-note">
+                        {{ form.plan_category|described_by:"plan_category_hint plan_category_regulators" }}
+                        {% include "partials/field_error.html" with id="id_plan_category_error" message=field_messages.plan_category errors=field_errors.plan_category filled=field_errors.plan_category %}
+                        <div class="fhi-note" id="plan_category_hint">
                             Knowing your plan type helps us identify the right regulator and appeal rights. Your plan type affects who oversees your appeals:
                         </div>
-                        <div class="fhi-note">
+                        <div class="fhi-note" id="plan_category_regulators">
                             <strong>ERISA employer plans</strong> &rarr; Dept. of Labor &bull;
                             <strong>ACA Marketplace</strong> &rarr; HHS / State Insurance Dept. &bull;
                             <strong>Medicare</strong> &rarr; CMS &bull;
@@ -99,8 +87,9 @@
 
                     <div class="fhi-field-group">
                         <label for="user_question" class="fhi-label">Your question (optional)</label>
-                        {{ form.user_question }}
-                        <div class="fhi-note">
+                        {{ form.user_question|described_by:"user_question_hint" }}
+                        {% include "partials/field_error.html" with id="id_user_question_error" errors=field_errors.user_question filled=field_errors.user_question %}
+                        <div class="fhi-note" id="user_question_hint">
                             Have a specific question? Enter it here and we'll pay special attention to finding relevant information.
                         </div>
                     </div>
@@ -116,17 +105,20 @@
                     <div class="fhi-cards fhi-cards-roomy">
                         <div class="fhi-field-group">
                             <label for="{{ form.first_name.id_for_label }}" class="fhi-label">First name (required)</label>
-                            {{ form.first_name }}
+                            {{ form.first_name|described_by }}
+                            {% include "partials/field_error.html" with id="id_first_name_error" message=field_messages.first_name errors=field_errors.first_name filled=field_errors.first_name %}
                         </div>
                         <div class="fhi-field-group">
                             <label for="{{ form.last_name.id_for_label }}" class="fhi-label">Last name (required)</label>
-                            {{ form.last_name }}
+                            {{ form.last_name|described_by }}
+                            {% include "partials/field_error.html" with id="id_last_name_error" message=field_messages.last_name errors=field_errors.last_name filled=field_errors.last_name %}
                         </div>
                     </div>
 
                     <div class="fhi-field-group">
                         <label for="{{ form.email.id_for_label }}" class="fhi-label">Email (required)</label>
-                        {{ form.email }}
+                        {{ form.email|described_by }}
+                        {% include "partials/field_error.html" with id="id_email_error" message=field_messages.email errors=field_errors.email filled=field_errors.email %}
                     </div>
                 </div>
 
@@ -137,17 +129,19 @@
                     <h3>Terms & Agreements</h3>
 
                     <div class="fhi-check-row">
-                        {{ form.tos_agreement }}
+                        {{ form.tos_agreement|described_by }}
                         <label for="{{ form.tos_agreement.id_for_label }}">
                             I agree to the <a href="{% url 'tos' %}" target="_blank">Terms of Service</a>. I understand this is information only, not legal or professional advice, and that my policy may be used, with identifying details removed as best we can, to train Fight Health Insurance's AI. (required)
                         </label>
+                        {% include "partials/field_error.html" with id="id_tos_agreement_error" message=field_messages.tos_agreement errors=field_errors.tos_agreement filled=field_errors.tos_agreement %}
                     </div>
 
                     <div class="fhi-check-row">
-                        {{ form.privacy_policy }}
+                        {{ form.privacy_policy|described_by }}
                         <label for="{{ form.privacy_policy.id_for_label }}">
                             I have read and understand the <a href="{% url 'privacy_policy' %}" target="_blank">Privacy Policy</a>. (required)
                         </label>
+                        {% include "partials/field_error.html" with id="id_privacy_policy_error" message=field_messages.privacy_policy errors=field_errors.privacy_policy filled=field_errors.privacy_policy %}
                     </div>
 
                     <div class="fhi-check-row">

@@ -64,6 +64,7 @@ from fighthealthinsurance import (
     upload_rate_limit,
     common_view_logic,
     consent,
+    consent_form_errors,
     intake_resume,
     shared_plan_documents,
 )
@@ -4756,6 +4757,19 @@ def chat_interface_view(request):
     return render(request, "chat_interface.html", context)
 
 
+def _add_consent_form_errors(
+    context: dict[str, typing.Any], missing: typing.Iterable[str] = ()
+) -> None:
+    """The error summary and each field's words for a consent form sent back
+    (consent_form_errors.py): field_errors is what partials/field_error.html
+    shows under each field, and field_messages the words its script would
+    show for one left empty."""
+    summary, under = consent_form_errors.form_errors(context.get("form"), missing)
+    context["error_summary"] = summary
+    context["field_errors"] = under
+    context["field_messages"] = consent_form_errors.FIELD_MESSAGES
+
+
 class ChatUserConsentView(FormView):
     """
     View for collecting user consent and information before using the chat interface.
@@ -4789,6 +4803,7 @@ class ChatUserConsentView(FormView):
         context["denial_text"] = self.request.session.get(
             "denial_text_for_explanation", ""
         )
+        _add_consent_form_errors(context)
         return context
 
     def form_valid(self, form):
@@ -5124,6 +5139,14 @@ class ExplainDenialView(FormView):
         context["title"] = "Explain My Denial"
         # Preserve denial text if there was an error
         context["denial_text"] = self.request.POST.get("denial_text", "")
+        # The letter box is not a form field, so it is checked here, on any
+        # post, and shown with whatever else the form is missing.
+        missing = (
+            ["denial_text"]
+            if self.request.method == "POST" and not context["denial_text"].strip()
+            else []
+        )
+        _add_consent_form_errors(context, missing)
         return context
 
     def form_valid(self, form):
@@ -5131,8 +5154,7 @@ class ExplainDenialView(FormView):
         denial_text = self.request.POST.get("denial_text", "").strip()
 
         if not denial_text:
-            # Add error to form and re-render
-            form.add_error(None, "Please enter your denial letter text.")
+            # Re-rendered with the letter box's own message (get_context_data).
             return self.form_invalid(form)
 
         mark_session_consent(self.request.session, form.cleaned_data.get("email"))
@@ -5160,6 +5182,7 @@ class UnderstandPolicyView(FormView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["title"] = "Understand My Policy"
+        _add_consent_form_errors(context)
         return context
 
     def post(self, request, *args, **kwargs) -> HttpResponse:

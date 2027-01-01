@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}
-Terms of Service & Setup - FightHealthInsurance Chat Assistant (Alpha)
+{% if error_summary %}Error: {% endif %}Terms of Service & Setup - FightHealthInsurance Chat Assistant (Alpha)
 {% endblock title %}
 
 {% load static %}
@@ -22,18 +22,13 @@ Terms of Service & Setup - FightHealthInsurance Chat Assistant (Alpha)
   <div class="fhi-column fhi-stack fhi-stack-loose">
     <div class="fhi-card">
       <h2>Terms of Service & Your Information</h2>
-      {% if form.errors %}
-      <div class="fhi-notice fhi-notice-danger">
-        {{ form.errors }}
-      </div>
-      {% endif %}
-
       <p>
         Before you start chatting with the FightHealthInsurance Assistant, please review and accept our terms of service and fill in your details below.
       </p>
 
       <form class="fhi-stack" method="post" id="user_consent_form">
         {% csrf_token %}
+        {% include "partials/form_error_summary.html" %}
         
         <!-- Funnel params (CHAT_FUNNEL_PARAMS) preserved as hidden fields -->
         {% for name, value in funnel_params %}

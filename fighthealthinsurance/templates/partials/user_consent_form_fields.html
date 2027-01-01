@@ -1,6 +1,8 @@
 {# User Information and Terms/Agreements form fields partial #}
 {# Include with: include 'partials/user_consent_form_fields.html' #}
 {# Requires: form object in context with UserConsentForm fields #}
+{# Each hint has an id the field names in aria-describedby, and each field the server can refuse has its message under it (partials/field_error.html, id id_<name>_error), in the words field_errors gives (consent_form_errors.py). #}
+{% load field_description %}
 
 <!-- User Information Section -->
 <div class="fhi-stack">
@@ -10,25 +12,29 @@
     <div class="fhi-cards fhi-cards-roomy">
         <div class="fhi-field-group">
             <label for="store_fname" class="fhi-label">First name (required)</label>
-            {{ form.first_name }}
+            {{ form.first_name|described_by:"name_kept_note" }}
+            {% include "partials/field_error.html" with id="id_first_name_error" message=field_messages.first_name errors=field_errors.first_name filled=field_errors.first_name %}
         </div>
         <div class="fhi-field-group">
             <label for="store_lname" class="fhi-label">Last name (required)</label>
-            {{ form.last_name }}
+            {{ form.last_name|described_by:"name_kept_note" }}
+            {% include "partials/field_error.html" with id="id_last_name_error" message=field_messages.last_name errors=field_errors.last_name filled=field_errors.last_name %}
         </div>
     </div>
-    <p class="fhi-note">This browser keeps your name, and the chat tries to take it out of your messages before they're sent. Our server keeps the name you enter here only if you tick the news box below.</p>
+    <p class="fhi-note" id="name_kept_note">This browser keeps your name, and the chat tries to take it out of your messages before they're sent. Our server keeps the name you enter here only if you tick the news box below.</p>
 
     <div class="fhi-field-group">
         <label for="email" class="fhi-label">Email (required)</label>
-        {{ form.email }}
-        <small class="fhi-note fhi-hint">Our server keeps your email with the record that you agreed to these terms. With each chat it keeps a scrambled version (a hash), so you can ask us to delete your chats. This browser keeps your email too, and the chat tries to take it out of your messages.</small>
+        {{ form.email|described_by:"email_kept_note" }}
+        {% include "partials/field_error.html" with id="id_email_error" message=field_messages.email errors=field_errors.email filled=field_errors.email %}
+        <small class="fhi-note fhi-hint" id="email_kept_note">Our server keeps your email with the record that you agreed to these terms. With each chat it keeps a scrambled version (a hash), so you can ask us to delete your chats. This browser keeps your email too, and the chat tries to take it out of your messages.</small>
     </div>
 
     <div class="fhi-field-group">
         <label for="phone" class="fhi-label">Phone</label>
-        {{ form.phone }}
-        <small class="fhi-note fhi-hint">Our server keeps your phone number only if you tick the news box below. This browser doesn't keep it, so the chat can't take it out of your messages.</small>
+        {{ form.phone|described_by:"phone_kept_note" }}
+        {% include "partials/field_error.html" with id="id_phone_error" errors=field_errors.phone filled=field_errors.phone %}
+        <small class="fhi-note fhi-hint" id="phone_kept_note">Our server keeps your phone number only if you tick the news box below. This browser doesn't keep it, so the chat can't take it out of your messages.</small>
     </div>
 
     <div class="fhi-field-group">
@@ -60,25 +66,27 @@
     <h3>Terms</h3>
 
     <div class="fhi-check-row">
-        {{ form.tos_agreement }}
+        {{ form.tos_agreement|described_by }}
         <label for="tos">
             I agree to the <a href="{% url 'tos' %}" target="_blank">Terms of Service</a>. I'll use this site only for my own insurance appeals, or for someone I'm helping who asked me to, not to diagnose or treat any condition. (required)
         </label>
+        {% include "partials/field_error.html" with id="id_tos_agreement_error" message=field_messages.tos_agreement errors=field_errors.tos_agreement filled=field_errors.tos_agreement %}
     </div>
 
     <div class="fhi-check-row">
-        {{ form.privacy_policy }}
+        {{ form.privacy_policy|described_by }}
         <label for="privacy">
             I have read and understand the <a href="{% url 'privacy_policy' %}" target="_blank">Privacy Policy</a>. (required)
         </label>
+        {% include "partials/field_error.html" with id="id_privacy_policy_error" message=field_messages.privacy_policy errors=field_errors.privacy_policy filled=field_errors.privacy_policy %}
     </div>
 
     <div class="fhi-check-row">
-        {{ form.subscribe }}
+        {{ form.subscribe|described_by:"subscribe_note" }}
         <label for="subscribe">
             Send me news from Fight Health Insurance and Fight Paperwork, our version for professionals. Optional, but we appreciate it!
         </label>
-        <small class="fhi-note">If you tick this, our server keeps your name, email, phone number and how you heard about us on our mailing list until you unsubscribe or ask us to delete your data.</small>
+        <small class="fhi-note" id="subscribe_note">If you tick this, our server keeps your name, email, phone number and how you heard about us on our mailing list until you unsubscribe or ask us to delete your data.</small>
     </div>
 
     <div class="fhi-field-group">
@@ -88,8 +96,8 @@
 
     <div class="fhi-field-group">
         <label for="referral_source_details" class="fhi-label">Details (Optional)</label>
-        {{ form.referral_source_details }}
-        <small class="fhi-note fhi-hint">For example, which search engine or who told you about us. Our server keeps both answers only if you tick the news box above.</small>
+        {{ form.referral_source_details|described_by:"referral_source_details_hint" }}
+        <small class="fhi-note fhi-hint" id="referral_source_details_hint">For example, which search engine or who told you about us. Our server keeps both answers only if you tick the news box above.</small>
     </div>
 </div>
 
@@ -101,11 +109,11 @@
     <p class="fhi-note">Choose whether outside AI services can help answer.</p>
 
     <div class="fhi-check-row">
-        {{ form.use_external_models }}
+        {{ form.use_external_models|described_by:"use_external_models_note" }}
         <label for="use_external_models">
             Let outside AI services help answer. <b>Optional. Your conversation is shared with those services</b>, under their own terms.
         </label>
-        <small class="fhi-note">
+        <small class="fhi-note" id="use_external_models_note">
             Our own models answer first. With this on, outside services are asked too, so you still get a good answer if ours are slow, down or stuck. We try to remove the name, email, street address, city and ZIP code you entered above in your browser first; please leave out other identifying details, such as your phone number. Turn this off to keep your chat on our own models only.
         </small>
     </div>

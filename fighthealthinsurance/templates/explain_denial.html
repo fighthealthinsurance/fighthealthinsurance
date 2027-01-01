@@ -2,7 +2,7 @@
 {% load static %}
 {% load bundles %}
 
-{% block title %}Explain My Denial - Fight Health Insurance{% endblock title %}
+{% block title %}{% if error_summary %}Error: {% endif %}Explain My Denial - Fight Health Insurance{% endblock title %}
 {% block metatitle %}Explain My Denial - Fight Health Insurance{% endblock metatitle %}
 {% block metadescription %}Paste your health insurance denial letter and get a plain English explanation from our AI assistant.{% endblock metadescription %}
 
@@ -41,25 +41,9 @@
             <p>You're not alone: insurers deny millions of claims a year. <a href="{% url 'denial-watch' %}">See how often, on Denial Watch</a>.</p>
             {% endif %}
             
-            {% if form.errors or form.non_field_errors %}
-            <div class="fhi-notice fhi-notice-danger">
-                {% if form.non_field_errors %}
-                    {{ form.non_field_errors }}
-                {% endif %}
-                {% if form.errors %}
-                    <ul>
-                    {% for field, errors in form.errors.items %}
-                        {% for error in errors %}
-                        <li>{{ field }}: {{ error }}</li>
-                        {% endfor %}
-                    {% endfor %}
-                    </ul>
-                {% endif %}
-            </div>
-            {% endif %}
-            
             <form class="fhi-stack" method="post" action="{% url 'explain_denial' %}" id="explain_denial_form">
                 {% csrf_token %}
+                {% include "partials/form_error_summary.html" %}
                 
                 <!-- Denial Letter Section: typed, pasted, or read from a file
                      chosen with the button inside the box or dropped on it -->
@@ -76,9 +60,12 @@
                             name="denial_text"
                             rows="8"
                             placeholder="Or paste the letter's text here"
+                            aria-describedby="denial_text_tip{% if field_errors.denial_text %} id_denial_text_error{% endif %}"{% if field_errors.denial_text %}
+                            aria-invalid="true"{% endif %}
                             required>{{ denial_text|default:"" }}</textarea>
                     </div>
-                    <div class="fhi-note">
+                    {% include "partials/field_error.html" with id="id_denial_text_error" message=field_messages.denial_text errors=field_errors.denial_text filled=field_errors.denial_text %}
+                    <div class="fhi-note" id="denial_text_tip">
                         Tip: include the whole letter, especially the parts that give the reason for the denial.
                     </div>
                 </div>
