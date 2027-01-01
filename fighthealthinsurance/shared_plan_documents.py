@@ -778,16 +778,14 @@ def _store_copy(doc: PolicyDocument, unreadable: Optional[PolicyDocument]) -> No
 
 
 def match_insurer(insurer_name: str) -> Any:
-    """The catalog's InsuranceCompany for a typed name, or None. Uses the
-    strict name matcher, which needs no model call."""
-    from fighthealthinsurance.pa_requirements import (
-        resolve_insurance_company_by_name,
-    )
+    """The catalog's InsuranceCompany for a typed name, or None, by the rules
+    the daily name job uses."""
+    from fighthealthinsurance.insurance_company_names import CompanyMatcher
 
     if not insurer_name.strip():
         return None
     try:
-        return resolve_insurance_company_by_name(insurer_name.strip())
+        return CompanyMatcher().match(insurer_name)
     except Exception:
         logger.opt(exception=True).warning("Could not match a shared insurer name")
         return None

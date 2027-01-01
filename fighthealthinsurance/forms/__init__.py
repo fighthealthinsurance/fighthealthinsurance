@@ -933,7 +933,7 @@ class BasePostInferedForm(DenialRefForm):
     insurance_company = forms.CharField(
         required=False,
         label="Insurance company",
-        help_text="The name of your health insurance provider.",
+        help_text="As your letter or insurance card gives it.",
         widget=forms.TextInput(
             attrs={"placeholder": "e.g., Blue Cross, Aetna, UnitedHealthcare"}
         ),
@@ -942,9 +942,13 @@ class BasePostInferedForm(DenialRefForm):
     insurance_company_obj = forms.ModelChoiceField(
         queryset=InsuranceCompany.objects.all(),
         required=False,
-        label="Select insurance company (optional)",
-        help_text="Choose from list if available, otherwise use text field above.",
-        widget=forms.Select(attrs={"class": "insurance-company-select"}),
+        label="Which insurance company is it?",
+        help_text=(
+            "The right match helps us write an appeal tailored to this "
+            "insurer, using its own coverage policies, and send it to the "
+            "right place."
+        ),
+        widget=InsurerPicker(attrs={"class": "insurance-company-select"}),
     )
     # Optional structured plan selection
     insurance_plan_obj = forms.ModelChoiceField(

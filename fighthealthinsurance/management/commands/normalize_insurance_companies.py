@@ -45,10 +45,9 @@ class Command(BaseCommand):
             f"staff, {result.new_names} of them new"
         )
         self.stdout.write(
-            f"{result.linked_from_letter} of the linked rows say only Blue Cross or "
-            "Blue Shield, and their letter names the company; "
-            f"{result.shared_brand_rows} more say only that and their letter "
-            "doesn't settle it; left alone"
+            f"{result.linked_from_letter} of the linked rows were settled by their "
+            f"letter; {result.shared_brand_rows} more say only Blue Cross or Blue "
+            "Shield and their letter doesn't settle it; left alone"
         )
         if not apply:
             self.stdout.write("Dry run: nothing was written. Pass --apply to write.")

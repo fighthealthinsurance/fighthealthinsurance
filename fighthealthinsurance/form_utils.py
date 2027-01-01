@@ -509,6 +509,59 @@ class PlanSourcePicker(forms.RadioSelect):
         return context
 
 
+class InsurerPicker(forms.Select):
+    """Which company on our list the insurer is: round boxes for the likeliest
+    ones (``suggested``), then "another company" with the whole list under it
+    (widgets/insurer_picker.html). Just the list when nothing is suggested.
+
+    The list posts as ``<name>_other``, and counts only when its box is ticked.
+    """
+
+    template_name = "widgets/insurer_picker.html"
+    OTHER = "other"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.suggested: list[str] = []
+        self.group_label = ""
+        self.group_help = False
+
+    def suggest(self, company_ids) -> None:
+        self.suggested = [str(pk) for pk in company_ids]
+
+    def name_from(self, field: forms.Field) -> None:
+        """Name the group after its field: the table layout's label has no for=."""
+        self.group_label = str(field.label or "")
+        self.group_help = bool(field.help_text)
+
+    def id_for_label(self, id_, index=None):
+        return "" if self.suggested else super().id_for_label(id_, index)
+
+    def value_from_datadict(self, data, files, name):
+        value = super().value_from_datadict(data, files, name)
+        return data.get(f"{name}_other") if value == self.OTHER else value
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        labels = {str(pk): label for pk, label in self.choices}
+        picked = "" if value is None else str(value)
+        rows = [
+            {"value": pk, "label": labels[pk], "checked": pk == picked}
+            for pk in self.suggested
+            if pk in labels
+        ]
+        widget = context["widget"]
+        widget["rows"] = rows
+        widget["other"] = self.OTHER
+        widget["other_checked"] = bool(picked) and not any(
+            row["checked"] for row in rows
+        )
+        widget["base_id"] = widget["attrs"].get("id") or f"id_{name}"
+        widget["group_label"] = self.group_label
+        widget["group_help"] = self.group_help
+        return context
+
+
 #: Widget types that are not text boxes and take the tick-box class.
 _TICKABLE = (forms.CheckboxInput, forms.RadioSelect, forms.CheckboxSelectMultiple)
 #: Widget types that get no class at all.
@@ -536,7 +589,9 @@ def style_widgets(fields) -> None:
             continue
         if widget.__class__.__module__.startswith("django_recaptcha"):
             continue
-        if isinstance(widget, (CheckboxList, RadioList, PlanSourcePicker)):
+        if isinstance(
+            widget, (CheckboxList, RadioList, PlanSourcePicker, InsurerPicker)
+        ):
             widget.name_from(field)
         wanted = CHECK_CLASS if isinstance(widget, _TICKABLE) else FIELD_CLASS
         existing = widget.attrs.get("class", "")

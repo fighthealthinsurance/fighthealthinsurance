@@ -56,6 +56,7 @@ from loguru import logger
 from PIL import Image
 
 from fighthealthinsurance import (
+    insurance_company_names,
     agent_docs,
     assistant_handoff_views,
     blog,
@@ -2023,6 +2024,27 @@ class RecommendAppeal(View):
         return render(request, "")
 
 
+def suggest_insurers(form: forms.Form, denial: models.Denial) -> None:
+    """Offer the likeliest companies as choices on the review page."""
+    form.fields["insurance_company_obj"].widget.suggest(
+        company.pk for company in insurance_company_names.suggestions_for(denial)
+    )
+
+
+def suggest_insurers_again(form: forms.Form) -> None:
+    """The same, on the page a posted form comes back to with an error."""
+    try:
+        denial = models.Denial.objects.filter(
+            denial_id=form.data.get("denial_id") or 0,
+            semi_sekret=form.data.get("semi_sekret") or "",
+            hashed_email=models.Denial.get_hashed_email(form.data.get("email") or ""),
+        ).first()
+    except (ValueError, TypeError):
+        return
+    if denial is not None:
+        suggest_insurers(form, denial)
+
+
 def review_form(
     denial,
     email: str,
@@ -2110,6 +2132,7 @@ def review_form(
             "denial_type_text": denial.denial_type_text,
         }
     )
+    suggest_insurers(form, denial)
     form.initial["shown_filled"] = " ".join(
         name for name in core_forms.REVIEW_CLEARABLE_FIELDS if form.initial[name]
     )
@@ -2306,6 +2329,7 @@ class FindNextSteps(View):
             )
 
         # If not valid take the user back.
+        suggest_insurers_again(form)
         # Keep the navigation chain alive on the re-render: without back_url
         # the template's only offer is "Start over with a new denial", turning
         # a fixable validation error (e.g. an expired captcha) into a restart.
@@ -2374,6 +2398,7 @@ class FindNextStepsLoading(View):
     def post(self, request):
         form = core_forms.PostInferedLoadingForm(request.POST)
         if not form.is_valid():
+            suggest_insurers_again(form)
             # Same navigation-preserving re-render as FindNextSteps.post.
             _ref = request.POST
             _back = None

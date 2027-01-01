@@ -295,6 +295,19 @@ class TheReadingSettlesTheCopiedInsurerTest(TestCase):
             (("Crumpler Health Mutual", "model"), full),
         )
 
+    def test_a_part_of_the_company_with_a_longer_name_takes_its_place(self):
+        parent = InsuranceCompany.objects.create(name="Crumpler")
+        part = InsuranceCompany.objects.create(
+            name="Crumpler Health", parent_company=parent
+        )
+        doc = link(
+            appeal_copy("Crumpler", insurance_company_obj=parent), answer(**FACTS)
+        )
+        self.assertEqual(
+            (doc.insurer_name, doc.insurance_company_obj),
+            ("Crumpler Health Mutual", part),
+        )
+
     def test_a_carried_name_the_catalog_holds_as_another_company_is_replaced(self):
         short = InsuranceCompany.objects.create(name="Crumpler Health")
         full = InsuranceCompany.objects.create(name="Crumpler Health Mutual")

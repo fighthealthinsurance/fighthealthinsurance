@@ -49,6 +49,8 @@
       United Health
       UnitedHealth
       UnitedHealth Group
+      UnitedHealthcare Insurance Company
+      UnitedHealthcare Services
     regex: united\s*health(?:\s*care|\s*group)?|uhc(?!\w)
     website: https://www.uhc.com
     member_services_url: https://www.uhc.com/contact-us
@@ -74,6 +76,7 @@
       Aetna Inc
       CVS Health Aetna
       CVS Aetna
+      Aetna Life Insurance Company
     regex: aetna(?!\s*better)
     negative_regex: aetna\s*better\s*health
     website: https://www.aetna.com
@@ -106,6 +109,7 @@
       Cigna Healthcare
       Cigna Group
       The Cigna Group
+      Cigna Health and Life Insurance Company
     regex: cigna
     website: https://www.cigna.com
     member_services_url: https://www.cigna.com/individuals-families/member-guide/appeals-grievances
@@ -136,6 +140,7 @@
     approx_members_source: https://www.boardroomalpha.com/sec/hum-8-k-2026-04-29-0000049071-26-000021/hum-2026q1xex99x2detailedx.htm
     alt_names: |
       Humana Inc
+      Humana Insurance Company
     regex: humana
     website: https://www.humana.com
     member_services_url: https://www.humana.com/member/exceptions-and-appeals
@@ -198,7 +203,7 @@
     alt_names: |
       Centene
       Health Net
-    regex: centene|health\s*net(?!\s*federal)
+    regex: centene|health\s*net\b(?!\s*federal)
     negative_regex: ambetter|wellcare
     website: https://www.centene.com
     member_services_url: https://www.healthnet.com/content/healthnet/en_us/members/appeals-and-grievances.html
@@ -314,6 +319,7 @@
     parent_company: 17
     alt_names: |
       BCBS Texas
+      BCBS TX
       BCBSTX
       Blue Cross Texas
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*texas|texas.*(?:blue\s*cross\s*blue\s*shield|bcbs)
@@ -338,6 +344,7 @@
     alt_names: |
       Blue Cross Blue Shield of Florida
       BCBS Florida
+      BCBS FL
       BCBSFL
     regex: florida\s*blue|(?:blue\s*cross\s*blue\s*shield|bcbs).*florida|florida.*(?:blue\s*cross\s*blue\s*shield|bcbs)
     website: https://www.floridablue.com
@@ -403,11 +410,13 @@
     approx_members_source: https://ag.ny.gov/press-release/2026/attorney-general-james-secures-sweeping-reforms-improving-access-mental-health
     alt_names: |
       Emblem Health
+      Emblem
       HIP
+      HIP of New York
       GHI
       Group Health Incorporated
       Health Insurance Plan of Greater New York
-    regex: emblem\s*health|emblem(?!\w)|group\s*health\s*inc|hip(?!\w).*new\s*york
+    regex: emblem\s*health|group\s*health\s*inc|\bhip[ \t]+(?:health[ \t]+plan|insurance[ \t]+(?:plan|company))
     website: https://www.emblemhealth.com
     notes: Major health insurer in New York, formed from merger of HIP and GHI
 
@@ -467,7 +476,7 @@
     alt_names: |
       Oscar
       Oscar Insurance
-    regex: oscar\s*(?:health|insurance)?
+    regex: \boscar\s*(?:health|insurance)
     website: https://www.hioscar.com
     member_services_url: https://www.hioscar.com/help
     appeal_address: |
@@ -514,8 +523,9 @@
     approx_members_source: https://www.fiercehealthcare.com/payers/scan-adds-127k-members-medicare-annual-enrollment-window
     alt_names: |
       SCAN
+      SCAN Health
       Senior Care Action Network
-    regex: scan\s*health|scan(?!\w).*health
+    regex: \bscan\s*health\s*plan
     website: https://www.scanhealthplan.com
     notes: California-based nonprofit Medicare Advantage plan
 
@@ -647,7 +657,7 @@
     alt_names: |
       UMR Inc
       United Medical Resources
-    regex: umr(?!\w)|united\s*medical\s*resources
+    regex: \bumr\b|united\s*medical\s*resources
     parent_company: 2
     website: https://www.umr.com
     member_services_url: https://www.umr.com/form-center
@@ -800,7 +810,7 @@
     plan_name: Medicaid
     state: CA
     plan_source: 300
-    regex: united.*medicaid.*california|california.*united.*medicaid
+    regex: united\s*health.*medicaid.*california|california.*united\s*health.*medicaid
     notes: UnitedHealthcare Community Plan (California Medicaid)
 
 - model: fighthealthinsurance.insuranceplan
@@ -810,7 +820,7 @@
     plan_name: Medicaid
     state: TX
     plan_source: 300
-    regex: united.*medicaid.*texas|texas.*united.*medicaid
+    regex: united\s*health.*medicaid.*texas|texas.*united\s*health.*medicaid
     notes: UnitedHealthcare Community Plan (Texas Medicaid)
 
 - model: fighthealthinsurance.insuranceplan
@@ -820,7 +830,7 @@
     plan_name: Medicaid
     state: FL
     plan_source: 300
-    regex: united.*medicaid.*florida|florida.*united.*medicaid
+    regex: united\s*health.*medicaid.*florida|florida.*united\s*health.*medicaid
     notes: UnitedHealthcare Community Plan (Florida Medicaid)
 
 - model: fighthealthinsurance.insuranceplan
@@ -830,7 +840,7 @@
     plan_name: Medicaid
     state: NY
     plan_source: 300
-    regex: united.*medicaid.*new\s*york|new\s*york.*united.*medicaid
+    regex: united\s*health.*medicaid.*new\s*york|new\s*york.*united\s*health.*medicaid
     notes: UnitedHealthcare Community Plan (New York Medicaid)
 
 #######################################################################
@@ -844,7 +854,7 @@
     plan_name: Medicare Advantage
     state: ""
     plan_source: 100
-    regex: united.*medicare\s*advantage|aarp.*medicare
+    regex: united\s*health.*medicare\s*advantage|aarp.*medicare
     notes: UnitedHealthcare Medicare Advantage plans (including AARP Medicare)
 
 - model: fighthealthinsurance.insuranceplan
@@ -1136,7 +1146,7 @@
     plan_name: Medicare Advantage
     state: CA
     plan_source: 100
-    regex: scan.*medicare|scan\s*health\s*plan
+    regex: \bscan\s*health\s*plan
     notes: SCAN Health Plan Medicare Advantage (California focused)
 
 - model: fighthealthinsurance.insuranceplan
@@ -1146,7 +1156,7 @@
     plan_name: Medicare Advantage
     state: ""
     plan_source: 100
-    regex: alignment.*medicare|alignment\s*health
+    regex: alignment\s*health
     notes: Alignment Health Medicare Advantage plans
 
 - model: fighthealthinsurance.insuranceplan
@@ -1156,7 +1166,7 @@
     plan_name: Medicare Advantage
     state: ""
     plan_source: 100
-    regex: devoted.*medicare|devoted\s*health
+    regex: devoted\s*health
     notes: Devoted Health Medicare Advantage plans
 
 - model: fighthealthinsurance.insuranceplan
@@ -1180,7 +1190,7 @@
     plan_name: Self-Funded
     state: ""
     plan_source: 700
-    regex: umr.*self.*funded|umr.*employer
+    regex: \bumr\b.*self.*funded|\bumr\b.*employer
     notes: UMR-administered self-funded employer plans
 
 - model: fighthealthinsurance.insuranceplan
@@ -1206,6 +1216,7 @@
     approx_members_source: https://www.beckerspayer.com/financial/bcbs-michigan-posts-246-million-loss-in-2025
     alt_names: |
       BCBS Michigan
+      BCBS MI
       BCBSM
       Blue Cross Michigan
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*michigan|michigan.*(?:blue\s*cross|bcbs)|bcbsm(?!\w)
@@ -1280,6 +1291,7 @@
       Horizon BCBS
       Horizon NJ
       BCBS New Jersey
+      BCBS NJ
     regex: horizon.*(?:blue\s*cross|bcbs)|(?:blue\s*cross|bcbs).*new\s*jersey
     website: https://www.horizonblue.com
     member_services_url: https://www.horizonblue.com/contact-us/member-contacts
@@ -1301,6 +1313,7 @@
     approx_members_source: https://www.bcbst.com/about/culture-and-values
     alt_names: |
       BCBS Tennessee
+      BCBS TN
       BCBST
       Blue Cross TN
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*tennessee|tennessee.*(?:blue\s*cross|bcbs)
@@ -1327,7 +1340,7 @@
       CareFirst BCBS
       BCBS DC
       BCBS Maryland
-    regex: carefirst|(?:blue\s*cross|bcbs).*(?:dc|maryland|virginia)|(?:dc|maryland).*(?:blue\s*cross|bcbs)
+    regex: carefirst|(?:blue\s*cross|bcbs).*(?:\bdc\b|maryland)|(?:\bdc\b|maryland).*(?:blue\s*cross|bcbs)
     negative_regex: anthem
     website: https://www.carefirst.com
     member_services_url: https://member.carefirst.com/members/contact-us/contact-us.page
@@ -1362,6 +1375,7 @@
     approx_members_source: https://www.azblue.com/about-us
     alt_names: |
       BCBS Arizona
+      BCBS AZ
       BCBSAZ
       Blue Cross AZ
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*arizona|arizona.*(?:blue\s*cross|bcbs)
@@ -1379,6 +1393,7 @@
       ABCBS
       Blue Cross Arkansas
       BCBS Arkansas
+      BCBS AR
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*arkansas|arkansas.*(?:blue\s*cross|bcbs)
     website: https://www.arkansasbluecross.com
     notes: Largest health insurer in Arkansas
@@ -1431,6 +1446,7 @@
     approx_members_source: https://www.bcbsks.com/company-facts
     alt_names: |
       BCBS Kansas
+      BCBS KS
       BCBSKS
       Blue Cross KS
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*kansas|kansas.*(?:blue\s*cross|bcbs)
@@ -1447,6 +1463,7 @@
     approx_members_source: https://www.bluecrossmn.com/news/blue-cross-and-blue-shield-minnesota-reports-financial-results-2025
     alt_names: |
       BCBS Minnesota
+      BCBS MN
       Blue Cross MN
       BCBSMN
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*minnesota|minnesota.*(?:blue\s*cross|bcbs)
@@ -1462,6 +1479,7 @@
     approx_members_source: https://www.lablue.com/about-blue
     alt_names: |
       BCBS Louisiana
+      BCBS LA
       BCBSLA
       Blue Cross LA
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*louisiana|louisiana.*(?:blue\s*cross|bcbs)
@@ -1534,7 +1552,7 @@
     approx_members_source: https://tcbmag.com/how-medica-is-navigating-massive-health-care-challenges/
     alt_names: |
       Medica Health Plans
-    regex: medica(?!\s*id|\s*re|\s*l)
+    regex: \bmedica\b
     website: https://www.medica.com
     notes: Minnesota-based nonprofit health plan serving multiple states
 
@@ -1729,7 +1747,7 @@
     plan_name: Medicaid
     state: TX
     plan_source: 300
-    regex: superior.*medicaid|superior\s*health\s*plan
+    regex: superior\s*health\s*plan
     notes: Superior HealthPlan Texas Medicaid
 
 - model: fighthealthinsurance.insuranceplan
@@ -1739,7 +1757,7 @@
     plan_name: Medicaid
     state: OH
     plan_source: 300
-    regex: buckeye.*medicaid|buckeye\s*health
+    regex: buckeye\s*health
     notes: Buckeye Health Plan Ohio Medicaid
 
 - model: fighthealthinsurance.insuranceplan
@@ -1759,7 +1777,7 @@
     plan_name: Medicaid
     state: FL
     plan_source: 300
-    regex: sunshine.*medicaid|sunshine\s*health
+    regex: sunshine\s*health
     notes: Sunshine Health Florida Medicaid
 
 - model: fighthealthinsurance.insuranceplan
@@ -1779,7 +1797,7 @@
     plan_name: Medicare Advantage
     state: ""
     plan_source: 100
-    regex: clover.*medicare|clover\s*health
+    regex: clover\s*health
     notes: Clover Health Medicare Advantage plans
 
 - model: fighthealthinsurance.insuranceplan
@@ -1875,7 +1893,7 @@
     alt_names: |
       HAP
       Health Alliance Plan of Michigan
-    regex: health\s*alliance\s*plan|hap(?!\w).*michigan
+    regex: health\s*alliance\s*plan|\bhap\b.*michigan
     website: https://www.hap.org
     notes: Michigan-based nonprofit health plan, affiliated with Henry Ford Health System
 
@@ -1996,7 +2014,8 @@
       Guardian
       Guardian Insurance
       Guardian Life Insurance
-    regex: guardian\s*(?:life|insurance)?
+      Guardian Dental
+    regex: \bguardian\s*(?:life|insurance)
     negative_regex: health\s*guardian
     website: https://www.guardianlife.com
     notes: Major dental and life insurance provider with over 130,000 dental providers
@@ -2019,6 +2038,6 @@
     alt_names: |
       VSP
       Vision Service Plan
-    regex: vsp|vision\s*service\s*plan
+    regex: \bvsp\b|vision\s*service\s*plan
     website: https://www.vsp.com
     notes: Largest vision insurance provider in the US

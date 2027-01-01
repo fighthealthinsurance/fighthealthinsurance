@@ -186,6 +186,7 @@ from fighthealthinsurance.ml.bad_output_utils import (
 )
 from fighthealthinsurance.ml.appeal_context import (
     ENTITY_TASKS,
+    insurer_match_task,
     SHARED_APPEAL_INSTRUCTIONS,
     AppealContext,
     AppealPrompt,
@@ -2848,6 +2849,13 @@ Remember in the last three sentences GLP-1 is just an _example_ check what the u
         """
         return None
 
+    async def choose_insurance_company(
+        self, denial: str, options: List[str]
+    ) -> Optional[int]:
+        """Which of ``options`` sent the letter (RemoteOpenLike); None when
+        this backend can't say."""
+        return None
+
     async def get_plan_id(self, prompt) -> Optional[str]:
         """
         Extract plan ID from the denial text
@@ -4302,6 +4310,31 @@ class RemoteOpenLike(RemoteModel):
         if result and "The insurance company is" in result:
             return result.split("The insurance company is")[1].strip()
         return result
+
+    async def choose_insurance_company(
+        self, denial: str, options: List[str]
+    ) -> Optional[int]:
+        """Which of ``options`` sent the letter, counting from 1; 0 for none
+        of them, and None when the answer isn't one of those numbers."""
+        task = insurer_match_task(options)
+        result = await self._infer_no_context(
+            system_prompts=["You are a helpful assistant."],
+            timeout=ml_task_timeout("entity"),
+            raise_on_unavailable=True,
+            temperature=0.1,
+            prompt=await self._shared_context_prompt(denial, task)
+            or f"{task}\n\n<denial_letter>\n{denial}\n</denial_letter>",
+        )
+        # "2", "**2.**" or "2. Cigna", and nothing that only mentions a number.
+        answer = re.fullmatch(
+            r"[\s*(\[]*(\d{1,3})\b[\s*.):\]]*(.*?)[\s*.]*", result or ""
+        )
+        if answer is None or int(answer[1]) > len(options):
+            return None
+        number = int(answer[1])
+        if answer[2] and (not number or answer[2] != options[number - 1]):
+            return None
+        return number
 
     async def get_plan_id(self, denial: str) -> Optional[str]:
         """

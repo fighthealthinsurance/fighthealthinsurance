@@ -824,6 +824,8 @@ class SshHylaFaxClient(HylaFaxClient):
         return ssh
 
     def _create_async_ssh_client(self):
+        if self.remote_host is None:
+            raise Exception("Can not send fax without a host to fax from")
         # Set known_hosts to none to skip ssh key check since we're all inside VPN
         return asyncssh.connect(self.remote_host, known_hosts=None)
 
