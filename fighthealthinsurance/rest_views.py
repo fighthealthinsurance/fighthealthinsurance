@@ -312,6 +312,11 @@ class DenialViewSet(viewsets.ViewSet, CreateMixin):
     denials with patient associations and mailing list subscriptions.
     """
 
+    # Anonymous requests used to fall through to
+    # PatientUser.objects.get(user=AnonymousUser) in filter_to_allowed_denials
+    # and 500, the same way they did on the appeals viewsets (#1441).
+    permission_classes = [IsAuthenticated]
+
     serializer_class = serializers.DenialFormSerializer
 
     def get_serializer_class(self):
