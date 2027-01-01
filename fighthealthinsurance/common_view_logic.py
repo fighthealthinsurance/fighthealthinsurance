@@ -2420,7 +2420,11 @@ class FindNextStepsHelper:
         company = matcher.companies.get(denial.insurance_company_obj_id or 0)
         if picked and company is not None and not renamed:
             named = matcher.match(typed)
-            if not typed or (named is not None and named.pk != company.pk):
+            if (
+                not typed
+                or (named is not None and named.pk != company.pk)
+                or DenialCreatorHelper._names_disagree(typed, company.name)
+            ):
                 denial.insurance_company = company.name
                 changed.add("insurance_company")
         elif renamed and not picked and typed:
@@ -2428,8 +2432,17 @@ class FindNextStepsHelper:
             if company is None:
                 if not denial.cleared_on_review("insurance_company_obj"):
                     company = named
-            elif DenialCreatorHelper._names_disagree(typed, company.name):
+            elif named is not None:
                 company = named
+            else:
+                # "United Healthcare Insurance Company" still names the
+                # company they left ticked, and "Aetna Better Health of
+                # Illinois" one that is part of it.
+                within = matcher.same_or_part(typed, company)
+                if within is not None:
+                    company = within
+                elif DenialCreatorHelper._names_disagree(typed, company.name):
+                    company = None
             denial.insurance_company_obj = company
             changed.add("insurance_company_obj")
         if denial.insurance_company_obj_id == prior_company_id:
@@ -2438,7 +2451,6 @@ class FindNextStepsHelper:
         plan = denial.insurance_plan_obj
         if (
             plan is not None
-            and plan.pk == prior_plan_id
             and plan.insurance_company_id != denial.insurance_company_obj_id
         ):
             denial.insurance_plan_obj = plan = None
@@ -2456,13 +2468,22 @@ class FindNextStepsHelper:
         if (
             fax
             and fax in old
-            and digits not in re.sub(r"\D", "", denial.denial_text or "")
+            and digits[-10:] not in re.sub(r"\D", "", denial.denial_text or "")
         ):
             fax = ""
-        if not fax:
-            fax = (plan.appeal_fax_number if plan is not None else "") or (
-                company.appeal_fax_number if company is not None else ""
+        name = denial.insurance_company or ""
+        # Typed one insurer and picked another: ask them for the number.
+        if (
+            not fax
+            and company is not None
+            and (
+                matcher.match(name) == company
+                or not DenialCreatorHelper._names_disagree(name, company.name)
             )
+        ):
+            fax = (
+                plan.appeal_fax_number if plan is not None else ""
+            ) or company.appeal_fax_number
         if fax != (denial.appeal_fax_number or ""):
             denial.appeal_fax_number = fax
             changed.add("appeal_fax_number")
@@ -3735,12 +3756,14 @@ class DenialCreatorHelper:
         """Does the insurer the person wrote disagree with a carrier's name?
 
         An empty box, or one naming the same carrier, is agreement, and "BCBS
-        of Texas" names "Blue Cross Blue Shield of Texas".
+        of Texas" names "Blue Cross Blue Shield of Texas". Whole words:
+        "Medicare" does not name Medica.
         """
         named = InsuranceCompanyNameReview.key_for(named)
         theirs = InsuranceCompanyNameReview.key_for(theirs)
         if not named or not theirs:
             return False
+        named, theirs = f" {named} ", f" {theirs} "
         return not (named in theirs or theirs in named)
 
     @classmethod
@@ -4065,19 +4088,33 @@ class DenialCreatorHelper:
             yield cls._extraction_run_record(EXTRACTION_RUN_OUT_OF_ATTEMPTS)
             return
 
+        insurer_settled = asyncio.Event()
+
+        async def insurer_step() -> dict:
+            try:
+                return await cls._run_extraction_step(
+                    cls.extract_set_insurance_company(denial_id),
+                    EXTRACTION_TASK_INSURANCE_COMPANY,
+                )
+            finally:
+                insurer_settled.set()
+
+        async def plan_step() -> dict:
+            # After the insurer: this goes by patterns alone, so it must not
+            # fill in the company of a plan the letter only mentions.
+            await insurer_settled.wait()
+            return await cls._run_extraction_step(
+                cls.match_insurance_plan_from_regex(denial_id),
+                EXTRACTION_TASK_INSURANCE_PLAN,
+            )
+
         # Best effort extractions
         optional_awaitables: list[Coroutine[Any, Any, dict]] = [
             cls._run_extraction_step(
                 cls.extract_set_fax_number(denial_id), EXTRACTION_TASK_FAX
             ),
-            cls._run_extraction_step(
-                cls.extract_set_insurance_company(denial_id),
-                EXTRACTION_TASK_INSURANCE_COMPANY,
-            ),
-            cls._run_extraction_step(
-                cls.match_insurance_plan_from_regex(denial_id),
-                EXTRACTION_TASK_INSURANCE_PLAN,
-            ),
+            insurer_step(),
+            plan_step(),
             cls._run_extraction_step(
                 cls.extract_set_plan_id(denial_id), EXTRACTION_TASK_PLAN_ID
             ),
@@ -4461,9 +4498,10 @@ class DenialCreatorHelper:
 
         What is stored here addresses the appeal and can supply its fax
         number, so a company's ``regex`` alone is never enough: it makes the
-        company one of the options a model picks from. The model is asked
-        only when the name read from the letter and the names in it don't
-        settle it.
+        company one of the options a model picks from. Nor is a name in the
+        letter: it can be the hospital's, an affiliate's or other coverage's.
+        The model is asked unless the name read from the letter is a listed
+        one and the letter names no other.
         """
         from fighthealthinsurance.insurance_company_names import CompanyMatcher
 
@@ -4483,13 +4521,13 @@ class DenialCreatorHelper:
         options: list[InsuranceCompany]
         matcher, by_name, options = await database_sync_to_async(look)()
         named = matcher.names_in(denial_text)
-        if by_name is None:
-            if named.only is not None:
-                return named.only
-            if named.unlisted and not named.companies:
-                return None  # A Blue Cross company we don't have.
-        elif all(company.pk == by_name.pk for company in named.companies):
-            return by_name
+        if by_name is not None:
+            if not named.unlisted and all(
+                company.pk == by_name.pk for company in named.companies
+            ):
+                return by_name
+        elif named.unlisted and not named.companies:
+            return None  # A Blue Cross company we don't have.
         if not options:
             return None
         try:
@@ -4498,10 +4536,11 @@ class DenialCreatorHelper:
             )
         except ExtractionUnavailable:
             # Nobody to ask: what the names say, a subsidiary over its parent.
-            if (
-                by_name is not None
-                and named.only is not None
-                and matcher.is_part_of(named.only, by_name)
+            # A name that was read and isn't on our list is some other insurer.
+            if named.only is not None and (
+                matcher.is_part_of(named.only, by_name)
+                if by_name is not None
+                else not extracted_name
             ):
                 return named.only
             return by_name

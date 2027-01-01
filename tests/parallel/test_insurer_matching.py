@@ -69,6 +69,17 @@ class NamesInLetterTest(CatalogTestCase):
     def test_blue_company_we_do_not_have_is_named_as_unlisted(self):
         self.assert_names(f"{WEST_VIRGINIA} denied", unlisted=[WEST_VIRGINIA])
 
+    def test_listed_blue_company_with_its_state_is_one_insurer(self):
+        self.assert_names(
+            "Regence BlueCross BlueShield of Oregon denied this.",
+            "Regence BlueCross BlueShield",
+        )
+
+    def test_small_words_in_a_name_may_be_lowercase(self):
+        for name in ("Health Plan of San Mateo", "Martin's Point Health Care"):
+            with self.subTest(name=name):
+                self.assert_names(f"{name} denied this.", name)
+
     def test_two_insurers_are_both_named(self):
         self.assert_names(
             "Cigna. Seen at Kaiser Permanente.", "Cigna", "Kaiser Permanente"
@@ -109,13 +120,40 @@ class MatchFromLetterTest(CatalogTestCase):
             )
         return company.name if company else None
 
-    def test_one_insurer_named_needs_no_model(self):
-        self.assertEqual(self.match("Aetna has denied your claim."), "Aetna")
+    def test_name_read_from_the_letter_with_no_other_insurer_needs_no_pick(self):
+        letter = "Aetna has denied your claim."
+        self.assertEqual(self.match(letter, name="Aetna"), "Aetna")
         self.assertIsNone(self.offered)
+
+    def test_only_insurer_named_can_be_someone_else(self):
+        letter = "Acme Benefits denied this. Network: Aetna Signature."
+        self.assertIsNone(self.match(letter, name="Acme Benefits"))
+        self.assertIn("Aetna", self.offered)
+
+    def test_affiliate_in_the_footer_is_not_the_insurer(self):
+        letter = (
+            "Aetna denied this. Aetna and its affiliates, including Meritain Health."
+        )
+        self.assertEqual(self.match(letter, name="Aetna", chosen="Aetna"), "Aetna")
+
+    def test_without_a_model_the_only_insurer_named_is_used(self):
+        down = ExtractionUnavailable("down")
+        self.assertEqual(self.match("Aetna denied this.", chosen=down), "Aetna")
+
+    def test_without_a_model_a_name_we_do_not_know_is_not_another_insurer(self):
+        letter = "Acme Benefits denied this. Network: Aetna Signature."
+        self.assertIsNone(
+            self.match(letter, name="Acme Benefits", chosen=ExtractionUnavailable("x"))
+        )
 
     def test_blue_company_we_do_not_have_is_not_another_one(self):
         self.assertIsNone(self.match(WEST_VIRGINIA, name=WEST_VIRGINIA))
         self.assertIsNone(self.offered)
+
+    def test_listed_name_beside_a_blue_company_we_do_not_have_is_asked_about(self):
+        letter = f"{WEST_VIRGINIA} denied this. Other coverage: Aetna."
+        self.assertIsNone(self.match(letter, name="Aetna"))
+        self.assertIn("Aetna", self.offered)
 
     def test_model_picks_between_two_insurers_named(self):
         letter = "Cigna denied this. Seen at Kaiser Permanente."
@@ -197,10 +235,33 @@ class SettleInsurerTest(CatalogTestCase):
         self.assertEqual(self.denial.insurance_company, "Cigna")
         self.assertEqual(self.denial.appeal_fax_number, self.cigna.appeal_fax_number)
 
-    def test_picking_a_company_keeps_a_name_we_do_not_know(self):
-        self.denial.insurance_company = "Acme Employees Plan"
+    def test_picking_a_company_replaces_a_name_we_do_not_know(self):
+        self.denial.insurance_company = "Banner Health Network"
         self.settle(insurance_company_obj=self.cigna)
-        self.assertEqual(self.denial.insurance_company, "Acme Employees Plan")
+        self.assertEqual(self.denial.insurance_company, "Cigna")
+
+    def test_typing_the_legal_name_keeps_the_match_and_fax(self):
+        self.settle(insurance_company="Aetna Health Insurance Company of Ohio")
+        self.assertEqual(self.denial.insurance_company_obj, self.aetna)
+        self.assertEqual(self.denial.appeal_fax_number, self.aetna.appeal_fax_number)
+
+    def test_typing_a_subsidiary_moves_the_match_and_drops_the_parents_fax(self):
+        for typed in ("Aetna Better Health", "Aetna Better Health of Illinois"):
+            with self.subTest(typed=typed):
+                self.denial.insurance_company = "Aetna"
+                self.denial.insurance_company_obj = self.aetna
+                self.denial.appeal_fax_number = self.aetna.appeal_fax_number
+                self.settle(insurance_company=typed)
+                self.assertEqual(
+                    self.denial.insurance_company_obj.name, "Aetna Better Health"
+                )
+                self.assertFalse(self.denial.appeal_fax_number)
+
+    def test_typing_medicare_does_not_name_medica(self):
+        self.denial.insurance_company = "Medica"
+        self.denial.insurance_company_obj = self.company("Medica")
+        self.settle(insurance_company="Medicare")
+        self.assertIsNone(self.denial.insurance_company_obj)
 
     def test_typing_another_insurer_moves_the_match(self):
         self.settle(insurance_company="Cigna PPO")
@@ -216,6 +277,27 @@ class SettleInsurerTest(CatalogTestCase):
         self.denial.denial_text = f"Fax your appeal to {fax}."
         self.settle(insurance_company_obj=self.cigna)
         self.assertEqual(self.denial.appeal_fax_number, fax)
+
+    def test_fax_the_letter_gives_without_the_country_code_is_kept(self):
+        fax = self.aetna.appeal_fax_number
+        InsuranceCompany.objects.filter(pk=self.aetna.pk).update(
+            appeal_fax_number=f"+1{fax}"
+        )
+        self.denial.appeal_fax_number = f"+1{fax}"
+        self.denial.denial_text = f"Fax your appeal to {fax}."
+        self.settle(insurance_company_obj=self.cigna)
+        self.assertEqual(self.denial.appeal_fax_number, f"+1{fax}")
+
+    def test_typing_one_insurer_and_picking_another_supplies_no_fax(self):
+        self.settle(insurance_company="Humana", insurance_company_obj=self.cigna)
+        self.assertFalse(self.denial.appeal_fax_number)
+
+    def test_plan_of_another_company_than_the_one_typed_goes(self):
+        plan = InsurancePlan.objects.create(
+            insurance_company=self.aetna, plan_name="Gold", regex="gold"
+        )
+        self.settle(insurance_company="Cigna", insurance_plan_obj=plan)
+        self.assertIsNone(self.denial.insurance_plan_obj)
 
     def test_fax_the_person_gave_is_kept(self):
         self.denial.appeal_fax_number = "555-010-0199"
@@ -248,6 +330,30 @@ class ReviewPageTest(CatalogTestCase):
             f'<label for="id_insurance_company_obj_{texas.pk}">{texas.name}</label>',
             html,
         )
+
+    def returned_form(self, **wrong):
+        """The form on the page an unusable answer comes back to."""
+        denial = Denial.objects.create(
+            hashed_email=Denial.get_hashed_email("a@example.com"),
+            denial_text="Cigna denied this.",
+        )
+        posted = {
+            "denial_id": denial.denial_id,
+            "email": "a@example.com",
+            "semi_sekret": denial.semi_sekret,
+            "your_state": "not a state",
+            **wrong,
+        }
+        response = self.client.post("/find_next_steps_loading", posted)
+        return response.context["post_infered_form"]
+
+    def test_choices_are_still_there_when_the_page_comes_back(self):
+        widget = self.returned_form().fields["insurance_company_obj"].widget
+        self.assertEqual(widget.suggested, [str(self.company("Cigna").pk)])
+
+    def test_choices_are_not_shown_without_the_cases_secret(self):
+        form = self.returned_form(semi_sekret="wrong")
+        self.assertEqual(form.fields["insurance_company_obj"].widget.suggested, [])
 
     def test_matched_company_is_offered_first(self):
         cigna = self.company("Cigna")
@@ -288,13 +394,15 @@ class ModelAnswerTest(SimpleTestCase):
             return async_to_sync(model.choose_insurance_company)("x", ["A", "B"])
 
     def test_number_is_read(self):
-        self.assertEqual(self.choose("2."), 2)
+        for answer in ("2", "2.", "**2**", "2. B"):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.choose(answer), 2)
 
     def test_zero_is_none_of_them(self):
         self.assertEqual(self.choose("0"), 0)
 
     def test_anything_else_is_no_answer(self):
-        for answer in (None, "", "Aetna", "3", "1 or 2"):
+        for answer in (None, "", "Aetna", "3", "-1", "1 or 2", "Not option 2"):
             with self.subTest(answer=answer):
                 self.assertIsNone(self.choose(answer))
 

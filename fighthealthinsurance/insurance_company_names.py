@@ -57,9 +57,12 @@ SHARED_BRAND = frozenset({"blue cross", "blue shield", "blue cross blue shield"}
 PLAN_TYPE_WORDS = frozenset(
     {"ppo", "hmo", "epo", "pos", "hdhp", "hsa", "inc", "llc", "corp", "company"}
 )
+#: Words written small inside a name: "Health Plan of San Mateo", and the "s"
+#: of "Martin's Point".
+SMALL_WORDS = frozenset({"of", "and", "the", "for", "s"})
 #: Other names of companies that are also ordinary words in a letter ("parent
 #: or guardian"). One word of up to five letters ("HIP", "SCAN") counts as one.
-ORDINARY_WORDS = frozenset({"guardian", "clover", "devoted", "emblem"})
+ORDINARY_WORDS = frozenset({"guardian", "clover", "devoted", "emblem", "scan health"})
 
 
 def without_plan_type(key: str) -> str:
@@ -267,8 +270,17 @@ class CompanyMatcher:
         for index in (self._by_name, self._by_alt_name):
             if key in index:
                 return self._only(index[key])
+        loose = self._only(self._by_loose_name.get(self._loose(key), set()))
+        if loose is not None:
+            return loose
+        # A listed Blue Cross company with a place after it: "Regence
+        # BlueCross BlueShield of Oregon".
+        head = key.partition(" of ")[0]
+        if "blue" in key and head != key and not is_shared_brand(head):
+            if head in self._by_name or head in self._by_alt_name:
+                return self._only(set(self._fitting(name)))
         # A name that only fits a pattern is left to suggestions.
-        return self._only(self._by_loose_name.get(self._loose(key), set()))
+        return None
 
     @staticmethod
     def _loose(key: str) -> str:
@@ -311,7 +323,11 @@ class CompanyMatcher:
         our list, written as a name, or as a Blue Cross company."""
         found: dict[int, InsuranceCompany] = {}
         for mention in self._other_names.finditer(letter):
-            words = re.findall(r"[^\W_]+", mention.group())
+            words = [
+                word
+                for word in re.findall(r"[^\W_]+", mention.group())
+                if word not in SMALL_WORDS
+            ]
             # "your coordinated care" is not Coordinated Care.
             if all(not word[0].islower() for word in words):
                 company = self.match(mention.group())
@@ -341,6 +357,19 @@ class CompanyMatcher:
     def is_part_of(self, company: InsuranceCompany, parent: InsuranceCompany) -> bool:
         return parent.pk in self._parents(company)
 
+    def same_or_part(
+        self, name: str, company: InsuranceCompany
+    ) -> Optional[InsuranceCompany]:
+        """``company``, or one that is part of it, when a longer name we don't
+        have gives it: "Aetna Better Health of Illinois" is Aetna Better
+        Health, not Aetna."""
+        within = self.names_in(name.title()).only
+        if within is None:
+            return None
+        if within.pk == company.pk or self.is_part_of(within, company):
+            return within
+        return None
+
     @cached_property
     def _other_names(self) -> re.Pattern[str]:
         """Finds the listed names other than Blue Cross and Blue Shield ones
@@ -348,7 +377,7 @@ class CompanyMatcher:
         names = set(self._by_name) | {
             key
             for key in self._by_alt_name
-            if " " in key or (len(key) > 5 and key not in ORDINARY_WORDS)
+            if key not in ORDINARY_WORDS and (" " in key or len(key) > 5)
         }
         longest_first = sorted(
             (key for key in names if key and not re.search(r"\bblue\b|bcbs", key)),

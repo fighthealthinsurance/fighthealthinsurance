@@ -868,6 +868,7 @@ def settle_carried_insurer(
     the appeal's plan goes); with no match, the company stays only when
     the new name is the old one and more. A dropped insurer loses both.
     Returns what was done, "" when nothing."""
+    from fighthealthinsurance.insurance_company_names import CompanyMatcher
     from fighthealthinsurance.shared_plan_documents import match_insurer
 
     unchecked = ready_row(document_id).filter(
@@ -883,6 +884,11 @@ def settle_carried_insurer(
     if carried_company_id is None:
         matched = match_insurer(carried)
         carried_company_id = matched.pk if matched is not None else None
+    if read and read_company is None and carried_company_id is not None:
+        # "Aetna Better Health of Illinois" is part of Aetna, and "Humana
+        # Health Plan of Texas" is Humana.
+        matcher = CompanyMatcher()
+        read_company = matcher.same_or_part(read, matcher.companies[carried_company_id])
     other_company = (
         read_company is not None
         and carried_company_id is not None

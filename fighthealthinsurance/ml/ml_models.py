@@ -4325,10 +4325,16 @@ class RemoteOpenLike(RemoteModel):
             prompt=await self._shared_context_prompt(denial, task)
             or f"{task}\n\n<denial_letter>\n{denial}\n</denial_letter>",
         )
-        numbers = re.findall(r"\d+", result or "")
-        if len(numbers) != 1 or int(numbers[0]) > len(options):
+        # "2", "**2.**" or "2. Cigna", and nothing that only mentions a number.
+        answer = re.fullmatch(
+            r"[\s*(\[]*(\d{1,3})\b[\s*.):\]]*(.*?)[\s*.]*", result or ""
+        )
+        if answer is None or int(answer[1]) > len(options):
             return None
-        return int(numbers[0])
+        number = int(answer[1])
+        if answer[2] and (not number or answer[2] != options[number - 1]):
+            return None
+        return number
 
     async def get_plan_id(self, denial: str) -> Optional[str]:
         """

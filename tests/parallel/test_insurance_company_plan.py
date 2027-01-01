@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
+from fighthealthinsurance.generate_appeal import ExtractionUnavailable
 from fighthealthinsurance.models import (
     Denial,
     InsuranceCompany,
@@ -569,9 +570,14 @@ class ExtractInsuranceCompanyMatchingTests(TestCase):
         from fighthealthinsurance.common_view_logic import DenialCreatorHelper
 
         InsuranceCompany.objects.create(name="Acme Carrier", regex=r"acme.*denial")
-        match = async_to_sync(DenialCreatorHelper._match_insurance_company)(
-            extracted_name=None, denial_text="This is an acme denial letter."
-        )
+        with patch(
+            "fighthealthinsurance.common_view_logic.appealGenerator.choose_insurance_company",
+            new_callable=AsyncMock,
+            side_effect=ExtractionUnavailable("down"),
+        ):
+            match = async_to_sync(DenialCreatorHelper._match_insurance_company)(
+                extracted_name=None, denial_text="This is an acme denial letter."
+            )
         self.assertIsNone(match)
 
     def test_match_plan_by_regex_takes_precedence_over_state(self):

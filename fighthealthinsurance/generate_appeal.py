@@ -2294,18 +2294,6 @@ class AppealGenerator(object):
         if denial_text is None:
             return None
 
-        # The one insurer the letter names, if it names one.
-        from channels.db import database_sync_to_async
-
-        from fighthealthinsurance.insurance_company_names import CompanyMatcher
-
-        matcher: CompanyMatcher = await database_sync_to_async(CompanyMatcher)()
-        names = matcher.names_in(denial_text)
-        if names.only is not None:
-            return str(names.only.name)
-        if len(names.unlisted) == 1 and not names.companies:
-            return names.unlisted[0]
-
         models_to_try = ml_router.entity_extract_backends(use_external)
         answered = False
         for model in models_to_try:
@@ -2326,9 +2314,20 @@ class AppealGenerator(object):
             if insurance_company is not None and "UNKNOWN" not in insurance_company:
                 return insurance_company
         if not answered:
-            # Nobody could be asked, or nobody answered. A heading can read
-            # as a name ("Notice of Denial of Medical Coverage"), so these
-            # come last.
+            # Nobody could be asked, or nobody answered: the one insurer the
+            # letter names, if it names one.
+            from channels.db import database_sync_to_async
+
+            from fighthealthinsurance.insurance_company_names import CompanyMatcher
+
+            matcher: CompanyMatcher = await database_sync_to_async(CompanyMatcher)()
+            names = matcher.names_in(denial_text)
+            if names.only is not None:
+                return str(names.only.name)
+            if len(names.unlisted) == 1 and not names.companies:
+                return names.unlisted[0]
+            # A heading can read as a name ("Notice of Denial of Medical
+            # Coverage"), so these come last.
             company_patterns = [
                 r"^([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)\n",
                 r"letterhead:\s*([A-Z][A-Za-z\s&]+(?:Insurance|Health|Healthcare|Medical|Plan|Benefits|Blue|Cross|Shield)(?:\s[A-Za-z&\s]+)?)",

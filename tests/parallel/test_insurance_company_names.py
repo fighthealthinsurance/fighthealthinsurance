@@ -97,6 +97,12 @@ class NormalizeTest(NamesTestCase):
         )
         self.assertEqual(self.waiting(), {"Zenith of Ohio": 1})
 
+    def test_listed_blue_company_with_its_state_links(self):
+        regence = InsuranceCompany.objects.create(
+            name="Regence BlueCross BlueShield", regex="regence"
+        )
+        self.assert_links("Regence BlueCross BlueShield of Oregon", regence)
+
     def test_plan_type_and_spacing_do_not_matter(self):
         self.assert_links("ZenithCare PPO", self.zenith)
 

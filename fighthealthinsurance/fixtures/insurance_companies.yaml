@@ -49,6 +49,8 @@
       United Health
       UnitedHealth
       UnitedHealth Group
+      UnitedHealthcare Insurance Company
+      UnitedHealthcare Services
     regex: united\s*health(?:\s*care|\s*group)?|uhc(?!\w)
     website: https://www.uhc.com
     member_services_url: https://www.uhc.com/contact-us
@@ -74,6 +76,7 @@
       Aetna Inc
       CVS Health Aetna
       CVS Aetna
+      Aetna Life Insurance Company
     regex: aetna(?!\s*better)
     negative_regex: aetna\s*better\s*health
     website: https://www.aetna.com
@@ -106,6 +109,7 @@
       Cigna Healthcare
       Cigna Group
       The Cigna Group
+      Cigna Health and Life Insurance Company
     regex: cigna
     website: https://www.cigna.com
     member_services_url: https://www.cigna.com/individuals-families/member-guide/appeals-grievances
@@ -136,6 +140,7 @@
     approx_members_source: https://www.boardroomalpha.com/sec/hum-8-k-2026-04-29-0000049071-26-000021/hum-2026q1xex99x2detailedx.htm
     alt_names: |
       Humana Inc
+      Humana Insurance Company
     regex: humana
     website: https://www.humana.com
     member_services_url: https://www.humana.com/member/exceptions-and-appeals
@@ -403,11 +408,13 @@
     approx_members_source: https://ag.ny.gov/press-release/2026/attorney-general-james-secures-sweeping-reforms-improving-access-mental-health
     alt_names: |
       Emblem Health
+      Emblem
       HIP
+      HIP of New York
       GHI
       Group Health Incorporated
       Health Insurance Plan of Greater New York
-    regex: emblem\s*health|group\s*health\s*inc|\bhip\s*(?:health|insurance)
+    regex: emblem\s*health|group\s*health\s*inc|\bhip[ \t]+(?:health[ \t]+plan|insurance[ \t]+(?:plan|company))
     website: https://www.emblemhealth.com
     notes: Major health insurer in New York, formed from merger of HIP and GHI
 
@@ -514,6 +521,7 @@
     approx_members_source: https://www.fiercehealthcare.com/payers/scan-adds-127k-members-medicare-annual-enrollment-window
     alt_names: |
       SCAN
+      SCAN Health
       Senior Care Action Network
     regex: \bscan\s*health\s*plan
     website: https://www.scanhealthplan.com
@@ -1996,6 +2004,7 @@
       Guardian
       Guardian Insurance
       Guardian Life Insurance
+      Guardian Dental
     regex: \bguardian\s*(?:life|insurance)
     negative_regex: health\s*guardian
     website: https://www.guardianlife.com

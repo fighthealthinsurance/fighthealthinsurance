@@ -15,6 +15,7 @@ and ``tests/parallel/test_escalation_packet_behaviour.py``. Put new page-side
 claims over there.
 """
 
+import asyncio
 import contextlib
 import json
 import pathlib
@@ -648,6 +649,28 @@ async def test_a_step_that_blew_up_is_not_reported_as_absent_from_the_letter():
         EXTRACTION_TASK_INSURANCE_COMPANY,
     ):
         assert _outcome_for(records, task) == EXTRACTION_OUTCOME_FAILED, task
+
+
+@pytest.mark.asyncio
+async def test_the_plan_is_matched_only_once_the_insurer_is_settled():
+    """The plan goes by patterns alone, so started beside the insurer it could
+    fill in the company of a plan the letter only mentions."""
+    steps = []
+
+    async def insurer(_denial_id):
+        await asyncio.sleep(0.05)
+        steps.append("insurer")
+
+    async def plan(_denial_id):
+        steps.append("plan")
+
+    denial = await _make_denial()
+    with _only_the_letter_reader(), patch.object(
+        DenialCreatorHelper, "extract_set_insurance_company", insurer
+    ), patch.object(DenialCreatorHelper, "match_insurance_plan_from_regex", plan):
+        await _run(denial)
+
+    assert steps == ["insurer", "plan"]
 
 
 class _EveryModelIsDown:

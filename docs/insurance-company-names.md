@@ -76,12 +76,15 @@ under a new id breaks the unique name and fails the deploy's `loaddata`.
 ## At intake
 
 When a letter is read (`DenialCreatorHelper._match_insurance_company`), the
-company it is from is the one the name read from it means, or the only insurer it
-names. A subsidiary counts over its parent: "UMR, a UnitedHealthcare Company" is
-UMR. When that doesn't settle it, a model is asked to pick from the likeliest
-companies, and can answer none of them. A `regex` only makes a company one of
-those choices. With no answer the match stays empty: what is stored addresses the
-appeal and can supply its fax number.
+company it is from is the one the name a model read from it means, as long as the
+letter names no other insurer. Otherwise a model is asked to pick from the
+likeliest companies, and can answer none of them: another name in the letter can
+be a hospital's, an affiliate's or other coverage's. A `regex` only makes a
+company one of those choices. What is stored addresses the appeal and can supply
+its fax number, so when it isn't settled the match stays empty.
+
+With no model to ask, the only insurer the letter names is used, a subsidiary
+over its parent: "UMR, a UnitedHealthcare Company" is UMR.
 
 The review page then shows the likeliest companies, the matched one first, with
 the whole list under "Another company". When the person changes the name or the
