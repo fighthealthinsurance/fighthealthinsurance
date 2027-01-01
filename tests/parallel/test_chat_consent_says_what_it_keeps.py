@@ -64,7 +64,8 @@ ADDRESS_PARTS = (STREET, CITY, STATE, ZIP)
 # What the page says about each detail, word for word.
 FORM_GOES_TO_THE_SERVER = (
     "The details below go to our server when you send this form. Under each "
-    "one we say what we keep, and where. Our privacy policy has the rest."
+    "one we say what we keep, and where. Our privacy policy (opens in a new "
+    "tab) has the rest."
 )
 NAME = (
     "This browser keeps your name, and the chat tries to take it out of your "
