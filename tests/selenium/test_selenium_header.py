@@ -492,3 +492,76 @@ class SeleniumTestDropdownLinksGoSomewhere(FHISeleniumBase, StaticLiveServerTest
         self._pointer_click(self._summary("Explain Denial/Policy"))
         found = self.execute_script(self.UNDER_THE_POINTER, "Explain Denial/Policy", "Explain Denial")
         assert found["open"] and found["onTop"], found
+
+
+class SeleniumTestHeaderLeavesRoomOnSmallScreens(
+    FHISeleniumBase, StaticLiveServerTestCase
+):
+    """The header that stays at the top of the window, on a phone upright
+    and on its side: what it covers, and what fits under it."""
+
+    fixtures = ["fighthealthinsurance/fixtures/initial.yaml"]
+
+    @classmethod
+    def setUpClass(cls):
+        super(StaticLiveServerTestCase, cls).setUpClass()
+        super(BaseCase, cls).setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super(StaticLiveServerTestCase, cls).tearDownClass()
+        super(BaseCase, cls).tearDownClass()
+
+    def test_a_control_scrolled_to_on_a_phone_clears_the_header(self):
+        """The browser keeps the header's height clear when it brings a
+        control into view. Tabbing back up to the upload page's Submit used
+        to stop with the button behind the header that stays at the top."""
+        self.set_window_size(*PHONE)
+        self.open(f"{self.live_server_url}/scan")
+        self.wait_for_ready_state_complete()
+        found = self.execute_script("""
+            const button = document.getElementById('submit');
+            if (!button) { return 'NO SUBMIT'; }
+            document.documentElement.style.scrollBehavior = 'auto';
+            const top = button.getBoundingClientRect().top + window.scrollY;
+            // Past it, the way someone tabbing back up the form comes to it.
+            window.scrollTo(0, top + 400);
+            button.scrollIntoView({block: 'nearest'});
+            return {
+                buttonTop: button.getBoundingClientRect().top,
+                headerBottom: document.querySelector('.navbar-default')
+                    .getBoundingClientRect().bottom,
+            };
+            """)
+        assert found != "NO SUBMIT", "no Submit button on /scan"
+        assert found["buttonTop"] >= found["headerBottom"], found
+
+    def test_a_phone_on_its_side_lets_the_header_scroll_away(self):
+        """About 390px of height is too little to give 100px of it to a
+        header that never leaves."""
+        self.set_window_size(844, 390)
+        self.open(f"{self.live_server_url}/")
+        self.wait_for_ready_state_complete()
+        position = self.execute_script(
+            "return getComputedStyle(document.querySelector('.navbar-default')).position;"
+        )
+        assert position == "relative", position
+
+    def test_the_open_menu_fits_a_phone_on_its_side(self):
+        """With a group open the list is taller than the screen; its last
+        link ran off the bottom where it could not be reached."""
+        self.set_window_size(844, 390)
+        self.open(f"{self.live_server_url}/")
+        self.wait_for_ready_state_complete()
+        found = self.execute_script("""
+            document.querySelector('details.fhi-nav').open = true;
+            document.querySelector('details.fhi-nav-group').open = true;
+            const list = document.querySelector('.fhi-nav-list');
+            return {
+                bottom: list.getBoundingClientRect().bottom,
+                height: window.innerHeight,
+                scrolls: getComputedStyle(list).overflowY,
+            };
+            """)
+        assert found["bottom"] <= found["height"], found
+        assert found["scrolls"] == "auto", found

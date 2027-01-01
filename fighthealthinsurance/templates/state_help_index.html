@@ -201,6 +201,15 @@
         box-shadow: 0 2px 4px rgba(0,0,0,0.05);
     }
 
+    /* A phone turns .fhi-button-bar into one row that scrolls sideways.
+       Here that row is 26 letters, 916px of buttons in a 334px screen, so
+       most of the alphabet was off to the side. The letters wrap instead. */
+    .quick-jump .fhi-button-bar {
+        flex-wrap: wrap;
+        justify-content: center;
+        overflow-x: visible;
+    }
+
     .state-card {
         text-decoration: none;
         color: inherit;

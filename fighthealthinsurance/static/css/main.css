@@ -261,6 +261,30 @@ a:focus {
     }
 }
 
+/* The header stays over the top of the page, so a control the browser
+   scrolls into view for the keyboard (or a #link's target) used to land
+   underneath it: on a phone the /scan Submit button and the Terms checkbox
+   on /explain-denial were hidden behind 143px of header when tabbed to.
+   The browser keeps this much clear instead. */
+html {
+    scroll-padding-top: calc(var(--fhi-header-h) + var(--fhi-space-2));
+}
+
+/* A phone on its side has about 390px of height, and a 143px header that
+   never scrolls away leaves little over half of it for the page. On a
+   screen that short the header scrolls away with the page, and there is
+   then nothing at the top to keep clear. 1150px is where the menu
+   collapses behind its button (the rule above uses it too). */
+@media (width < 1150px) and (max-height: 500px) {
+    :root {
+        --fhi-header-h: 0px;
+    }
+
+    .navbar-default {
+        position: relative;
+    }
+}
+
 /*---------------------------------------
       HOME
   -----------------------------------------*/

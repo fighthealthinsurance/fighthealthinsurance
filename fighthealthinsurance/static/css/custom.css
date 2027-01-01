@@ -306,6 +306,11 @@ pre code {
        enough that it does not pad that copy out with empty picture. */
     --fhi-hero-floor: 650px;
     --fhi-hero-floor-short: 224px;
+    /* The tallest the sticky header gets with its menu closed: 143px,
+       measured on a phone, where the rows stack. main.css keeps that much
+       clear at the top of the window when the browser scrolls a focused
+       control or a #link's target into view. */
+    --fhi-header-h: 143px;
     /* A form control under 16px makes iOS Safari zoom the page when it takes
        focus, and it does not zoom back out. Measured on the upload page:
        inputs were rendering at 12px and 13.6px. */
@@ -3446,6 +3451,19 @@ textarea,
     margin: 0;
     padding: 0;
     list-style: none;
+}
+
+/* An open phone menu with a group expanded is taller than a phone on its
+   side, and its lower links ran off the bottom of the screen where nothing
+   could reach them. It scrolls in its own box instead, under the header's
+   own row (9rem, about the 143px header). The desktop row is excluded: a
+   scrolling box there would clip its drop-down submenus. */
+@media (width < 1150px) {
+    .fhi-nav[open] > .fhi-nav-list {
+        max-height: calc(100dvh - 9rem);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
 }
 
 .fhi-nav-link {
