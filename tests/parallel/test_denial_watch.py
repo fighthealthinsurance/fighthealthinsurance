@@ -1806,7 +1806,7 @@ class TestDenialWatchWhoToCall(TestCase):
         # Card and paragraph anchors, like #who-to-call, need the offset as much as sections do.
         style = _between(self.content, "<style>", "</style>")
         rules = re.findall(r"([^{}\n]+)\{ scroll-margin-top:", style)
-        self.assertEqual([r.split("{")[-1].strip() for r in rules], [".dw [id]", ".dw [id]"])
+        self.assertEqual([r.split("{")[-1].strip() for r in rules], [".dw [id]"])
         page = _between(self.content, '<div class="fhi-page-wide dw"', '<script id="dw-data"')
         for target in set(re.findall(r'href="#([\w-]+)"', page + self.js)):
             self.assertIn(f'id="{target}"', page, target)

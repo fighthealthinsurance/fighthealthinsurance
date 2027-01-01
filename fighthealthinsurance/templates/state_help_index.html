@@ -64,8 +64,8 @@
         <div class="state-grid fhi-index">
             {% regroup states by name.0 as letter_groups %}
             {% for letter_group in letter_groups %}
-            <div id="letter-{{ letter_group.grouper }}" class="letter-section">
-                <h3 class="fhi-index-letter">{{ letter_group.grouper }}</h3>
+            <div class="letter-section">
+                <h3 id="letter-{{ letter_group.grouper }}" class="fhi-index-letter">{{ letter_group.grouper }}</h3>
                 {% for state in letter_group.list %}
                 <a href="{% url 'state_help' state.slug %}" class="state-card fhi-index-entry">
                     <div class="fhi-card">
@@ -280,16 +280,6 @@
 
     #final-cta {
         background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-    }
-
-
-    /* Smooth scroll for letter navigation */
-    html {
-        scroll-behavior: smooth;
-    }
-
-    .letter-section {
-        scroll-margin-top: 20px;
     }
 </style>
 {% endblock extra_style %}

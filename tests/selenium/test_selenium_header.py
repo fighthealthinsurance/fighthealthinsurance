@@ -423,6 +423,35 @@ class SeleniumTestDropdownLinksGoSomewhere(FHISeleniumBase, StaticLiveServerTest
             last = now
         return last
 
+    def _jump_lands_below_the_header(self, size, page, target):
+        self.set_window_size(*size)
+        self.open(f"{self.live_server_url}{page}")
+        self.wait_for_ready_state_complete()
+        self.click(f'a[href="#{target}"]')
+        read = """
+            return [document.getElementById(arguments[0]).getBoundingClientRect().top,
+                    document.querySelector('.navbar-default').getBoundingClientRect().bottom];
+        """
+        # The page glides there, so read it once it has moved and stopped.
+        deadline = time.time() + 5
+        top, header = self.execute_script(read, target)
+        while time.time() < deadline:
+            time.sleep(0.2)
+            was = top
+            top, header = self.execute_script(read, target)
+            if top == was and top < header + 100:
+                break
+        # The gap is --fhi-space-6, give or take a pixel of rounding.
+        assert abs(top - header - 24) <= 1, (
+            f"{page}#{target} stopped {top - header:.1f}px below the header, not 24px"
+        )
+
+    def test_a_jump_lands_below_the_header_on_a_desktop(self):
+        self._jump_lands_below_the_header(DESKTOP, "/how-to-help", "developers")
+
+    def test_a_jump_lands_below_the_header_on_a_phone(self):
+        self._jump_lands_below_the_header(PHONE, "/how-to-help", "developers")
+
     def _open_link(self, label):
         return f"//details[contains(@class, 'fhi-nav-group') and @open]//a[normalize-space() = '{label}']"
 

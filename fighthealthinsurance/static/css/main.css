@@ -225,7 +225,7 @@ a:focus {
     box-shadow: 0 2px 8px rgba(0, 0, 0, .075);
     border: none;
     margin-bottom: 0;
-    padding: var(--fhi-space-3);
+    padding: var(--fhi-nav-pad) var(--fhi-space-3);
     /* The header stays at the top of the window as the page scrolls. The
        browser does that from these two lines. It used to take jquery.sticky,
        which wrapped the header in a div frozen at the closed height and
@@ -248,6 +248,19 @@ a:focus {
     z-index: 1030;
 }
 
+/* What the browser scrolls to stops below the stuck header instead of under
+   it: a #link, a page opened with a #fragment, scrollIntoView, and a field or
+   link reached with Tab. --fhi-header-height, in custom.css, is what the
+   header itself is built from. The rest is a gap, which also takes up the
+   second row the menu can wrap to when someone sets a larger text size.
+
+   This is the one place that clears the header. A scroll-margin-top on a
+   target adds to it, so use one only for something extra, such as a second
+   bar under the header. */
+html {
+    scroll-padding-top: calc(var(--fhi-header-height) + var(--fhi-space-6));
+}
+
 /* The menu is open in the markup and the script in base.html closes it on a
    phone. With scripting off it never closes, and a stuck header would pin the
    whole open menu, 476px of a 757px phone screen, over everything below it.
@@ -258,6 +271,10 @@ a:focus {
 @media (scripting: none) and (width < 1150px) {
     .navbar-default {
         position: relative;
+    }
+
+    html {
+        scroll-padding-top: 0;
     }
 }
 

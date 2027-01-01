@@ -223,7 +223,7 @@ class TestOpenEnrollmentPage(TestCase):
     def test_section_bar_is_for_wide_screens_and_jumps_clear_it(self):
         self.assertIn("wide=window.matchMedia('(min-width: 768px)')", CHARTS_JS)
         self.assertIn("@media (min-width: 768px) { .dw.dw-has-where { --dw-where-h: 3.5rem; } }", STYLE_PARTIAL)
-        self.assertEqual(STYLE_PARTIAL.count("+ var(--dw-where-h, 0px)); }"), 2)
+        self.assertIn(".dw [id] { scroll-margin-top: var(--dw-where-h, 0px); }", STYLE_PARTIAL)
 
     def test_section_bar_marks_the_last_section_at_the_bottom_of_the_page(self):
         # On a tall screen the last section never reaches the marker line.
@@ -1245,7 +1245,7 @@ class TestOpenEnrollmentLinksAndStyle(TestCase):
     def test_every_jump_lands_below_the_sticky_header(self):
         style = _between(self.content, "<style>", "</style>")
         rules = re.findall(r"([^{}\n]+)\{ scroll-margin-top:", style)
-        self.assertEqual([r.split("{")[-1].strip() for r in rules], [".dw [id]", ".dw [id]"])
+        self.assertEqual([r.split("{")[-1].strip() for r in rules], [".dw [id]"])
         for day in (IN_SEASON, AFTER_SEASON):
             body = _body(_enroll(day))
             for target in set(re.findall(r'href="#([\w-]+)"', body + OE_JS)):

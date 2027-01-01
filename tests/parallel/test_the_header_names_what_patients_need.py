@@ -217,7 +217,7 @@ class TheStyleIsOursTest(SimpleTestCase):
             "the nav rows and the chat button need a 44px minimum",
         )
         # The Menu toggle is taller still: it fills the logo's line.
-        self.assertIn("--fhi-nav-row: 75px", block)
+        self.assertIn("--fhi-nav-row: 75px", css)
         self.assertRegex(
             block, r"\.fhi-nav-toggle \{[^}]*min-height: var\(--fhi-nav-row\)"
         )

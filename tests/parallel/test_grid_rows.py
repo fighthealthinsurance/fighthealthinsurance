@@ -50,17 +50,19 @@ class AnIndexIsOneRunOfEntriesTest(TestCase):
         self.assertEqual(len(runs), 1, "the index is not one run")
         run = runs[0]
         self.assertFalse(run.select(".fhi-cards"), "a letter opens a grid of its own")
-        sections = run.find_all(id=re.compile(r"^letter-"), recursive=False)
+        sections = run.find_all(class_="letter-section", recursive=False)
         self.assertTrue(sections)
         for section in sections:
-            with self.subTest(letter=section["id"]):
-                first, *rest = section.find_all(recursive=False)
+            first, *rest = section.find_all(recursive=False)
+            # The id is on the marker, not the section: a section can split
+            # across two columns, and a jump to it lands in the wrong one.
+            with self.subTest(letter=first.get("id")):
                 self.assertIn("fhi-index-letter", first["class"])
-                self.assertEqual(first.get_text(strip=True), section["id"][-1])
+                self.assertEqual(first["id"], f"letter-{first.get_text(strip=True)}")
                 self.assertTrue(rest)
                 for entry in rest:
                     self.assertIn("fhi-index-entry", entry["class"])
-        ids = {section["id"] for section in sections}
+        ids = {section.find(recursive=False)["id"] for section in sections}
         jumps = {a["href"][1:] for a in soup.select('a[href^="#letter-"]')}
         self.assertTrue(jumps)
         self.assertEqual(jumps - ids, set(), "a jump link has nowhere to land")

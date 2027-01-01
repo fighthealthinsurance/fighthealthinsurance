@@ -23,7 +23,7 @@ STATIC = APP / "static"
 BASE_HTML = TEMPLATES / "base.html"
 MAIN_CSS = STATIC / "css" / "main.css"
 CUSTOM_CSS = STATIC / "css" / "custom.css"
-SMOOTHSCROLL_JS = STATIC / "js" / "smoothscroll.js"
+SHELL_SCRIPTS = (STATIC / "js" / "file_drop.js", STATIC / "js" / "source_note.js")
 
 # Elements that never carry a closing tag, so an HTML nesting check must not
 # expect one.
@@ -380,14 +380,15 @@ class NothingCoversThePageTest(TestCase):
     def test_no_script_hides_a_covering_layer_on_load(self):
         # Moving such a handler to a different event does not help: the page
         # is covered until script runs at all. There must be no handler.
-        source = read(SMOOTHSCROLL_JS)
-        for name in full_viewport_overlay_classes() | {"preloader"}:
-            self.assertNotIn(
-                name,
-                source,
-                f"smoothscroll.js reaches for .{name}; the page's visible state "
-                "must not depend on the bundle arriving",
-            )
+        for script in SHELL_SCRIPTS:
+            source = read(script)
+            for name in full_viewport_overlay_classes() | {"preloader"}:
+                self.assertNotIn(
+                    name,
+                    source,
+                    f"{script.name} reaches for .{name}; the page's visible state "
+                    "must not depend on the bundle arriving",
+                )
 
     def test_the_page_body_is_readable_before_the_webfont_arrives(self):
         # A webfont with no fallback stack means no text at all until the
@@ -431,7 +432,7 @@ class ShellAssetWeightTest(TestCase):
         width = int(re.search(r'width="(\d+)"', markup).group(1))
         # .logo renders the mark in a 75px box; twice that covers a 2x screen
         # and anything beyond it is downloaded for nothing.
-        box = to_px(declared(dict(css_rules(CUSTOM_CSS))[".logo"], "width"))
+        box = to_px(resolved(declared(dict(css_rules(CUSTOM_CSS))[".logo"], "width")))
         self.assertLessEqual(width, box * 2, f"a {width}px image in a {box:.0f}px box")
 
 
