@@ -1350,6 +1350,109 @@ li > a.link {
     color: var(--fhi-muted);
 }
 
+/* The "Generating your appeals" panel the appeal fetcher puts on the drafts
+   page for the one to three minutes the letters take. On a wide screen it
+   floats in the top right corner, beside the page. On a phone a floating
+   box sat under the sticky header and covered almost half the screen for
+   the whole wait, so there it stays in the page, under the page title,
+   where the fetcher inserts it. */
+#appeal-status-indicator {
+    position: fixed;
+    top: 80px;
+    right: 20px;
+    background: #fff;
+    border: 2px solid var(--fhi-lime);
+    border-radius: 12px;
+    padding: 16px 20px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    z-index: 1000;
+    max-width: 340px;
+    min-width: 280px;
+    transition: all 0.3s ease;
+}
+@media (max-width: 768px) {
+    #appeal-status-indicator {
+        position: static;
+        min-width: 0;
+        max-width: none;
+        margin: 1rem 0;
+        box-shadow: none;
+    }
+}
+.appeal-status-title {
+    margin-bottom: 12px;
+    font-weight: 600;
+    font-size: 1rem;
+    color: var(--fhi-ink);
+}
+#phase-checklist {
+    margin-bottom: 12px;
+}
+.appeal-status-bar {
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.appeal-status-track {
+    flex: 1;
+    background: var(--fhi-line);
+    border-radius: 10px;
+    height: 8px;
+    overflow: hidden;
+}
+#status-progress {
+    background: linear-gradient(to right, var(--fhi-lime), var(--fhi-olive));
+    height: 100%;
+    width: 0%;
+    transition: width 0.5s ease;
+}
+/* --fhi-olive (#7B920A) measured 3.52:1 on white at this size, under the
+   4.5:1 small text needs; --fhi-green-ink is the same green, darker. */
+#status-count {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--fhi-green-ink);
+}
+#appeal-wait-times {
+    display: flex;
+    flex-wrap: wrap;
+    /* 2px 14px while the fetcher wrote it inline; the nearest steps of
+       the spacing scale now that a stylesheet holds it. */
+    gap: var(--fhi-space-1) var(--fhi-space-4);
+    font-size: var(--fhi-text-micro);
+    color: var(--fhi-muted);
+    margin-bottom: 8px;
+}
+#appeal-wait-times .appeal-wait-value {
+    font-weight: 600;
+    color: var(--fhi-ink-2);
+}
+#status-message {
+    font-size: 0.8rem;
+    color: var(--fhi-muted);
+    line-height: 1.4;
+    font-style: italic;
+    transition: opacity 0.2s ease;
+}
+@keyframes appeal-phase-spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+.appeal-phase-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--fhi-lime);
+    border-top-color: transparent;
+    border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .appeal-phase-spinner {
+        animation: appeal-phase-spin 0.8s linear infinite;
+    }
+}
+
 /* Appeal page reuse */
 .appeal-donate-wrapper {margin:1.25rem 0;}
 .appeal-donate-wrapper .pwyw-panel {background: #fff; color: #333; border: 2px solid var(--fhi-lime);}

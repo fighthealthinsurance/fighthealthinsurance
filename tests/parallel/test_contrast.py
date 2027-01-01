@@ -1569,6 +1569,14 @@ UNREACHED: tuple[Exempt, ...] = (
     Exempt("custom.css", ".appeal-phase-label-done", WRITTEN_AT_RUNTIME),
     Exempt("custom.css", ".appeal-phase-label-skipped", WRITTEN_AT_RUNTIME),
     Exempt("custom.css", ".appeal-phase-label-pending", WRITTEN_AT_RUNTIME),
+    # The drafts page progress panel, built by appeal_fetcher.ts. Its text
+    # sits on the panel's own white; test_appeal_progress_panel_layout.py
+    # measures each colour against it.
+    Exempt("custom.css", ".appeal-status-title", WRITTEN_AT_RUNTIME),
+    Exempt("custom.css", "#status-count", WRITTEN_AT_RUNTIME),
+    Exempt("custom.css", "#appeal-wait-times", WRITTEN_AT_RUNTIME),
+    Exempt("custom.css", "#appeal-wait-times .appeal-wait-value", WRITTEN_AT_RUNTIME),
+    Exempt("custom.css", "#status-message", WRITTEN_AT_RUNTIME),
     Exempt(
         "custom.css",
         ".betaribbon",

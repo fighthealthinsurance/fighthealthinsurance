@@ -153,6 +153,38 @@ def test_a_run_that_writes_three_letters_offers_no_retry(compiled):
 
 
 @needs_node
+def test_the_progress_panel_sits_under_the_page_title(compiled):
+    """In the page where the person is reading, not after everything else."""
+    during = run_scenario(compiled, "one_of_three_arrives")["during"]
+    assert during["indicatorFollowsTheTitle"] is True
+
+
+@needs_node
+def test_the_progress_message_is_announced_politely(compiled):
+    during = run_scenario(compiled, "one_of_three_arrives")["during"]
+    assert (during["statusMessageRole"], during["statusMessageLive"]) == (
+        "status",
+        "polite",
+    )
+
+
+@needs_node
+def test_the_progress_panel_says_how_many_drafts_are_ready_in_words(compiled):
+    """The 1/3 count and the checklist are drawn; this is what is read out."""
+    during = run_scenario(compiled, "one_of_three_arrives")["during"]
+    assert during["statusSummaryRole"] == "status"
+    assert during["statusSummary"].endswith("1 of 3 drafts ready."), during[
+        "statusSummary"
+    ]
+
+
+@needs_node
+def test_a_finished_run_says_all_three_drafts_are_ready_in_words(compiled):
+    ended = run_scenario(compiled, "good_run")["ended"]
+    assert ended["statusSummary"] == "Finished. 3 of 3 drafts ready."
+
+
+@needs_node
 def test_a_failed_run_says_so_and_offers_a_retry_instead_of_a_refresh(compiled):
     """The usual production failure: the socket goes quiet, the backup fails."""
     ended = run_scenario(compiled, "rest_fallback_fails")["ended"]

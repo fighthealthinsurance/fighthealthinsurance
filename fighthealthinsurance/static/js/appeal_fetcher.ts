@@ -134,6 +134,7 @@ function renderChecklist(): void {
       }
     }
   }
+  updateStatusSummary();
 }
 
 function markPhasesUpTo(phaseId: string): void {
@@ -223,65 +224,58 @@ function fadeStatusMessage(text: string, color?: string): void {
 }
 
 function createStatusIndicator(): HTMLElement {
+  // Its look lives in custom.css (#appeal-status-indicator), including the
+  // phone layout that keeps it in the page instead of over it.
   const statusDiv = document.createElement('div');
   statusDiv.id = 'appeal-status-indicator';
-  statusDiv.style.cssText = `
-    position: fixed;
-    top: 80px;
-    right: 20px;
-    background: white;
-    border: 2px solid #ADD100;
-    border-radius: 12px;
-    padding: 16px 20px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    z-index: 1000;
-    max-width: 340px;
-    min-width: 280px;
-    transition: all 0.3s ease;
-  `;
 
-  // Add spinner animation style
-  const style = document.createElement('style');
-  style.textContent = `
-    @keyframes appeal-phase-spin {
-      0% { transform: rotate(0deg); }
-      100% { transform: rotate(360deg); }
-    }
-    .appeal-phase-spinner {
-      display: inline-block;
-      width: 14px;
-      height: 14px;
-      border: 2px solid #ADD100;
-      border-top-color: transparent;
-      border-radius: 50%;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .appeal-phase-spinner {
-        animation: appeal-phase-spin 0.8s linear infinite;
-      }
-    }
-  `;
-  document.head.appendChild(style);
-
+  // #status-summary says in words what the checklist and the 0/3 count
+  // show, for someone who cannot see them; #status-message is announced as
+  // it changes. Both are polite, so neither interrupts.
   statusDiv.innerHTML = `
-    <div style="margin-bottom: 12px;">
-      <div style="font-weight: 600; font-size: 1rem; color: #333;">Generating Your Appeals</div>
-    </div>
-    <div id="phase-checklist" style="margin-bottom: 12px;"></div>
-    <div style="margin-bottom: 8px; display: flex; align-items: center; gap: 8px;">
-      <div style="flex: 1; background: #e0e0e0; border-radius: 10px; height: 8px; overflow: hidden;">
-        <div id="status-progress" style="background: linear-gradient(to right, #ADD100, #7B920A); height: 100%; width: 0%; transition: width 0.5s ease;"></div>
+    <div class="appeal-status-title">Generating Your Appeals</div>
+    <div id="phase-checklist"></div>
+    <div class="appeal-status-bar">
+      <div class="appeal-status-track" aria-hidden="true">
+        <div id="status-progress"></div>
       </div>
-      <div id="status-count" style="font-size: 0.85rem; font-weight: 600; color: #7B920A;">0/3</div>
+      <div id="status-count" aria-hidden="true">0/3</div>
     </div>
-    <div id="appeal-wait-times" style="display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fhi-text-micro); color: var(--fhi-muted); margin-bottom: 8px;">
-      <span>First appeal: <span id="wait-first" style="font-weight: 600; color: #555;">0s</span></span>
-      <span>Current appeal: <span id="wait-current" style="font-weight: 600; color: #555;">0s</span></span>
-      <span>Total: <span id="wait-total" style="font-weight: 600; color: #555;">0s</span></span>
+    <div id="status-summary" class="fhi-visually-hidden" role="status" aria-live="polite"></div>
+    <div id="appeal-wait-times">
+      <span>First appeal: <span id="wait-first" class="appeal-wait-value">0s</span></span>
+      <span>Current appeal: <span id="wait-current" class="appeal-wait-value">0s</span></span>
+      <span>Total: <span id="wait-total" class="appeal-wait-value">0s</span></span>
     </div>
-    <div id="status-message" style="font-size: 0.8rem; color: var(--fhi-muted); line-height: 1.4; font-style: italic; transition: opacity 0.2s ease;">${progressMessages[0]}</div>
+    <div id="status-message" role="status" aria-live="polite">${progressMessages[0]}</div>
   `;
   return statusDiv;
+}
+
+// Where the panel goes: straight after the page title, so on a phone it is
+// in the page where the person is already reading rather than after
+// everything else. A page without one still gets it, at the end.
+function insertStatusIndicator(indicator: HTMLElement): void {
+  const title = document.querySelector('h1');
+  if (title && title.parentNode) {
+    title.parentNode.insertBefore(indicator, title.nextSibling);
+  } else {
+    document.body.appendChild(indicator);
+  }
+}
+
+// "Researching medical evidence. 1 of 3 drafts ready." Written only when it
+// changes, so a screen reader hears each step once.
+function updateStatusSummary(): void {
+  const summary = document.getElementById('status-summary');
+  if (!summary) return;
+  const count = appealsSoFar.length;
+  const ready = `${count} of 3 drafts ready.`;
+  const active = phases.find((p) => !p.hidden && p.state === 'active');
+  const text = connectionStatus === 'done'
+    ? `Finished. ${ready}`
+    : active ? `${active.label}. ${ready}` : ready;
+  if (summary.textContent !== text) summary.textContent = text;
 }
 
 function formatDuration(ms: number): string {
@@ -368,6 +362,7 @@ function updateStatusIndicator(status: typeof connectionStatus, appealsCount: nu
   const progress = Math.min((appealsCount / 3) * 100, 100);
   statusProgress.style.width = `${progress}%`;
   statusCount.textContent = `${appealsCount}/3`;
+  updateStatusSummary();
 }
 
 function rotateStatusMessage(): void {
@@ -412,8 +407,7 @@ function showLoading(): void {
   // Add status indicator
   const existingIndicator = document.getElementById('appeal-status-indicator');
   if (!existingIndicator) {
-    const statusIndicator = createStatusIndicator();
-    document.body.appendChild(statusIndicator);
+    insertStatusIndicator(createStatusIndicator());
   }
   renderChecklist();
   updateStatusIndicator('connecting', 0);

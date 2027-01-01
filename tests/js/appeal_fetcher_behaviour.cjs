@@ -96,6 +96,15 @@ function drafts() {
     .map((el) => ({id: el.id, text: el.querySelector('textarea').value}));
 }
 
+// The progress panel sits straight after the page title, in the page,
+// rather than at the end of the body.
+function indicatorFollowsTheTitle() {
+  const indicator = byId('appeal-status-indicator');
+  if (!indicator) return null;
+  const title = page.document.querySelector('h1');
+  return !!title && title.nextSibling === indicator;
+}
+
 function snapshot() {
   const panel = byId('appeal-retry-panel');
   const message = panel ? panel.querySelector('p') : null;
@@ -110,6 +119,11 @@ function snapshot() {
       ? panel.querySelectorAll('button').map((b) => ({text: norm(b.textContent), type: b.type}))
       : [],
     indicatorShown: !!byId('appeal-status-indicator'),
+    indicatorFollowsTheTitle: indicatorFollowsTheTitle(),
+    statusMessageRole: status ? status.getAttribute('role') || null : null,
+    statusMessageLive: status ? status.getAttribute('aria-live') || null : null,
+    statusSummary: byId('status-summary') ? norm(byId('status-summary').textContent) : null,
+    statusSummaryRole: byId('status-summary') ? byId('status-summary').getAttribute('role') || null : null,
     statusMessage: status ? norm(status.textContent) : null,
     loadingTextDisplay: byId('loading-text').style.display || '',
     externalPromptDisplay: byId('external-models-prompt').style.display || '',
@@ -175,6 +189,14 @@ const scenarios = {
     ws.fireOpen();
     deliverThreeAndClose(ws);
     return {ended: snapshot()};
+  },
+
+  // One letter in, two still being written: what the progress panel says.
+  one_of_three_arrives() {
+    const ws = start(true);
+    ws.fireOpen();
+    ws.fireMessage(letter(LETTER_A, 101));
+    return {during: snapshot()};
   },
 
   // The usual production failure: the socket goes quiet and the backup
