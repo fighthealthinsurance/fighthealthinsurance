@@ -1239,7 +1239,6 @@
     approx_members_source: https://newsroom.bluecrossma.com/2026-08-14-Blue-Cross-Blue-Shield-of-Massachusetts-Announces-Second-Quarter-2026-Financial-Results
     alt_names: |
       BCBS Massachusetts
-      BCBS MA
       BCBSMA
       Blue Cross MA
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*massachusetts|massachusetts.*(?:blue\s*cross|bcbs)
@@ -1292,6 +1291,7 @@
       Horizon BCBS
       Horizon NJ
       BCBS New Jersey
+      BCBS NJ
     regex: horizon.*(?:blue\s*cross|bcbs)|(?:blue\s*cross|bcbs).*new\s*jersey
     website: https://www.horizonblue.com
     member_services_url: https://www.horizonblue.com/contact-us/member-contacts
@@ -1375,6 +1375,7 @@
     approx_members_source: https://www.azblue.com/about-us
     alt_names: |
       BCBS Arizona
+      BCBS AZ
       BCBSAZ
       Blue Cross AZ
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*arizona|arizona.*(?:blue\s*cross|bcbs)
@@ -1392,6 +1393,7 @@
       ABCBS
       Blue Cross Arkansas
       BCBS Arkansas
+      BCBS AR
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*arkansas|arkansas.*(?:blue\s*cross|bcbs)
     website: https://www.arkansasbluecross.com
     notes: Largest health insurer in Arkansas
@@ -1444,6 +1446,7 @@
     approx_members_source: https://www.bcbsks.com/company-facts
     alt_names: |
       BCBS Kansas
+      BCBS KS
       BCBSKS
       Blue Cross KS
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*kansas|kansas.*(?:blue\s*cross|bcbs)
@@ -1460,6 +1463,7 @@
     approx_members_source: https://www.bluecrossmn.com/news/blue-cross-and-blue-shield-minnesota-reports-financial-results-2025
     alt_names: |
       BCBS Minnesota
+      BCBS MN
       Blue Cross MN
       BCBSMN
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*minnesota|minnesota.*(?:blue\s*cross|bcbs)
@@ -1475,6 +1479,7 @@
     approx_members_source: https://www.lablue.com/about-blue
     alt_names: |
       BCBS Louisiana
+      BCBS LA
       BCBSLA
       Blue Cross LA
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*louisiana|louisiana.*(?:blue\s*cross|bcbs)

@@ -27,6 +27,7 @@ from typing import (
     AsyncGenerator,
     Callable,
     cast,
+    Union,
 )
 
 if TYPE_CHECKING:
@@ -2406,7 +2407,8 @@ class FindNextStepsHelper:
         on ``denial``, unsaved, and returns the fields it changed.
 
         The one they changed wins. A plan of the company they moved away from
-        goes, and so does its fax number unless the letter itself gives it.
+        goes, and so does its fax number unless the letter itself gives it. The
+        letter is matched to the new company's plans.
         """
         from fighthealthinsurance.insurance_company_names import CompanyMatcher
 
@@ -2455,6 +2457,26 @@ class FindNextStepsHelper:
         ):
             denial.insurance_plan_obj = plan = None
             changed.add("insurance_plan_obj")
+        if (
+            plan is None
+            and company is not None
+            and not denial.cleared_on_review("insurance_plan_obj")
+        ):
+            plan = next(
+                (
+                    theirs
+                    for theirs in InsurancePlan.objects.filter(
+                        insurance_company=company
+                    )
+                    if DenialCreatorHelper._letter_fits_plan(
+                        denial.denial_text or "", theirs
+                    )
+                ),
+                None,
+            )
+            if plan is not None:
+                denial.insurance_plan_obj = plan
+                changed.add("insurance_plan_obj")
         old = {
             *InsuranceCompany.objects.filter(pk=prior_company_id or 0).values_list(
                 "appeal_fax_number", flat=True
@@ -4540,15 +4562,37 @@ class DenialCreatorHelper:
                 matcher.is_part_of(named.only, by_name)
                 if by_name is not None
                 else not extracted_name
+                or matcher.same_or_part(extracted_name, named.only) is not None
             ):
                 return named.only
             return by_name
         return options[chosen] if chosen is not None else None
 
+    @staticmethod
+    def _letter_fits_plan(denial_text: str, plan: "InsurancePlan") -> bool:
+        """Does the letter fit the plan's ``regex``, and not its
+        ``negative_regex``?"""
+        try:
+            return bool(
+                plan.regex
+                and plan.regex.pattern
+                and plan.regex.search(denial_text)
+                and not (
+                    plan.negative_regex
+                    and plan.negative_regex.pattern
+                    and plan.negative_regex.search(denial_text)
+                )
+            )
+        except Exception as e:
+            logger.opt(exception=True).debug(
+                f"Error applying regex for plan {plan.id}: {e}"
+            )
+            return False
+
     @classmethod
     async def _match_insurance_plan(
         cls,
-        company: "InsuranceCompany",
+        company: Union["InsuranceCompany", int],
         denial_text: str,
         state: Optional[str],
     ) -> Optional["InsurancePlan"]:
@@ -4566,21 +4610,8 @@ class DenialCreatorHelper:
         )
         if denial_text:
             async for plan in plans:
-                if not plan.regex or not plan.regex.pattern:
-                    continue
-                try:
-                    if plan.regex.search(denial_text):
-                        if (
-                            plan.negative_regex
-                            and plan.negative_regex.pattern
-                            and plan.negative_regex.search(denial_text)
-                        ):
-                            continue
-                        return plan
-                except Exception as e:
-                    logger.opt(exception=True).debug(
-                        f"Error applying regex for plan {plan.id}: {e}"
-                    )
+                if cls._letter_fits_plan(denial_text, plan):
+                    return plan
         if state:
             return await plans.filter(state__iexact=state).afirst()
         return None
@@ -4782,38 +4813,18 @@ class DenialCreatorHelper:
             if not row["insurance_company_obj_id"]:
                 return None
 
-            denial_text = row["denial_text"]
-
-            # Try to match plans using regex patterns
-            async for plan in InsurancePlan.objects.select_related(
-                "insurance_company"
-            ).filter(insurance_company=row["insurance_company_obj_id"]):
-                if plan.regex and plan.regex.pattern:
-                    try:
-                        if plan.regex.search(denial_text):
-                            # Check negative regex to avoid false positives
-                            if plan.negative_regex and plan.negative_regex.pattern:
-                                if plan.negative_regex.search(denial_text):
-                                    continue
-
-                            # We found a match!
-                            logger.debug(f"Matched denial {denial_id} to plan: {plan}")
-
-                            # Conditional rather than a read-then-write against
-                            # the instance loaded above: the retry runs this
-                            # concurrently with extract_set_insurance_company
-                            # and after the person may have picked a plan on
-                            # the review page.
-                            if not await cls._store_plan_if_it_is_the_rows_carriers(
-                                denial_id, plan
-                            ):
-                                # The carrier changed, or a plan is stored.
-                                continue
-                            return plan
-                    except Exception as e:
-                        logger.opt(exception=True).debug(
-                            f"Error matching plan {plan.id}: {e}"
-                        )
+            plan = await cls._match_insurance_plan(
+                company=row["insurance_company_obj_id"],
+                denial_text=row["denial_text"] or "",
+                state=None,
+            )
+            # Conditional rather than a read-then-write against the row loaded
+            # above: the person may have picked a plan on the review page since.
+            if plan is not None and await cls._store_plan_if_it_is_the_rows_carriers(
+                denial_id, plan
+            ):
+                logger.debug(f"Matched denial {denial_id} to plan: {plan}")
+                return plan
 
             logger.debug(f"No matching insurance plan found for denial {denial_id}")
 

@@ -61,13 +61,24 @@ class TypedNameTest(CatalogTestCase):
         matcher = CompanyMatcher()
         for typed, name in (
             ("BCBS of MI", "Blue Cross Blue Shield of Michigan"),
-            ("BCBS MA", "Blue Cross Blue Shield of Massachusetts"),
+            ("BCBS AZ", "Blue Cross Blue Shield of Arizona"),
             ("BCBS of TN", "BlueCross BlueShield of Tennessee"),
             ("BCBS TX", "Blue Cross Blue Shield of Texas"),
             ("BCBS of FL", "Florida Blue"),
         ):
             with self.subTest(typed=typed):
                 self.assertEqual(matcher.match(typed), self.company(name))
+
+    def test_medicare_advantage_is_not_read_as_massachusetts(self):
+        self.assertIsNone(CompanyMatcher().match("BCBS MA PPO"))
+
+    def test_blue_company_of_the_state_named_is_suggested(self):
+        for typed, name in (
+            ("BCBS of MA", "Blue Cross Blue Shield of Massachusetts"),
+            ("Blue Shield of MD", "CareFirst BlueCross BlueShield"),
+        ):
+            with self.subTest(typed=typed):
+                self.assertIn(self.company(name), CompanyMatcher().suggestions(typed))
 
 
 class NamesInLetterTest(CatalogTestCase):
@@ -191,6 +202,16 @@ class MatchFromLetterTest(CatalogTestCase):
     def test_two_insurers_named_and_no_model_leaves_it_for_the_person(self):
         letter = "Cigna denied this. Seen at Kaiser Permanente."
         self.assertIsNone(self.match(letter, chosen=ExtractionUnavailable("down")))
+
+    def test_without_a_model_a_plan_name_read_names_the_one_insurer(self):
+        self.assertEqual(
+            self.match(
+                "Humana Gold Plus denied this.",
+                name="Humana Gold Plus",
+                chosen=ExtractionUnavailable("down"),
+            ),
+            "Humana",
+        )
 
     def test_without_a_model_the_subsidiary_in_the_letter_wins(self):
         self.assertEqual(
@@ -371,6 +392,26 @@ class SettleInsurerTest(CatalogTestCase):
         self.assertIsNone(
             CompanyMatcher().same_or_part("Aetna Better Health of Illinois", self.aetna)
         )
+
+    def test_picking_the_insurer_matches_its_plan_and_fax(self):
+        united = self.company("UnitedHealthcare")
+        self.denial.denial_text = (
+            "UnitedHealthcare. The Empire Plan denied your MRI. "
+            "Hospital: Anthem Blue Cross."
+        )
+        self.denial.insurance_company = None
+        self.denial.insurance_company_obj = None
+        self.denial.appeal_fax_number = None
+        self.settle(insurance_company_obj=united)
+        plan = self.denial.insurance_plan_obj
+        self.assertEqual(plan.insurance_company, united)
+        self.assertEqual(self.denial.appeal_fax_number, plan.appeal_fax_number)
+
+    def test_plan_the_person_cleared_is_not_matched_again(self):
+        self.denial.denial_text = "Humana Medicare Advantage denied this."
+        FindNextStepsHelper._note_cleared_on_review(self.denial, "insurance_plan_obj")
+        self.settle(insurance_company_obj=self.company("Humana"))
+        self.assertIsNone(self.denial.insurance_plan_obj)
 
     def test_plan_of_another_company_than_the_one_typed_goes(self):
         plan = InsurancePlan.objects.create(

@@ -455,6 +455,8 @@ class CompanyMatcher:
         if is_shared_brand(key):
             ordered.extend(self._blue_companies_of(state))
         else:
+            if "blue" in key:  # "BCBS of AZ"
+                ordered.extend(self._blue_companies_of(key.split()[-1]))
             ordered.extend(self._fitting(name))
             known = {**self._by_alt_name, **self._by_name}
             for close in difflib.get_close_matches(key, known, n=limit, cutoff=0.6):
