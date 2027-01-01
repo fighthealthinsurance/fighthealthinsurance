@@ -560,10 +560,15 @@ class ExtractInsuranceCompanyMatchingTests(TestCase):
         full denial text should still find a match."""
         from fighthealthinsurance.common_view_logic import DenialCreatorHelper
 
-        match = async_to_sync(DenialCreatorHelper._match_insurance_company)(
-            extracted_name=None,
-            denial_text="Your claim was denied. Sincerely, Empire BCBS Health Plus.",
-        )
+        with patch(
+            "fighthealthinsurance.common_view_logic.appealGenerator.choose_insurance_company",
+            new_callable=AsyncMock,
+            side_effect=ExtractionUnavailable("down"),
+        ):
+            match = async_to_sync(DenialCreatorHelper._match_insurance_company)(
+                extracted_name=None,
+                denial_text="Your claim was denied. Sincerely, Empire BCBS Health Plus.",
+            )
         self.assertEqual(match, self.empire)
 
     def test_company_only_a_pattern_fits_is_not_matched_without_a_model(self):

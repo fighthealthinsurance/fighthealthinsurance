@@ -319,6 +319,7 @@
     parent_company: 17
     alt_names: |
       BCBS Texas
+      BCBS TX
       BCBSTX
       Blue Cross Texas
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*texas|texas.*(?:blue\s*cross\s*blue\s*shield|bcbs)
@@ -343,6 +344,7 @@
     alt_names: |
       Blue Cross Blue Shield of Florida
       BCBS Florida
+      BCBS FL
       BCBSFL
     regex: florida\s*blue|(?:blue\s*cross\s*blue\s*shield|bcbs).*florida|florida.*(?:blue\s*cross\s*blue\s*shield|bcbs)
     website: https://www.floridablue.com
@@ -1214,6 +1216,7 @@
     approx_members_source: https://www.beckerspayer.com/financial/bcbs-michigan-posts-246-million-loss-in-2025
     alt_names: |
       BCBS Michigan
+      BCBS MI
       BCBSM
       Blue Cross Michigan
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*michigan|michigan.*(?:blue\s*cross|bcbs)|bcbsm(?!\w)
@@ -1236,6 +1239,7 @@
     approx_members_source: https://newsroom.bluecrossma.com/2026-08-14-Blue-Cross-Blue-Shield-of-Massachusetts-Announces-Second-Quarter-2026-Financial-Results
     alt_names: |
       BCBS Massachusetts
+      BCBS MA
       BCBSMA
       Blue Cross MA
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*massachusetts|massachusetts.*(?:blue\s*cross|bcbs)
@@ -1309,6 +1313,7 @@
     approx_members_source: https://www.bcbst.com/about/culture-and-values
     alt_names: |
       BCBS Tennessee
+      BCBS TN
       BCBST
       Blue Cross TN
     regex: (?:blue\s*cross\s*blue\s*shield|bcbs).*tennessee|tennessee.*(?:blue\s*cross|bcbs)

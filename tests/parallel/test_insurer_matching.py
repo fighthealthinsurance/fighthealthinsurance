@@ -22,7 +22,12 @@ from fighthealthinsurance.insurance_company_names import (
     suggestions_for,
 )
 from fighthealthinsurance.ml.ml_models import RemoteOpenLike
-from fighthealthinsurance.models import Denial, InsuranceCompany, InsurancePlan
+from fighthealthinsurance.models import (
+    Denial,
+    InsuranceCompany,
+    InsuranceCompanyNameReview,
+    InsurancePlan,
+)
 from fighthealthinsurance.views import review_form
 
 CHOOSE = (
@@ -49,6 +54,20 @@ class CatalogTestCase(TestCase):
 
     def company(self, name):
         return InsuranceCompany.objects.get(name=name)
+
+
+class TypedNameTest(CatalogTestCase):
+    def test_blue_company_with_its_state_in_two_letters_is_that_company(self):
+        matcher = CompanyMatcher()
+        for typed, name in (
+            ("BCBS of MI", "Blue Cross Blue Shield of Michigan"),
+            ("BCBS MA", "Blue Cross Blue Shield of Massachusetts"),
+            ("BCBS of TN", "BlueCross BlueShield of Tennessee"),
+            ("BCBS TX", "Blue Cross Blue Shield of Texas"),
+            ("BCBS of FL", "Florida Blue"),
+        ):
+            with self.subTest(typed=typed):
+                self.assertEqual(matcher.match(typed), self.company(name))
 
 
 class NamesInLetterTest(CatalogTestCase):
@@ -79,6 +98,12 @@ class NamesInLetterTest(CatalogTestCase):
         for name in ("Health Plan of San Mateo", "Martin's Point Health Care"):
             with self.subTest(name=name):
                 self.assert_names(f"{name} denied this.", name)
+
+    def test_name_written_with_an_ampersand_is_the_whole_name(self):
+        self.assert_names(
+            "UnitedHealthcare Community & State denied this.",
+            "UnitedHealthcare Community Plan",
+        )
 
     def test_two_insurers_are_both_named(self):
         self.assert_names(
@@ -183,23 +208,57 @@ class IntakeTest(CatalogTestCase):
         denial = Denial.objects.create(
             hashed_email="x", denial_text=f"{WEST_VIRGINIA}\nYour MRI was denied."
         )
-        async_to_sync(DenialCreatorHelper.extract_set_insurance_company)(
-            denial.denial_id
-        )
+        with patch(
+            "fighthealthinsurance.generate_appeal.ml_router.entity_extract_backends",
+            return_value=[],
+        ):
+            async_to_sync(DenialCreatorHelper.extract_set_insurance_company)(
+                denial.denial_id
+            )
         denial.refresh_from_db()
         self.assertEqual(denial.insurance_company, WEST_VIRGINIA)
         self.assertIsNone(denial.insurance_company_obj_id)
         self.assertFalse(denial.appeal_fax_number)
 
     def test_ordinary_words_match_no_plan(self):
-        denial = Denial.objects.create(
-            hashed_email="x",
-            denial_text=f"{ORDINARY_LETTER} United States Medicaid in Texas. Medicare.",
-        )
+        letter = f"{ORDINARY_LETTER} United States Medicaid in Texas. Medicare."
+        matched = [
+            str(plan)
+            for plan in InsurancePlan.objects.select_related("insurance_company")
+            if plan.regex
+            and plan.regex.pattern
+            and plan.regex.search(letter)
+            and not (
+                plan.negative_regex
+                and plan.negative_regex.pattern
+                and plan.negative_regex.search(letter)
+            )
+        ]
+        self.assertEqual(matched, [])
+
+    def plan_read_from(self, letter, **fields):
+        denial = Denial.objects.create(hashed_email="x", denial_text=letter, **fields)
         plan = async_to_sync(DenialCreatorHelper.match_insurance_plan_from_regex)(
             denial.denial_id
         )
+        denial.refresh_from_db()
+        return plan, denial
+
+    def test_plan_named_in_the_letter_does_not_decide_the_insurer(self):
+        plan, denial = self.plan_read_from(
+            "Aetna denied this. Your Humana Medicare Advantage plan is primary."
+        )
         self.assertIsNone(plan)
+        self.assertIsNone(denial.insurance_company_obj_id)
+
+    def test_plan_of_the_insurer_on_the_row_is_stored(self):
+        humana = self.company("Humana")
+        plan, denial = self.plan_read_from(
+            "Your Humana Medicare Advantage claim was denied.",
+            insurance_company_obj=humana,
+        )
+        self.assertEqual(plan.insurance_company, humana)
+        self.assertEqual(denial.insurance_plan_obj, plan)
 
 
 class SettleInsurerTest(CatalogTestCase):
@@ -291,6 +350,27 @@ class SettleInsurerTest(CatalogTestCase):
     def test_typing_one_insurer_and_picking_another_supplies_no_fax(self):
         self.settle(insurance_company="Humana", insurance_company_obj=self.cigna)
         self.assertFalse(self.denial.appeal_fax_number)
+
+    def test_typing_a_subsidiary_and_picking_its_parent_supplies_no_fax(self):
+        for typed in ("Aetna Better Health", "Aetna Better Health of Illinois"):
+            with self.subTest(typed=typed):
+                self.denial.insurance_company = "Cigna"
+                self.denial.insurance_company_obj = self.cigna
+                self.denial.appeal_fax_number = ""
+                self.settle(insurance_company=typed, insurance_company_obj=self.aetna)
+                self.assertFalse(self.denial.appeal_fax_number)
+
+    def test_name_staff_ignored_is_not_read_as_part_of_a_company(self):
+        InsuranceCompanyNameReview.objects.create(
+            name="Aetna Better Health of Illinois",
+            name_key=InsuranceCompanyNameReview.key_for(
+                "Aetna Better Health of Illinois"
+            ),
+            ignored=True,
+        )
+        self.assertIsNone(
+            CompanyMatcher().same_or_part("Aetna Better Health of Illinois", self.aetna)
+        )
 
     def test_plan_of_another_company_than_the_one_typed_goes(self):
         plan = InsurancePlan.objects.create(

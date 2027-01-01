@@ -2472,18 +2472,17 @@ class FindNextStepsHelper:
         ):
             fax = ""
         name = denial.insurance_company or ""
-        # Typed one insurer and picked another: ask them for the number.
-        if (
-            not fax
-            and company is not None
-            and (
-                matcher.match(name) == company
-                or not DenialCreatorHelper._names_disagree(name, company.name)
-            )
-        ):
-            fax = (
-                plan.appeal_fax_number if plan is not None else ""
-            ) or company.appeal_fax_number
+        if not fax and company is not None:
+            # Typed one insurer, or part of one, and picked another: ask them
+            # for the number.
+            named = matcher.match(name) or matcher.same_or_part(name, company)
+            if named == company or (
+                named is None
+                and not DenialCreatorHelper._names_disagree(name, company.name)
+            ):
+                fax = (
+                    plan.appeal_fax_number if plan is not None else ""
+                ) or company.appeal_fax_number
         if fax != (denial.appeal_fax_number or ""):
             denial.appeal_fax_number = fax
             changed.add("appeal_fax_number")
@@ -4756,6 +4755,9 @@ class DenialCreatorHelper:
         """
         Match denial to a specific insurance plan using regex patterns.
         This helps identify state-specific plans like "Anthem Medicaid California" vs "Anthem Medicaid New York".
+
+        Only plans of the insurer already on the row: a plan's name in the
+        letter does not say who sent it.
         """
         from fighthealthinsurance.models import InsurancePlan
 
@@ -4765,7 +4767,7 @@ class DenialCreatorHelper:
         # that raises before the try below.
         row = (
             await Denial.objects.filter(denial_id=denial_id)
-            .values("denial_text", "insurance_plan_obj_id")
+            .values("denial_text", "insurance_plan_obj_id", "insurance_company_obj_id")
             .afirst()
         )
         if row is None:
@@ -4777,12 +4779,15 @@ class DenialCreatorHelper:
                 logger.debug(f"Denial {denial_id} already has matched plan, skipping")
                 return await InsurancePlan.objects.aget(id=row["insurance_plan_obj_id"])
 
+            if not row["insurance_company_obj_id"]:
+                return None
+
             denial_text = row["denial_text"]
 
             # Try to match plans using regex patterns
             async for plan in InsurancePlan.objects.select_related(
                 "insurance_company"
-            ).all():
+            ).filter(insurance_company=row["insurance_company_obj_id"]):
                 if plan.regex and plan.regex.pattern:
                     try:
                         if plan.regex.search(denial_text):
@@ -4802,14 +4807,8 @@ class DenialCreatorHelper:
                             if not await cls._store_plan_if_it_is_the_rows_carriers(
                                 denial_id, plan
                             ):
-                                # Another carrier's plan, or one is stored.
+                                # The carrier changed, or a plan is stored.
                                 continue
-                            await cls._fill_if_empty(
-                                denial_id,
-                                "insurance_company_obj",
-                                plan.insurance_company,
-                                blank_is_empty=False,
-                            )
                             return plan
                     except Exception as e:
                         logger.opt(exception=True).debug(

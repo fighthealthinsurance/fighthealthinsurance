@@ -362,7 +362,10 @@ class CompanyMatcher:
     ) -> Optional[InsuranceCompany]:
         """``company``, or one that is part of it, when a longer name we don't
         have gives it: "Aetna Better Health of Illinois" is Aetna Better
-        Health, not Aetna."""
+        Health, not Aetna. Not for a name staff ignored or undid."""
+        decision = self.decision(name_key(name))
+        if decision.ignored or decision.undone:
+            return None
         within = self.names_in(name.title()).only
         if within is None:
             return None
@@ -383,10 +386,15 @@ class CompanyMatcher:
             (key for key in names if key and not re.search(r"\bblue\b|bcbs", key)),
             key=lambda key: (-len(key), key),
         )
+
+        def spelled(word: str) -> str:
+            # name_key spells "&" out.
+            return "(?:and|&)" if word == "and" else re.escape(word)
+
         return re.compile(
             r"\b(?:"
             + "|".join(
-                r"[\W_]{0,3}".join(map(re.escape, key.split())) for key in longest_first
+                r"[\W_]{0,3}".join(map(spelled, key.split())) for key in longest_first
             )
             + r"|(?!))\b",
             re.IGNORECASE,
