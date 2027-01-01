@@ -436,6 +436,10 @@ class PrivateEquityLookupPageTest(TestCase):
         self.assertIn("found no sign", form["data-none"])
         self.assertIn("not a no", form["data-none"])
 
+    def test_a_search_with_no_match_points_to_the_owner_lookup(self):
+        form = self.soup.find(id="lookup-form")
+        self.assertEqual(form["data-owners"], reverse("who-owns-care") + "#lookup")
+
     def test_every_field_has_a_label_and_the_status_is_announced(self):
         for field in ("lookup-state", "lookup-kind", "lookup-name"):
             self.assertIsNotNone(self.soup.find("label", attrs={"for": field}), field)

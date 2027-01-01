@@ -48,6 +48,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const KINDS = { N: 'Nursing home', H: 'Hospital', C: 'Hospice', A: 'Home health agency' };
   const TYPES = { G: ['Government', 'oc-g'], N: ['Nonprofit', 'oc-n'], P: ['For-profit', 'oc-f'], U: ['Unclear', 'oc-o'], D: ['Not given', 'oc-o'] };
   const MAX = 40;
+  const feedback = window.lookupFeedback('owners');
+  const say = (lead, rest, tone) => window.lookupStatus(status, lead, rest, tone);
   const files = new Map();
   const load = (st) => {
     if (!files.has(st)) {
@@ -60,11 +62,17 @@ document.addEventListener('DOMContentLoaded', () => {
     out.replaceChildren();
     const words = name.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hits = data.providers.filter(([k, n, c]) => (!kind.value || k === kind.value) && words.every((w) => `${n} ${c}`.toLowerCase().includes(w)));
-    if (!hits.length) { status.textContent = 'No match in Medicare\u2019s files for this state. Try fewer words, or the legal name.'; return; }
+    feedback.finished(hits.length > 0, words.length ? [state.value, kind.value, ...words].join(' ') : '');
+    if (!hits.length) {
+      const typed = name.value.trim();
+      const lead = `No match${typed ? ` for "${typed}"` : ''} in ${state.selectedOptions[0].text}.`;
+      say(lead, `Try fewer words or the legal name${kind.value ? ', or all four kinds' : ''}. Doctors\u2019 offices and clinics aren\u2019t in this list.`, 'info');
+      return;
+    }
     const when = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     const dates = [...new Set(Object.values(data.as_of).map(when))].join(' and ');
     const count = hits.length > MAX ? `Showing the first ${MAX} of ${hits.length.toLocaleString()}, A to Z. Add a name or city to narrow it.` : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}.`;
-    status.textContent = `${count} Medicare records from ${dates}.`;
+    say('', `${count} Medicare records from ${dates}.`);
     for (const [k, n, c, t, sign, , ccn] of hits.slice(0, MAX)) {
       const li = el('li', 'oc-hit');
       // A provider number shows only where two records share this name and city.
@@ -87,20 +95,27 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
   const run = () => {
-    if (!state.value) { out.replaceChildren(); status.textContent = 'Pick a state, then type a name or city.'; return; }
+    if (!state.value) { out.replaceChildren(); say('', 'Pick a state, then type a name or city.'); return; }
     // Results for the last search go at once, so they never sit under a new state.
     out.replaceChildren();
-    status.textContent = 'Loading the list.';
+    say('', 'Loading the list.');
     const st = state.value;
+    feedback.started();
     load(st).then((data) => { if (state.value === st) show(data); }, () => {
       files.delete(st);
+      feedback.failed();
       // An old state's failure must not write over the current state's results.
-      if (state.value === st) status.textContent = 'The list didn\u2019t load. Reload the page to try again.';
+      if (state.value === st) say('The list didn\u2019t load.', 'Reload the page to try again.', 'warning');
     });
   };
-  form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  let timer;
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearTimeout(timer);
+    run();
+    if (!state.value) { say('Pick a state first.', 'Then we can search for a name or city.', 'warning'); state.focus(); }
+  });
   state.addEventListener('change', run);
   kind.addEventListener('change', run);
-  let timer;
-  name.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  name.addEventListener('input', () => { feedback.typing(); clearTimeout(timer); timer = setTimeout(run, 250); });
 });

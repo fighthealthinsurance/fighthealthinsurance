@@ -65,6 +65,7 @@ from fighthealthinsurance import (
     common_view_logic,
     consent,
     intake_resume,
+    lookup_counts,
     shared_plan_documents,
 )
 from fighthealthinsurance import forms as core_forms, models
@@ -4839,6 +4840,25 @@ class PwywThanksView(PublicCachedPageMixin, generic.TemplateView):
         context = super().get_context_data(**kwargs)
         context["cancelled"] = self.request.GET.get("donation") == "cancelled"
         return context
+
+
+# No CSRF token: the pages are cached for everyone, the browser sends no
+# cookie, and all a request can do is add one to a daily total.
+@csrf_exempt
+@require_http_methods(["POST"])
+def count_lookup(request: HttpRequest) -> HttpResponse:
+    """Add one to a lookup's daily total (lookup_counts.py)."""
+    if request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+        return HttpResponse(status=403)
+    if not lookup_counts.take_budget():
+        return HttpResponse(status=429)
+    try:
+        lookup_counts.bump(
+            request.POST.get("lookup", ""), request.POST.get("event", "")
+        )
+    except ValueError:
+        return HttpResponse(status=400)
+    return HttpResponse(status=204)
 
 
 @csrf_exempt

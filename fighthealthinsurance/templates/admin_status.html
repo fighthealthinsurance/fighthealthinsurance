@@ -276,6 +276,27 @@
     {% endif %}
   </div>
 
+  <div class="status-section" id="lookups">
+    <h2>Ownership page lookups</h2>
+    {% if lookups.error %}
+      <p><span class="status-badge bad">ERROR</span> <span class="error-text">{{ lookups.error }}</span></p>
+    {% else %}
+      <table class="status">
+        <thead><tr><th>Lookup</th><th>Window</th>{% for label in lookups.events %}<th class="num">{{ label }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in lookups.rows %}
+          <tr><td>{{ row.label }}</td><td>{{ row.window }}</td>{% for n in row.cells %}<td class="num">{{ n }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="meta" style="margin-top: 10px;">
+        Daily totals, UTC days, today included. Used it: page visits where someone ran the lookup.
+        Found and no match: searches with a name, city or ZIP code; picking only a state isn't counted.
+        Nothing about the search or the person is stored, so these are counts of searches, not people, and a script could inflate them.
+      </p>
+    {% endif %}
+  </div>
+
   {# ---------------- Ray Actors ---------------- #}
   <div class="status-section">
     <h2>⚙️ Ray Polling Actors</h2>
