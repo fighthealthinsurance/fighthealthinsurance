@@ -633,8 +633,9 @@ class PlanDocumentsDashboardView(generic.TemplateView):
 
 class InsurerScoreboardView(generic.TemplateView):
     """Staff scoreboard of the insurers behind the denials people bring us:
-    colonoscopies denied in one month (``?month=YYYY-MM``), as counted and per
-    million members, and the worst insurer overall (insurer_scoreboard.py)."""
+    colonoscopies denied in one month (``?month=YYYY-MM``) and of all time, and
+    the shittiest big insurance company overall, as counted and per million
+    members (insurer_scoreboard.py)."""
 
     template_name = "insurer_scoreboard.html"
 
@@ -650,6 +651,7 @@ class InsurerScoreboardView(generic.TemplateView):
         ctx["previous_month"] = month - relativedelta(months=1)
         ctx["next_month"] = month + relativedelta(months=1)
         ctx["board"] = insurer_scoreboard.scoreboard(month)
+        ctx["biggest_ranked"] = insurer_scoreboard.BIGGEST_RANKED
         return ctx
 
 

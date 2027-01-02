@@ -48,8 +48,16 @@ counted and how is in insurer_scoreboard.py.
     {% endwith %}
   </div>
 
+  <div class="section" id="colonoscopies-all-time">
+    <h2>Colonoscopies denied, all time</h2>
+    {% with tally=board.colonoscopies_all_time %}
+    <p class="note">{{ tally.people|floatformat:"0g" }} {{ tally.people|pluralize:"person,people" }}, {{ tally.denials|floatformat:"0g" }} denial{{ tally.denials|pluralize }}{% if tally.unmatched %}; {{ tally.unmatched|floatformat:"0g" }} named no insurer we could place{% endif %}.</p>
+    {% include "partials/insurer_scoreboard_panes.html" with slug="colonoscopies-all-time" %}
+    {% endwith %}
+  </div>
+
   <div class="section" id="all-time">
-    <h2>Worst insurer overall</h2>
+    <h2>Shittiest big insurance company, all time</h2>
     {% with tally=board.all_time %}
     {% with worst=tally.by_rate.0 most=tally.by_count.0 %}
     {% if worst %}<p class="headline" id="worst-overall">For its size: <strong>{{ worst.name }}</strong>, {{ worst.per_million|floatformat:1 }} people per million members.{% if most %} By count: <strong>{{ most.name }}</strong>, {{ most.people|floatformat:"0g" }} people.{% endif %}</p>{% endif %}
@@ -60,7 +68,7 @@ counted and how is in insurer_scoreboard.py.
   </div>
 
   <div class="section" id="year">
-    <h2>Worst insurer, last 12 months</h2>
+    <h2>Shittiest big insurance company, last 12 months</h2>
     {% with tally=board.year %}
     <p class="note">{{ tally.people|floatformat:"0g" }} {{ tally.people|pluralize:"person,people" }}, {{ tally.denials|floatformat:"0g" }} denial{{ tally.denials|pluralize }}{% if tally.unmatched %}; {{ tally.unmatched|floatformat:"0g" }} named no insurer we could place{% endif %}.</p>
     {% include "partials/insurer_scoreboard_panes.html" with slug="year" %}
