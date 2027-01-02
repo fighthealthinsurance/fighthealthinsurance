@@ -17,6 +17,13 @@ checklist this follows is the OWASP File Upload Cheat Sheet and OWASP ASVS
 | Appeal attachments (REST, signed-in appeal owners) | same as follow-up documents | up to 25MB | same as follow-up documents |
 | Server-side OCR (`server_side_ocr`) | images | up to 20MB each, 30 files | at most 50 million pixels before decoding, 60 seconds of OCR each |
 
+The denial letter on the scan page and the medical records on the health
+history page are not in the table because their files are never sent: the
+browser reads them (`scrub_ocr.ts`) and only the text left in the box is
+posted. On the health history page `health_history.ts` also tries to take out
+the person's name, street and email and any labelled record number, birth date
+or Social Security number (`record_details.ts`), and reads files up to 20MB.
+
 ## How many files one visitor may upload
 
 Across all of the pages above, one address (an IPv6 address by its /64)

@@ -3,7 +3,8 @@
 There are two shapes, each drawn by one template, and one script behind both:
 
 - a letter's text box with its file button inside it
-  (partials/letter_box_pick.html): the intake page and Explain Denial;
+  (partials/letter_box_pick.html): the intake page, Explain Denial
+  and the health history page;
 - a box for files alone (partials/file_drop_box.html, which a page
   includes and form_utils.FileDropInput and MultipleFileInput render for a
   form field): plan documents, the follow-up form, Understand Policy, the

@@ -16,12 +16,19 @@ Optional: Health History
     <b>Optional</b>: Your Relevant Health History
     <small class="fhi-hint">(e.g. transgender, type 2 diabetes, fibromyalgia, etc.)</small>
   </label>
+  <p id="health_history_records_hint" class="fhi-hint">
+    Your own medical records can make your appeal better. Visit notes, test results and treatments you've already tried help most.
+  </p>
+  <p id="records_status" class="fhi-note" role="status" aria-live="polite" hidden></p>
+  <div class="fhi-letter-box" data-file-drop>
+  {% include "partials/letter_box_pick.html" with accept="image/*,.pdf" note="Photos or PDFs of your medical records. We read them on this device and put the text in this box. We try to take out your name and ID numbers, but check before you press Next." %}
   {% comment %}
     No padding inside the tag: a textarea keeps its own whitespace, so any
     newline or indent here would arrive in the POST as typed content.
   {% endcomment %}
   <textarea name="health_history" id="health_history" style="width:100%" rows="20" form="fuck_health_insurance_form"
-	    placeholder="Related Health History Goes Here" class="fhi-field">{{ form.health_history.value|default_if_none:"" }}</textarea>
+	    placeholder="Type or paste your health history here" aria-describedby="health_history_records_hint" class="fhi-field">{{ form.health_history.value|default_if_none:"" }}</textarea>
+  </div>
   {% if form.health_history.value and not form.errors %}
   <p id="health_history_removal_note" class="fhi-note fhi-hint">
     This is what is saved for this appeal. To remove it, clear the box and press Next.
@@ -44,4 +51,5 @@ Optional: Health History
     </p>
 </div>
 <script src="{% bundle 'formPersistence' %}"></script>
+<script src="{% bundle 'health_history' %}" type="module"></script>
 {% endblock formelm %}
