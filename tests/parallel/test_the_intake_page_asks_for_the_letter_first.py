@@ -224,7 +224,8 @@ class TheIntakePageAsksForTheLetterFirstTest(TestCase):
         note = self.main.find(id="uploader").get("aria-describedby")
         self.assertEqual(
             self.main.find(id=note).get_text(strip=True),
-            "Add every page. We read it on this device and put the text in this box.",
+            "A PDF, Word (.docx) file or photos. Add every page. We read it on "
+            "this device and put the text in this box.",
         )
 
 

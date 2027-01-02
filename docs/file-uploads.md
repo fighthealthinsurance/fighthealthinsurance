@@ -22,7 +22,9 @@ history page are not in the table because their files are never sent: the
 browser reads them (`scrub_ocr.ts`) and only the text left in the box is
 posted. On the health history page `health_history.ts` also tries to take out
 the person's name, street and email and any labelled record number, birth date
-or Social Security number (`record_details.ts`), and reads PDFs and images only, up to 20MB each.
+or Social Security number (`personal_details.ts`, which the
+scan page's Remove personal details runs too). Both pages read images, PDFs
+and Word .docx files (`docx_text.ts`), not the older .doc.
 
 ## How many files one visitor may upload
 

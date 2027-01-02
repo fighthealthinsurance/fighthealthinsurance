@@ -272,6 +272,8 @@ async function runThePage() {
   const load = Module._load;
   Module._load = function (request, ...rest) {
     if (request === 'pdfjs-dist') return pdfjs;
+    // docx_text.ts's unzipper; no scenario here reads a Word file.
+    if (request === 'fflate') return {};
     if (request === 'tesseract.js') return {};
     if (request === './letter_details' && spec.fillThrows) {
       const broken = () => {

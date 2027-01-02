@@ -13,10 +13,12 @@
    browser. The pages' scripts find it by id. Do not add a name back without
    also changing what the pages promise about the file.
 
-   accept: the file types the picker offers, if limited.
+   The picker offers what scrub_ocr.ts can read (isReadable there): images,
+   PDFs and Word .docx files.
+
    note: what the page does with the file, read with the button. {% endcomment %}
 <div class="fhi-letter-box-bar">
-    <input id="uploader" type="file" multiple class="fhi-visually-hidden"{% if accept %} accept="{{ accept }}"{% endif %} aria-describedby="uploader_note">
+    <input id="uploader" type="file" multiple class="fhi-visually-hidden" accept="image/*,.pdf,.docx" aria-describedby="uploader_note">
     <label for="uploader" class="fhi-button fhi-button-secondary fhi-button-small"><span>Choose a file<span class="fhi-photo-hint"> or take a photo</span></span></label>
     <p><span class="fhi-drop-hint">or drop it here. </span><span id="uploader_note">{{ note }}</span></p>
 </div>

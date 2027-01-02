@@ -30,7 +30,7 @@ Optional: Health History
   </p>
   <p id="records_status" class="fhi-note" role="status" aria-live="polite" hidden></p>
   <div class="fhi-letter-box" data-file-drop>
-  {% include "partials/letter_box_pick.html" with accept="image/*,.pdf" note="PDFs or images of your medical records only, up to 20MB each. We read them on this device and put the text in this box. We try to take out your name and ID numbers, but check before you press Next." %}
+  {% include "partials/letter_box_pick.html" with note="PDFs, images or Word (.docx) files only, up to 20MB each. We read them on this device and put the text in this box. We try to take out your name and ID numbers, but check before you press Next." %}
   {% comment %}
     No padding inside the tag: a textarea keeps its own whitespace, so any
     newline or indent here would arrive in the POST as typed content.
@@ -38,6 +38,7 @@ Optional: Health History
   <textarea name="health_history" id="health_history" style="width:100%" rows="20" form="fuck_health_insurance_form"
 	    placeholder="Type or paste your health history here" aria-describedby="health_history_records_hint" class="fhi-field">{{ form.health_history.value|default_if_none:"" }}</textarea>
   </div>
+  {% include "partials/scrub_button.html" with hint="Takes the name, email, street and ZIP code you gave on the last page, and any labeled birth date, record number or Social Security number, out of this box, in your browser. We do this to files as we read them; press it for text you type or paste. Check the text afterwards for anything it missed." %}
   {% if form.health_history.value and not form.errors %}
   <p id="health_history_removal_note" class="fhi-note fhi-hint">
     This is what is saved for this appeal. To remove it, clear the box and press Next.

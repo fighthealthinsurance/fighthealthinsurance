@@ -202,14 +202,7 @@ Remove personal details from running them together with a name
 	    {% comment %} After the fields it reads, not by the box: it takes out
 	       whatever the name, street and ZIP fields hold when it is pressed,
 	       so by the box it would run before they are filled in. {% endcomment %}
-	    <div class="fhi-field-group">
-		<div>
-		    <button type="button" id="scrub-2" class="fhi-button fhi-button-secondary">
-		      Remove personal details
-		    </button>
-		</div>
-		<small class="fhi-hint">Takes the name, email, street and ZIP code above out of your letter, in your browser. Check the letter afterwards for anything it missed.</small>
-	    </div>
+	    {% include "partials/scrub_button.html" with hint="Takes the name, email, street and ZIP code above, and any labeled birth date, record number or Social Security number, out of your letter, in your browser. Check the letter afterwards for anything it missed." %}
 	</section>
 	<section>
 	    <fieldset class="fhi-fieldset fhi-stack">
