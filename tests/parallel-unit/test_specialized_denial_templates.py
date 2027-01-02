@@ -546,7 +546,11 @@ class TestPhysicalTherapyContinuationAppealMatches(unittest.TestCase):
 
     def test_static_appeal_cites_jimmo_and_aca(self):
         text = PhysicalTherapyContinuationAppeal.static_appeal()
-        self.assertIn("Jimmo", text)
+        self.assertIn(
+            "If my plan is a Medicare or Medicare Advantage plan, improvement is not "
+            "the standard. Under Jimmo v. Sebelius",
+            text,
+        )
         self.assertIn("42 U.S.C. § 18022(b)(1)(G)", text)
         self.assertIn("Medicare Advantage", text)
 
@@ -653,7 +657,9 @@ class TestGLP1WeightLossAppealMatches(unittest.TestCase):
     def test_static_appeal_cites_obesity_disease_and_fda(self):
         text = GLP1WeightLossAppeal.static_appeal()
         self.assertIn("H-440.842", text)
-        self.assertIn("42 U.S.C. § 18116", text)
+        # Section 1557 gives no right to the plan's criteria; the claims rules do.
+        self.assertNotIn("18116", text)
+        self.assertIn("29 C.F.R. § 2560.503-1", text)
         self.assertIn("Medicare Advantage", text)
 
     def test_static_appeal_uses_substitution_placeholders(self):

@@ -82,6 +82,20 @@ def wpath_version_in(texts: Iterable[str]) -> Optional[str]:
 # removed fields' names still reach the letter through qa_context.
 
 
+# Each letter goes to a plan of any kind, so these name the plans they bind.
+ACA_REHAB_BENEFIT = (
+    "For non-grandfathered individual, Marketplace and small-group plans, "
+    "rehabilitative and habilitative services and devices are an essential health "
+    "benefit under the ACA (42 U.S.C. § 18022(b)(1)(G))."
+)
+MEDICARE_MAINTENANCE_THERAPY = (
+    "If this is a Medicare or Medicare Advantage plan, the Jimmo v. Sebelius "
+    "settlement (2013) confirms that coverage turns on the need for skilled care, "
+    "not on whether the patient is improving: therapy to maintain function or slow "
+    "decline is covered when it needs a therapist's skills."
+)
+
+
 class InsuranceQuestions(StyledWidgetsMixin, forms.Form):
     """Insurance Questions"""
 
@@ -532,9 +546,11 @@ class PreventiveCareQuestions(InsuranceQuestions):
     def medical_context(self):
         response = super().medical_context()
         response += (
-            "This procedure may be preventive, make sure to include a link to "
-            "https://www.healthcare.gov/coverage/preventive-care-benefits/ if "
-            "that's the case. Preventive care is not only screening: ACA "
+            "This procedure may be preventive. If it is, and the patient has a "
+            "private plan that is not grandfathered, include a link to "
+            "https://www.healthcare.gov/coverage/preventive-care-benefits/ "
+            "(Medicare and Medicaid have their own preventive rules). "
+            "Preventive care is not only screening: ACA "
             "preventive coverage also includes immunizations, preventive "
             "medications, contraception and counseling, so do not describe "
             "the service as a screening unless it is one. "
@@ -665,10 +681,11 @@ class FormularyChangeQuestions(InsuranceQuestions):
 
         if self.cleaned_data.get("mid_year_change"):
             r.append(
-                "This formulary change occurred during my plan year. Most often "
-                "health plans must provide a reasonable transition process when drugs are removed "
-                "from formulary. Many states also have non-medical switching laws that prohibit "
-                "forcing patients to switch stable medications mid-year."
+                "This formulary change occurred during my plan year. Please apply "
+                "the plan's transition and exception process so that my treatment is "
+                "not interrupted. A Medicare Part D plan must have one (42 CFR "
+                "§ 423.120(b)(3) and § 423.578(b)), and some states limit mid-year "
+                "changes by the insured plans they regulate."
             )
 
         return r
@@ -862,18 +879,20 @@ class MentalHealthQuestions(InsuranceQuestions):
             "The condition causes significant functional impairment",
         )
         response += (
-            "The Mental Health Parity and Addiction Equity Act (MHPAEA) requires that "
-            "mental health benefits be provided on parity with medical/surgical benefits. "
+            "For private plans and Medicaid managed care, the Mental Health Parity "
+            "and Addiction Equity Act (MHPAEA) requires that mental health benefits "
+            "be provided on parity with medical/surgical benefits. It does not apply "
+            "to Medicare. "
         )
         return response
 
     def main(self):
         r = []
         r.append(
-            "Under the Mental Health Parity and Addiction Equity Act (MHPAEA), health "
-            "plans must ensure that treatment limitations for mental health and substance "
-            "use disorder benefits are no more restrictive than those applied to "
-            "medical/surgical benefits."
+            "For most private plans and for Medicaid managed care, the Mental Health "
+            "Parity and Addiction Equity Act (MHPAEA) requires that treatment "
+            "limitations for mental health and substance use disorder benefits be no "
+            "more restrictive than those applied to medical/surgical benefits."
         )
         if self.cleaned_data.get("functional_impairment"):
             r.append(
@@ -930,9 +949,11 @@ class EmergencyServicesQuestions(InsuranceQuestions):
     def main(self):
         r = []
         r.append(
-            "Under the prudent layperson standard (codified in federal law at 42 U.S.C. "
-            "§ 1395dd and adopted by most state laws), emergency services must be covered "
-            "based on the patient's presenting symptoms, not the final diagnosis. A "
+            "Under the prudent layperson standard, emergency services must be covered "
+            "based on the patient's presenting symptoms, not the final diagnosis. "
+            "Federal law sets that standard for private health plans (the No Surprises "
+            "Act, 45 CFR § 149.110), Medicare Advantage plans (42 CFR § 422.113(b)) "
+            "and Medicaid managed care plans (42 CFR § 438.114). A "
             "reasonable person with the same symptoms would have sought emergency care."
         )
         r.append(
@@ -951,8 +972,8 @@ class EmergencyServicesQuestions(InsuranceQuestions):
         if self.cleaned_data.get("stabilization_needed"):
             r.append(
                 "The patient required stabilization treatment in the emergency department. "
-                "Under EMTALA, hospitals must provide stabilizing treatment for emergency "
-                "conditions regardless of insurance status."
+                "Under EMTALA (42 U.S.C. § 1395dd), the hospital had to provide that "
+                "treatment regardless of insurance status."
             )
         if self.cleaned_data.get("denied_based_on_final_diagnosis"):
             r.append(
@@ -1008,11 +1029,9 @@ class TherapyRehabQuestions(InsuranceQuestions):
         if self.cleaned_data.get("progress_made"):
             r.append(
                 "The patient has demonstrated measurable progress, indicating that "
-                "continued therapy is effective and medically necessary. Under the "
-                "Jimmo v. Sebelius settlement, coverage cannot be denied solely because "
-                "the patient is not improving — maintenance therapy requiring skilled "
-                "care must also be covered."
+                "continued therapy is effective and medically necessary."
             )
+            r.append(MEDICARE_MAINTENANCE_THERAPY)
         return r
 
 
@@ -1060,9 +1079,9 @@ class GeneticTestingQuestions(InsuranceQuestions):
         if self.cleaned_data.get("guideline_recommended"):
             r.append(
                 "This genetic test is recommended by established clinical guidelines "
-                "(such as NCCN or ACMG). Under 45 CFR § 156.122, health plans "
-                "providing essential health benefits must cover medically necessary "
-                "diagnostic services."
+                "(such as NCCN or ACMG). Please identify the coverage criteria "
+                "applied and explain how the patient's circumstances do not meet "
+                "them."
             )
         return r
 
@@ -1092,10 +1111,13 @@ class InpatientHospitalQuestions(InsuranceQuestions):
         if self.cleaned_data.get("observation_reclassified"):
             r.append(
                 "The stay was reclassified from inpatient to observation status. "
-                "CMS guidance (the Two-Midnight Rule, 42 CFR § 412.3) provides that "
-                "hospital stays expected to span two or more midnights should generally "
-                "be treated as inpatient admissions. Retroactive reclassification to "
-                "observation status may be inappropriate."
+                "If this is a Medicare or Medicare Advantage plan, the Two-Midnight "
+                "Rule applies (42 CFR § 412.3(d), and for Medicare Advantage 42 CFR "
+                "§ 422.101(b)(2)): an inpatient admission is generally appropriate "
+                "when the admitting physician expects hospital care that crosses two "
+                "midnights. For any plan, the decision should rest on what the "
+                "physician knew when the patient was admitted, not on how the stay "
+                "turned out. Please identify the criteria used to change the status."
             )
         return r
 
@@ -1127,9 +1149,9 @@ class LabWorkQuestions(InsuranceQuestions):
         YesNoNotSureField(
             required=False,
             label="Is this lab work part of preventive/routine screening?",
-            help_text="E.g., cholesterol or diabetes screening.",
+            help_text="E.g., diabetes or STI screening.",
         ),
-        "Many routine screening labs are required to be covered as preventive under the ACA.",
+        "Many private plans must cover some screening labs as preventive care under the ACA.",
     )
     medication_monitoring = why_we_ask(
         YesNoNotSureField(
@@ -1159,9 +1181,10 @@ class LabWorkQuestions(InsuranceQuestions):
         if self.cleaned_data.get("preventive"):
             r.append(
                 "This laboratory testing is part of preventive/routine screening. "
-                "Under the ACA, preventive services recommended by the USPSTF with "
-                "an A or B rating must be covered without cost-sharing. This includes "
-                "screening tests for conditions such as diabetes, cholesterol, and STIs."
+                "Under the ACA, non-grandfathered private plans must cover preventive "
+                "services the USPSTF rates A or B for the patient without "
+                "cost-sharing (45 CFR § 147.130). These include diabetes and STI "
+                "screening for patients who fit the recommendation."
             )
         if self.cleaned_data.get("medication_monitoring"):
             r.append(
@@ -1246,21 +1269,14 @@ class AphasiaTreatmentQuestions(InsuranceQuestions):
             r.append(
                 "This aphasia resulted from a stroke. The American Heart Association / "
                 "American Stroke Association guidelines recommend speech-language therapy "
-                "as a standard component of post-stroke rehabilitation. Rehabilitation "
-                "services following stroke are an essential health benefit under the ACA."
+                "as a standard component of post-stroke rehabilitation."
             )
         elif cause == "tbi":
             r.append(
                 "This aphasia resulted from a traumatic brain injury. Clinical guidelines "
                 "support speech-language therapy as part of comprehensive TBI rehabilitation."
             )
-        r.append(
-            "Under the ACA, rehabilitative and habilitative services are essential "
-            "health benefits. The Jimmo v. Sebelius settlement clarifies that therapy "
-            "coverage cannot be denied solely because the patient has reached a plateau — "
-            "skilled maintenance therapy must also be covered when it requires the skills "
-            "of a qualified therapist."
-        )
+        r.append(f"{ACA_REHAB_BENEFIT} {MEDICARE_MAINTENANCE_THERAPY}")
         return r
 
 
@@ -1336,19 +1352,15 @@ class AssistiveDeviceQuestions(InsuranceQuestions):
             )
         if is_aac:
             r.append(
-                "Under the ACA, habilitative and rehabilitative services — including "
-                "speech-language pathology services and related devices — are essential "
-                "health benefits. Medicare covers speech-generating devices as durable "
-                "medical equipment (DME) under 42 U.S.C. § 1395x(n). Many state Medicaid "
-                "programs and private insurers are required to cover AAC devices when "
-                "medically necessary."
+                f"{ACA_REHAB_BENEFIT} Medicare covers speech-generating devices as "
+                "durable medical equipment (42 U.S.C. § 1395x(n); National Coverage "
+                "Determination 50.1). Medicaid must have a process to request "
+                "equipment that is not on its list (42 CFR § 440.70(b)(3)(v))."
             )
         else:
             r.append(
-                "Under the ACA, rehabilitative and habilitative services are essential "
-                "health benefits. Assistive devices that are medically necessary for the "
-                "patient's condition must be covered. Denying coverage for a device that "
-                "enables basic functional independence is inconsistent with standard "
-                "medical practice and coverage requirements."
+                f"{ACA_REHAB_BENEFIT} This device is needed for basic functional "
+                "independence. Please identify the plan term and the medical "
+                "necessity criteria used to deny it."
             )
         return r
