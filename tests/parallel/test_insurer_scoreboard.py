@@ -2,6 +2,7 @@
 and per million members, and the worst insurer overall."""
 
 import datetime
+from unittest import mock
 
 from bs4 import BeautifulSoup
 from django.contrib.auth import get_user_model
@@ -188,7 +189,32 @@ class RankingTest(ScoreboardCase):
     def test_too_few_people_are_not_ranked_by_rate(self):
         self.deny(self.small, count=insurer_scoreboard.MIN_PEOPLE_MONTH - 1)
         tally = self.board()["colonoscopies"]
-        self.assertEqual((tally.by_rate, tally.too_few), ([], 1))
+        # Small Mutual, and Big Mutual with nobody at all.
+        self.assertEqual((tally.by_rate, tally.too_few), ([], 2))
+
+    def test_only_the_biggest_insurers_are_ranked_by_rate(self):
+        self.deny(self.big, count=4)
+        self.deny(self.small, count=4)
+        with mock.patch.object(insurer_scoreboard, "BIGGEST_RANKED", 1):
+            tally = self.board()["colonoscopies"]
+        self.assertEqual([r.name for r in tally.by_rate], ["Big Mutual"])
+        self.assertEqual(len(tally.by_count), 2)
+
+    def test_a_subsidiary_takes_no_place_among_the_biggest(self):
+        InsuranceCompany.objects.create(
+            name="Big Mutual of Ohio",
+            parent_company=self.big,
+            approx_members=30_000_000,
+        )
+        with mock.patch.object(insurer_scoreboard, "BIGGEST_RANKED", 2):
+            catalog = insurer_scoreboard.InsurerCatalog()
+        self.assertEqual(catalog.biggest, {self.big.pk, self.small.pk})
+
+    def test_all_time_colonoscopies_take_in_every_month_but_no_other_procedure(self):
+        self.deny(self.big)
+        self.deny(self.big, denial_date=datetime.date(2019, 1, 1))
+        self.deny(self.big, procedure="MRI")
+        self.assertEqual(self.board()["colonoscopies_all_time"].people, 2)
 
     def test_an_insurer_of_unknown_size_is_named_not_ranked(self):
         unknown = InsuranceCompany.objects.create(name="Mystery Health")
@@ -230,6 +256,10 @@ class PageTest(ScoreboardCase):
         first = page.select_one("#colonoscopies-rate tbody tr").text
         self.assertIn("Small Mutual", first)
         self.assertIn("1,000,000", first)
+        self.assertIn(
+            "Small Mutual",
+            page.select_one("#colonoscopies-all-time-rate tbody tr").text,
+        )
         self.assertIn("Small Mutual", page.select_one("#worst-overall").text)
 
     def test_a_bad_month_shows_the_present_one(self):

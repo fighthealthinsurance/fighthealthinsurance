@@ -1,8 +1,10 @@
 """Which insurers are behind the denials people bring us, for staff.
 
 The staff scoreboard (staff_views.InsurerScoreboardView) shows the insurers
-with the most colonoscopy denials in a month, and the worst insurer overall,
-each as counted and per million members (``InsuranceCompany.approx_members``).
+with the most colonoscopy denials, in a month and of all time, and the
+shittiest big insurance company overall, each as counted and per million
+members (``InsuranceCompany.approx_members``). Only the BIGGEST_RANKED insurers
+by members are ranked per million; the counts take in every insurer.
 
 What the numbers are: people who brought us a denial. We never see the claims
 an insurer paid, so "per million members" is our reports against the insurer's
@@ -40,11 +42,14 @@ from fighthealthinsurance.denied_item_normalization import normalized_or_typed
 from fighthealthinsurance.insurance_company_names import CompanyMatcher
 from fighthealthinsurance.models import Denial
 
+# How many insurers, the biggest by members, are ranked per million members.
+BIGGEST_RANKED = 20
 # The fewest people an insurer needs before it is ranked per million members:
-# below this, one report against a small plan outranks every national insurer.
+# below this, one report against a 3-million-member plan outranks several
+# against a national insurer.
 MIN_PEOPLE_MONTH = 3
 MIN_PEOPLE_OVERALL = 10
-# Rows shown in each table.
+# Rows shown in each table of counts.
 ROWS_SHOWN = 25
 
 # A colonoscopy by name, or by its CPT and HCPCS codes. A CT colonography
@@ -91,6 +96,19 @@ class InsurerCatalog:
         self._matcher = CompanyMatcher()
         self.companies = self._matcher.companies
         self._typed: Dict[str, Optional[int]] = {}
+        # The biggest insurers by members. Subsidiaries are left out: their
+        # parent's number covers them. Equal sizes go by name.
+        self.biggest: Set[int] = {
+            company.pk
+            for company in sorted(
+                (
+                    c
+                    for c in self.companies.values()
+                    if c.approx_members and self.top_parent(c.pk) == c.pk
+                ),
+                key=lambda c: (-(c.approx_members or 0), c.name),
+            )[:BIGGEST_RANKED]
+        }
 
     def from_typed_name(self, name: Optional[str]) -> Optional[int]:
         """The one company a typed name means, if any."""
@@ -174,22 +192,21 @@ class Tally:
         )[:ROWS_SHOWN]
 
     @property
+    def _big_rows(self) -> List[InsurerRow]:
+        return [r for pk, r in self._rows.items() if pk in self._catalog.biggest]
+
+    @property
     def by_rate(self) -> List[InsurerRow]:
-        """Most people per million members first, of the insurers with enough
-        people to rank and a known size."""
-        ranked = [
-            r
-            for r in self._rows.values()
-            if r.per_million is not None and r.people >= self.min_people
-        ]
-        return sorted(ranked, key=lambda r: (-(r.per_million or 0), r.name))[
-            :ROWS_SHOWN
-        ]
+        """Most people per million members first, of the biggest insurers
+        with enough people to rank."""
+        ranked = [r for r in self._big_rows if r.people >= self.min_people]
+        return sorted(ranked, key=lambda r: (-(r.per_million or 0), r.name))
 
     @property
     def too_few(self) -> int:
-        """Insurers left out of by_rate for having too few people."""
-        return sum(1 for r in self._rows.values() if r.people < self.min_people)
+        """Big insurers left out of by_rate for having too few people, or
+        none."""
+        return len(self._catalog.biggest) - len(self.by_rate)
 
     @property
     def size_unknown(self) -> List[str]:
@@ -204,13 +221,15 @@ class Tally:
 
 def scoreboard(month: datetime.date) -> Dict[str, Tally]:
     """The scoreboard's tallies, in one pass over the denials:
-    ``colonoscopies`` denied in ``month`` (its first day), and every denial in
-    the last ``year`` (12 months to today) and of ``all_time``."""
+    ``colonoscopies`` denied in ``month`` (its first day) and
+    ``colonoscopies_all_time``, and every denial in the last ``year`` (12
+    months to today) and of ``all_time``."""
     month_end = month + relativedelta(months=1)
     today = timezone.localdate()
     year_start = today - relativedelta(years=1)
     catalog = InsurerCatalog()
     colonoscopies = Tally(catalog, MIN_PEOPLE_MONTH)
+    colonoscopies_all_time = Tally(catalog, MIN_PEOPLE_OVERALL)
     year = Tally(catalog, MIN_PEOPLE_OVERALL)
     all_time = Tally(catalog, MIN_PEOPLE_OVERALL)
     rows: Iterable[Dict[str, Any]] = (
@@ -255,6 +274,13 @@ def scoreboard(month: datetime.date) -> Dict[str, Tally]:
             row["candidate_procedure"],
             "procedure" in cleared,
         )
-        if month <= row["denied_on"] < month_end and is_colonoscopy(procedure):
-            colonoscopies.add(company, person)
-    return {"colonoscopies": colonoscopies, "year": year, "all_time": all_time}
+        if is_colonoscopy(procedure):
+            colonoscopies_all_time.add(company, person)
+            if month <= row["denied_on"] < month_end:
+                colonoscopies.add(company, person)
+    return {
+        "colonoscopies": colonoscopies,
+        "colonoscopies_all_time": colonoscopies_all_time,
+        "year": year,
+        "all_time": all_time,
+    }
