@@ -3649,6 +3649,7 @@ class InitialProcessView(generic.FormView):
                 "form": form,
                 "next": reverse("hh"),
                 "current_step": 2,
+                "outside_models_on": outside_models_on(denial_response.denial_id),
                 # The reference lets /scan tell the flow's own way back to
                 # this case from a new visit (InitialProcessView).
                 "back_url": build_back_url(
@@ -3677,6 +3678,19 @@ def stored_history_consent(denial_id) -> bool:
     if denial is None:
         return True
     return history_may_be_used(denial)
+
+
+def outside_models_on(denial_id) -> typing.Optional[bool]:
+    """Whether this case may use outside models, for health_history.html's
+    note about long records. None when the case cannot be resolved, and the
+    page then says neither."""
+    if not denial_id:
+        return None
+    return (
+        models.Denial.objects.filter(denial_id=denial_id)
+        .values_list("use_external", flat=True)
+        .first()
+    )
 
 
 def stored_health_history(denial_id) -> str:
@@ -4253,9 +4267,9 @@ class PlanDocumentsView(SessionRequiredMixin, generic.FormView):
         context["current_step"] = 2
         # The reference lets /scan tell the flow's own way back to this case
         # from a new visit (InitialProcessView).
-        context["back_url"] = self.get_back_url(
-            "scan", self.get_denial_ref_from_request()
-        )
+        denial_ref = self.get_denial_ref_from_request()
+        context["back_url"] = self.get_back_url("scan", denial_ref)
+        context["outside_models_on"] = outside_models_on(denial_ref.get("denial_id"))
         return context
 
     # The page renders a box for health_history_consent, so an unticked box

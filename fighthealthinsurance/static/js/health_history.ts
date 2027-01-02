@@ -15,6 +15,15 @@ const LONG_TEXT_CHARS = 20_000;
 // bigger form would be refused by the server with everything typed in it.
 const MAX_TEXT_CHARS = 200_000;
 
+// The names scrub_ocr.ts can make something of. By name as well as type: some
+// systems give a phone's .heic photo no type at all.
+const READABLE_NAME = /\.(pdf|png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i;
+
+// The picker offers only these (accept), but a dropped file can be anything.
+function isPdfOrImage(file: File): boolean {
+  return file.type === "application/pdf" || file.type.startsWith("image/") || READABLE_NAME.test(file.name);
+}
+
 // What the scan page kept in this browser about the person, by storage key.
 const KNOWN_DETAIL_KEYS = ["store_fname", "store_lname", "store_street", "email"];
 
@@ -72,6 +81,10 @@ async function readRecords(input: HTMLInputElement, textarea: HTMLTextAreaElemen
   say("We're reading your records. The text will appear in the box below.");
   try {
     for (const file of files) {
+      if (!isPdfOrImage(file)) {
+        problems.push(`${file.name} isn't a PDF or an image, so we didn't read it. Save it as a PDF, or paste the text.`);
+        continue;
+      }
       if (file.size > MAX_FILE_BYTES) {
         problems.push(`${file.name} is over 20MB, so we didn't read it.`);
         continue;

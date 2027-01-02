@@ -19,9 +19,18 @@ Optional: Health History
   <p id="health_history_records_hint" class="fhi-hint">
     Your own medical records can make your appeal better. Visit notes, test results and treatments you've already tried help most.
   </p>
+  {% comment %}
+    Outside models take more text at once than our own. The box they are
+    turned on with is on the scan page (scrub.html), and what is typed here is
+    only saved by Next, so the note says to go back first.
+  {% endcomment %}
+  <p id="outside_models_note" class="fhi-hint">
+    Longer records work better with outside AI services turned on, because they can read more text at once.
+    {% if outside_models_on is True %}They're on for this appeal.{% elif outside_models_on is False %}<strong>They're off for this appeal.</strong> To turn them on, {% if back_url %}<a href="{{ back_url }}">go back a step</a>{% else %}go back a step{% endif %} before you add your records, and make sure "Use outside AI services" is ticked. Your case, including any health history you let us use, is then shared with those services.{% endif %}
+  </p>
   <p id="records_status" class="fhi-note" role="status" aria-live="polite" hidden></p>
   <div class="fhi-letter-box" data-file-drop>
-  {% include "partials/letter_box_pick.html" with accept="image/*,.pdf" note="Photos or PDFs of your medical records. We read them on this device and put the text in this box. We try to take out your name and ID numbers, but check before you press Next." %}
+  {% include "partials/letter_box_pick.html" with accept="image/*,.pdf" note="PDFs or images of your medical records only, up to 20MB each. We read them on this device and put the text in this box. We try to take out your name and ID numbers, but check before you press Next." %}
   {% comment %}
     No padding inside the tag: a textarea keeps its own whitespace, so any
     newline or indent here would arrive in the POST as typed content.

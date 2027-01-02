@@ -22,7 +22,7 @@ history page are not in the table because their files are never sent: the
 browser reads them (`scrub_ocr.ts`) and only the text left in the box is
 posted. On the health history page `health_history.ts` also tries to take out
 the person's name, street and email and any labelled record number, birth date
-or Social Security number (`record_details.ts`), and reads files up to 20MB.
+or Social Security number (`record_details.ts`), and reads PDFs and images only, up to 20MB each.
 
 ## How many files one visitor may upload
 
