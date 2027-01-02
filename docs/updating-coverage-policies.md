@@ -30,9 +30,10 @@ It takes about a minute, changes nothing, and prints three lists:
   entries nobody has read for 180 days (`--max-age` changes that).
 - **CHANGED**: a state page no longer has the words we quoted, or a federal
   regulation was amended after `RULES_CHECKED`. Reread each of these.
-- **COULD NOT READ**: open these in a browser. Some state sites (Alabama,
-  Colorado, Maine, Rhode Island and Tennessee among them) refuse scripts, so
-  they are on this list every time.
+- **COULD NOT READ**: open these in a browser. Some sites refuse
+  scripts or have a broken certificate (Alabama, Colorado, Illinois, Maine,
+  Massachusetts, Minnesota, New Hampshire, Rhode Island, Tennessee and
+  FindLaw among them), so they are on this list most times.
 
 To check one state or topic, add `--state NC` or `--topic weight_loss_drugs`.
 `--offline` prints only the dates.
@@ -60,8 +61,14 @@ Run the check monthly, and do a fuller pass at these times:
 
 Known dates ahead:
 
+- **First quarter of 2027**: Indiana Medicaid plans to start covering GLP-1
+  drugs for weight management. Watch its provider bulletins.
+- **August 31, 2027**: the Texas ground ambulance law expires unless renewed.
 - **December 31, 2027**: the Medicare GLP-1 Bridge ends. Its rule stops showing
-  by itself. Write its replacement before then.
+  by itself. Write its replacement before then. Oklahoma's ground ambulance
+  payment rates lapse the same day unless renewed.
+- **January 1, 2028**: biomarker laws start in Delaware and Nebraska, and the
+  Illinois one widens. Their entries are already in place.
 
 ## Change an entry
 

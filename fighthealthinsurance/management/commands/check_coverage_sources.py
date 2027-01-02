@@ -52,6 +52,8 @@ _ECFR_SECTION = re.compile(r"ecfr\.gov/current/title-(\d+)/section-([\w.-]+)$")
 _ECFR_VERSIONS = "https://www.ecfr.gov/api/versioner/v1/versions/title-{}.json"
 # A page with less text than this is an error page or one that needs a browser.
 _MIN_PAGE = 300
+# So is one that asks whether we are a person, whatever its length.
+_BLOCKED = re.compile(r"captcha|you are a bot|access denied|just a moment", re.I)
 
 
 class Entry(NamedTuple):
@@ -123,7 +125,9 @@ def _fetch(url: str) -> Optional[str]:
         text = page_text(response.content)
     except Exception:
         return None
-    return text if len(_plain(text)) >= _MIN_PAGE else None
+    if len(_plain(text)) < _MIN_PAGE or _BLOCKED.search(text[:3000]):
+        return None
+    return text
 
 
 def _last_amended(title: str, section: str) -> Optional[datetime.date]:

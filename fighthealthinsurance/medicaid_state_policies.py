@@ -235,6 +235,28 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                 checked=datetime.date(2027, 1, 2),
             ),
         ),
+        GENDER_AFFIRMING_CARE: (
+            StatePolicy(
+                source="Ark. Code Ann. § 20-9-1503(d) (Act 626 of 2021)",
+                url="https://www.arkleg.state.ar.us/Home/FTPDocument?path=%2FACTS%2F2021R%2FPublic%2FACT626.pdf",
+                dated="2021",
+                text=(
+                    "Arkansas law bars Arkansas Medicaid from covering gender "
+                    "transition procedures for anyone under 18; this provision "
+                    "does not address adults. On August 12, 2025, the Eighth "
+                    "Circuit reversed the judgment that had permanently "
+                    "enjoined the Act and sent the case back to the district "
+                    "court (Brandt v. Griffin, No. 23-2681)."
+                ),
+                quote=(
+                    "The Arkansas Medicaid Program shall not reimburse or "
+                    "provide coverage for gender transition procedures to an "
+                    "individual under eighteen (18) years of age."
+                ),
+                checked=datetime.date(2027, 1, 2),
+                excludes=True,
+            ),
+        ),
     },
     "AZ": {
         NECESSITY: (
@@ -319,6 +341,30 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                     "level of function once restored"
                 ),
                 checked=datetime.date(2027, 1, 2),
+            ),
+        ),
+        GENDER_AFFIRMING_CARE: (
+            StatePolicy(
+                source="Ariz. Admin. Code R9-22-205(B)(4)(a)",
+                url="https://www.law.cornell.edu/regulations/arizona/Ariz-Admin-Code-SS-R9-22-205",
+                dated="last amendment shown effective September 6, 2014",
+                text=(
+                    "Arizona's Medicaid rule excludes gender reassignment "
+                    "surgeries from AHCCCS coverage. In 2022 the Ninth Circuit "
+                    "affirmed the denial of a preliminary injunction against "
+                    "the exclusion (Doe v. Snyder, No. 21-15668) without "
+                    "finally deciding whether it is lawful. The exclusion names "
+                    "surgery; it does not mention hormone therapy or "
+                    "counseling."
+                ),
+                quote=(
+                    "The following services are excluded from AHCCCS "
+                    "coverage:a. Infertility services, reversal of surgically "
+                    "induced infertility (sterilization), and gender "
+                    "reassignment surgeries"
+                ),
+                checked=datetime.date(2027, 1, 2),
+                excludes=True,
             ),
         ),
     },
@@ -646,6 +692,33 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
         ),
     },
     "DC": {
+        NECESSITY: (
+            StatePolicy(
+                source='District of Columbia Medicaid Managed Care Contract No. CW99929, § C.3.158 ("Medically Necessary")',
+                url="https://dhcf.dc.gov/sites/default/files/dc/sites/dhcf/page_content/attachments/MCP%20Contract%20PUBLIC.pdf",
+                dated="contract term February 1, 2023 to January 31, 2028",
+                text=(
+                    "The District's Medicaid managed care contract defines "
+                    "medically necessary services as those that prevent, "
+                    "diagnose, detect, treat, or ameliorate the effects of a "
+                    "physical, mental, behavioral, genetic, or congenital "
+                    "condition, injury, or disability, in accordance with "
+                    "generally accepted standards of medical practice. This "
+                    "definition applies to members of the District's Medicaid "
+                    "managed care plans."
+                ),
+                quote=(
+                    "Services for individuals that promote normal growth and "
+                    "development and prevent, diagnose, detect, treat, "
+                    "ameliorate the effects or a physical, mental, behavioral, "
+                    "genetic, or congenital condition, injury, or disability "
+                    "and in accordance with generally accepted standards of "
+                    "medical practice, including clinically appropriate, in "
+                    "terms of type, frequency, extent, site and duration"
+                ),
+                checked=datetime.date(2027, 1, 2),
+            ),
+        ),
         WEIGHT_LOSS_DRUGS: (
             StatePolicy(
                 source="District of Columbia DHCF Preferred Drug List (effective December 17, 2026)",
@@ -662,6 +735,21 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                 ),
                 checked=datetime.date(2027, 1, 2),
                 excludes=True,
+            ),
+        ),
+        THERAPY: (
+            StatePolicy(
+                source='D.C. Medicaid Fee-for-Service Beneficiary Handbook, covered benefits table ("Rehabilitation Services")',
+                url="https://dhcf.dc.gov/sites/default/files/dc/sites/dhcf/page_content/attachments/FFS%20Handbook%20vs%202025%20%282%29.pdf",
+                dated="",
+                text=(
+                    "The District's fee-for-service Medicaid handbook lists "
+                    "rehabilitation services, including physical, speech, and "
+                    "occupational therapy, as a benefit for all beneficiaries. "
+                    "That entry does not state a visit limit."
+                ),
+                quote=("Including physical, speech and occupational therapy"),
+                checked=datetime.date(2027, 1, 2),
             ),
         ),
         GENDER_AFFIRMING_CARE: (
@@ -870,6 +958,25 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                 checked=datetime.date(2027, 1, 2),
             ),
         ),
+        WEIGHT_LOSS_DRUGS: (
+            StatePolicy(
+                source="Georgia Medicaid State Plan, Attachment 3.1-A, Page 5a (TN 24-0001)",
+                url="https://www.medicaid.gov/medicaid/spa/downloads/GA-24-0001.pdf",
+                dated="effective January 1, 2024 (approved June 6, 2024)",
+                text=(
+                    "Georgia's Medicaid State Plan lists agents used for "
+                    "anorexia, weight loss, or weight gain among the outpatient "
+                    "drugs excluded from coverage."
+                ),
+                quote=(
+                    "certain outpatient drugs may be excluded from coverage. "
+                    "Those excluded are: x x x x x Agents used for anorexia, "
+                    "weight loss or weight gain."
+                ),
+                checked=datetime.date(2027, 1, 2),
+                excludes=True,
+            ),
+        ),
         THERAPY: (
             StatePolicy(
                 source="Georgia Department of Community Health, Part II Policies and Procedures for Hospital Services §§ 909–910 (October 1, 2026)",
@@ -915,6 +1022,28 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                     "shall outweigh its expected harmful effects. The "
                     "intervention shall be the most cost-effective method "
                     "available to address the medical condition."
+                ),
+                checked=datetime.date(2027, 1, 2),
+            ),
+        ),
+        THERAPY: (
+            StatePolicy(
+                source="Haw. Admin. Rules § 17-1739.1-4(g)(5)-(6)",
+                url="https://www.law.cornell.edu/regulations/hawaii/Haw-Code-R-SS-17-1739-1-4",
+                dated="",
+                text=(
+                    "Hawaii's fee-for-service Medicaid rule requires medical "
+                    "authorization before outpatient physical therapy, "
+                    "occupational therapy, or speech therapy is provided, "
+                    "except ultrasound therapy for musculoskeletal problems. A "
+                    "request may be submitted up to 60 days before the service. "
+                    "This section does not state a visit limit."
+                ),
+                quote=(
+                    "The following services require medical authorization prior "
+                    "to the service being rendered. A request for authorization "
+                    "may be submitted up to sixty days prior to the services "
+                    "being rendered."
                 ),
                 checked=datetime.date(2027, 1, 2),
             ),
@@ -1109,6 +1238,30 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                 checked=datetime.date(2027, 1, 2),
             ),
         ),
+        GENDER_AFFIRMING_CARE: (
+            StatePolicy(
+                source="Idaho Code § 18-8901(4)",
+                url="https://legislature.idaho.gov/statutesrules/idstat/Title18/T18CH89/SECT18-8901/",
+                dated="added 2024",
+                text=(
+                    "Idaho law bars Idaho Medicaid from covering the listed "
+                    "surgeries and medical interventions when they are used to "
+                    "affirm a gender identity that differs from the person's "
+                    "biological sex, for both minors and adults, with limited "
+                    "exceptions. On December 31, 2024, a federal court denied a "
+                    "preliminary injunction in a Medicaid challenge to the law "
+                    "(M.H. v. Jeppesen, D. Idaho No. 1:22-cv-00409) without "
+                    "deciding whether the law is valid."
+                ),
+                quote=(
+                    "The Idaho medicaid program shall not reimburse or provide "
+                    "coverage for the use of the surgical operations or medical "
+                    "interventions described in section 18-1506C(3), Idaho Code"
+                ),
+                checked=datetime.date(2027, 1, 2),
+                excludes=True,
+            ),
+        ),
     },
     "IL": {
         NECESSITY: (
@@ -1280,15 +1433,31 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                 text=(
                     "Indiana's Medicaid rule excludes any agent used to promote "
                     "weight loss. The state's preferred drug list effective "
-                    "October 1, 2026 repeats that exclusion. Indiana announced "
-                    "in July 2026 that it would join the federal BALANCE model "
-                    "to cover GLP-1 drugs for obesity, so the current start "
-                    "date and criteria should be confirmed with Indiana "
-                    "Medicaid."
+                    "October 1, 2026 repeats that exclusion."
                 ),
                 quote=(
                     "The following are not covered by Medicaid: (1) Anorectics "
                     "or any agent used to promote weight loss."
+                ),
+                checked=datetime.date(2027, 1, 2),
+                excludes=True,
+            ),
+            StatePolicy(
+                source="IHCP Bulletin BT2026200 (December 1, 2026)",
+                url="https://www.in.gov/medicaid/providers/files/bulletins/BT2026200.pdf",
+                dated="December 1, 2026",
+                text=(
+                    "As of December 1, 2026, Indiana Medicaid had not started "
+                    "covering GLP-1 drugs for weight management. The state said "
+                    "it is targeting the first quarter of 2027 to begin that "
+                    "coverage, for preferred drugs and for members who meet its "
+                    "criteria, with dates to be announced in later bulletins."
+                ),
+                quote=(
+                    "The OMPP is targeting weight management coverage to begin "
+                    "in the first quarter of calendar year 2027 for GLP-1 drugs "
+                    "with which the state has entered into a supplemental "
+                    "rebate agreement with the drug manufacturer"
                 ),
                 checked=datetime.date(2027, 1, 2),
                 excludes=True,
@@ -1677,6 +1846,50 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                 checked=datetime.date(2027, 1, 2),
             ),
         ),
+        WEIGHT_LOSS_DRUGS: (
+            StatePolicy(
+                source="MassHealth Pharmacy Facts No. 276 (May 13, 2026, corrected)",
+                url="https://www.mass.gov/doc/pharmacy-facts-276-may-13-2026-corrected-0/download",
+                dated="May 13, 2026 (effective July 3, 2026)",
+                text=(
+                    "Since July 3, 2026, MassHealth does not cover Wegovy, "
+                    "Zepbound, Saxenda, and other listed drugs when they are "
+                    "used only to treat obesity or overweight. MassHealth lists "
+                    "other medically accepted uses that remain eligible, "
+                    "including reducing cardiovascular risk, moderate-to-severe "
+                    "obstructive sleep apnea, MASH, and medically necessary "
+                    "treatment for members under 21."
+                ),
+                quote=(
+                    "Effective July 3, 2026, the drugs listed below in Table 1 "
+                    "will no longer be covered for MassHealth members when used "
+                    "only for the treatment of obesity or overweight."
+                ),
+                checked=datetime.date(2027, 1, 2),
+                excludes=True,
+            ),
+        ),
+        GENETIC_TESTING: (
+            StatePolicy(
+                source="MassHealth Guidelines for Medical Necessity Determination for Genetic Testing for BRCA-related Breast and/or Ovarian Cancer (MNG-GT-BRCA, June 2025)",
+                url="https://www.mass.gov/doc/genetic-testing-for-hereditary-breast-andor-ovarian-cancer/download",
+                dated="2025-06",
+                text=(
+                    "MassHealth considers genetic testing for BRCA-related "
+                    "breast or ovarian cancer medically necessary once per "
+                    "lifetime for adults who meet its criteria. Prior "
+                    "authorization is required. This guideline covers BRCA1, "
+                    "BRCA2, and PALB2 testing, not biomarker testing generally, "
+                    "and MassHealth managed care plans may use their own "
+                    "medical policies."
+                ),
+                quote=(
+                    "MassHealth considers genetic testing for BRCA-related "
+                    "cancer medically necessary once per lifetime."
+                ),
+                checked=datetime.date(2027, 1, 2),
+            ),
+        ),
         THERAPY: (
             StatePolicy(
                 source="130 CMR 432.417(B)",
@@ -1694,6 +1907,27 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                     "physical-therapy visits, including group-therapy visits "
                     "but not including evaluations, for a member in a 12-month "
                     "period;"
+                ),
+                checked=datetime.date(2027, 1, 2),
+            ),
+        ),
+        GENDER_AFFIRMING_CARE: (
+            StatePolicy(
+                source="MassHealth All Provider Bulletin 420 (September 2026)",
+                url="https://www.mass.gov/doc/all-provider-bulletin-420-continued-coverage-of-gender-affirming-care-services-for-masshealth-members/download",
+                dated="September 2026",
+                text=(
+                    "MassHealth covers gender-affirming care under its rules "
+                    "and medical necessity guidelines. In September 2026 it "
+                    "said it was not changing that coverage because of the "
+                    "federal rule on care for youth that took effect October "
+                    "13, 2026."
+                ),
+                quote=(
+                    "MassHealth will continue to cover gender-affirming care in "
+                    "accordance with current MassHealth rules and regulations, "
+                    "including but not limited to MassHealth medical necessity "
+                    "guidelines."
                 ),
                 checked=datetime.date(2027, 1, 2),
             ),
@@ -1896,6 +2130,31 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
         ),
     },
     "MI": {
+        NECESSITY: (
+            StatePolicy(
+                source="Michigan Medicaid Provider Manual, Behavioral Health and Intellectual and Developmental Disability Supports and Services Chapter, Section 2.5.A",
+                url="https://www.mdch.state.mi.us/dch-medicaid/manuals/MedicaidProviderManual.pdf",
+                dated="January 1, 2027",
+                text=(
+                    "For mental health, developmental disability, and substance "
+                    "abuse services only, Michigan Medicaid's medical necessity "
+                    "criteria include services intended to treat, ameliorate, "
+                    "diminish, or stabilize symptoms, and services designed to "
+                    "help the person attain or maintain a sufficient level of "
+                    "functioning."
+                ),
+                quote=(
+                    "Intended to treat, ameliorate, diminish or stabilize the "
+                    "symptoms of mental illness, developmental disability or "
+                    "substance use disorder; and/or Expected to arrest or delay "
+                    "the progression of a mental illness, developmental "
+                    "disability, or substance use disorder; and/or Designed to "
+                    "assist the beneficiary to attain or maintain a sufficient "
+                    "level of functioning"
+                ),
+                checked=datetime.date(2027, 1, 2),
+            ),
+        ),
         WEIGHT_LOSS_DRUGS: (
             StatePolicy(
                 source="Michigan Department of Health and Human Services, Numbered Letter L 25-73 (December 8, 2025)",
@@ -2305,6 +2564,26 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                 ),
                 checked=datetime.date(2027, 1, 2),
                 excludes=True,
+            ),
+        ),
+        GENETIC_TESTING: (
+            StatePolicy(
+                source='Montana Healthcare Programs, Prior Authorization Information, "Genetic Testing for BRCA-Related Cancer" criteria',
+                url="https://medicaidprovider.mt.gov/priorauthorization",
+                dated="",
+                text=(
+                    "Montana Medicaid allows BRCA genetic testing for members "
+                    "over age 18 who meet at least one of its listed personal "
+                    "or family history criteria. The criteria appear on the "
+                    "state's prior authorization page and cover BRCA testing "
+                    "only."
+                ),
+                quote=(
+                    "BRCA screening is allowed in the following instances: • "
+                    "Members is over the age of 18; and • Have at least one of "
+                    "the following criteria:"
+                ),
+                checked=datetime.date(2027, 1, 2),
             ),
         ),
         THERAPY: (
@@ -3494,6 +3773,29 @@ STATE_MEDICAID_POLICIES: dict[str, dict[str, tuple[StatePolicy, ...]]] = {
                     "Subject to Federal approval, as necessary, a medical "
                     "assistance or Children's Health Insurance Program managed "
                     "care plan shall provide coverage of biomarker testing."
+                ),
+                checked=datetime.date(2027, 1, 2),
+            ),
+        ),
+        THERAPY: (
+            StatePolicy(
+                source="Pennsylvania Medicaid State Plan, Attachment 3.1A/3.1B, Page 3g, item 7d (TN 20-0017)",
+                url="https://www.medicaid.gov/medicaid/spa/downloads/PA-20-0017.pdf",
+                dated="effective May 12, 2023",
+                text=(
+                    "For therapy provided at home by a home health agency, "
+                    "Pennsylvania Medicaid sets no limit during the first 28 "
+                    "days for adults 21 and older. After that, adults are "
+                    "limited to 15 days of home health visits, a limit that "
+                    "therapy shares with nursing and aide visits, and prior "
+                    "authorization is required. This page does not address "
+                    "therapy in an outpatient clinic or hospital."
+                ),
+                quote=(
+                    "For beneficiaries 21 years of age or older, there are no "
+                    "limits for physical therapy, occupational therapy, or "
+                    "speech pathology and audiology services for the first "
+                    "twenty-eight (28) days"
                 ),
                 checked=datetime.date(2027, 1, 2),
             ),

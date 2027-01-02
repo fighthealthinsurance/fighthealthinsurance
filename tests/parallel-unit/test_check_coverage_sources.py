@@ -116,3 +116,22 @@ def test_changed_number_is_noticed():
 def test_script_and_style_text_is_left_out():
     html = b"<script>var a = 1;</script><style>p{}</style><p>Rule &amp; text</p>"
     assert command.page_text(html) == "Rule & text"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<title>Captcha</title>" + "<p>Please show that you are a person.</p>" * 20,
+        "<p>Not found</p>",
+    ],
+)
+def test_block_and_error_pages_are_unreadable(body):
+    with patch.object(command.requests, "get") as get:
+        get.return_value.content = body.encode()
+        assert command._fetch("https://example.gov/rule") is None
+
+
+def test_full_page_is_readable():
+    with patch.object(command.requests, "get") as get:
+        get.return_value.content = PAGE.encode()
+        assert command.has_quote(command._fetch("https://example.gov/rule"), QUOTE)
