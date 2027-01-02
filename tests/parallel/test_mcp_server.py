@@ -308,6 +308,9 @@ class StartAppealTest(TestCase):
         wording and default, which fields have no name (so stay in the
         browser) and which one is sent."""
         page = (TEMPLATES / "scrub.html").read_text()
+        # The optional choices are in a partial the page includes.
+        self.assertIn('{% include "partials/optional_choices.html" %}', page)
+        page += (TEMPLATES / "partials" / "optional_choices.html").read_text()
         box = re.search(r'<input[^>]*id="use_external_models"[^>]*>', page)
         self.assertIsNotNone(box)
         self.assertRegex(box.group(0), r"\bchecked\b")

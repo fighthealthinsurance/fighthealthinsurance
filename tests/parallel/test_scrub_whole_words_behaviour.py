@@ -723,7 +723,8 @@ class RemovePersonalDetailsTest(RemoveOnAPage, TestCase):
     def test_no_box_on_the_intake_page_is_left_in_the_letter(self):
         """data-scrub="skip" is the terms page's, for its two short fields;
         every box here is run together with a name as before."""
-        self.assertEqual([field for field in self.inputs if field["attrs"]], [])
+        marked = [field for field in self.inputs if "data-scrub" in field["attrs"]]
+        self.assertEqual(marked, [])
 
     def test_the_page_has_the_boxes_these_cases_type_into(self):
         """And a tick box whose id the scrubber reads (store_raw_email), with

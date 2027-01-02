@@ -550,6 +550,57 @@ def test_the_page_with_working_storage_fills_and_remembers(compiled):
 
 
 @needs_node
+def test_a_choice_picked_here_is_there_on_the_next_visit(compiled):
+    """Left alone, outside AI came back ticked for someone who had turned it
+    off."""
+    first = run(
+        compiled,
+        page=True,
+        rendered={"use_external_models": True},
+        picks={"use_external_models": False, "subscribe": True},
+    )
+    again = run(
+        compiled,
+        page=True,
+        rendered={"use_external_models": True},
+        kept=first["kept"],
+    )
+    assert again["ticked"]["use_external_models"] is False
+    assert again["ticked"]["subscribe"] is True
+
+
+@needs_node
+def test_what_the_server_knows_is_not_written_over(compiled):
+    first = run(compiled, page=True, picks={"use_external_models": True})
+    again = run(
+        compiled,
+        page=True,
+        rendered={"use_external_models": False},
+        serverKnows=["use_external_models"],
+        kept=first["kept"],
+    )
+    assert again["ticked"]["use_external_models"] is False
+
+
+@needs_node
+def test_the_boxes_to_agree_to_are_never_kept(compiled):
+    agreed = dict.fromkeys(("pii", "privacy", "tos", "personalonly"), True)
+    result = run(compiled, page=True, picks=agreed)
+    assert result["stored"] == []
+
+
+@needs_node
+def test_unticking_remember_forgets_the_choices_too(compiled):
+    result = run(
+        compiled,
+        page=True,
+        picks={"use_external_models": False},
+        persistenceClicks=[False],
+    )
+    assert set(result["stored"]) == {"fhi_persistence_enabled"}
+
+
+@needs_node
 def test_ticking_remember_with_blocked_storage_unticks_and_never_throws(compiled):
     """Ticking "Remember what I typed" wrote the setting to storage the
     browser blocks, so the change threw a SecurityError and the box stayed

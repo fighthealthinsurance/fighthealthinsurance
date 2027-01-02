@@ -51,7 +51,7 @@ class ConsentCopyTest(TestCase):
     def test_upload_consent_names_no_provider_company(self):
         # Generic, with no example companies (Melanie, 2026-10-03); the
         # complete list is the privacy policy's.
-        consent = _external_models_consent((TEMPLATES / "scrub.html").read_text())
+        consent = _external_models_consent((TEMPLATES / "partials/optional_choices.html").read_text())
         self.assertIn("outside AI services", consent)
         self.assertEqual(_provider_names_in(consent), [])
         self.assertNotIn("for example", consent.lower())

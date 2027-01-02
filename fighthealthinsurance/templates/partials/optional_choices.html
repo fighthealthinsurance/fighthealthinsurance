@@ -1,0 +1,51 @@
+{% comment %} The choices a person can make or leave on the intake form, shared
+   by scrub.html and assistant_terms.html. What they picked is kept when they
+   go back (remembered_options.ts), except where the server already knows it:
+   a form sent back with an error, one filled in from the assistant's terms
+   page, or the case the flow's Back link names (InitialProcessView). Nothing tells us from a case
+   whether the news box was ticked, so that one is left to the browser.
+   The boxes they have to agree to are not here and are never kept. {% endcomment %}
+{% comment %} firstof, not default: a filter's argument that is not in the
+   context raises, and most pages have no case_options. {% endcomment %}
+{% firstof request.POST.referral_source case_options.referral_source as source %}
+{% firstof request.POST.referral_source_details case_options.referral_source_details as details %}
+			<div class="fhi-check-row">
+			<input type="checkbox" data-remember="option"{% if form.is_bound or "use_external_models" in form.initial %} data-kept="server"{% endif %} id="store_raw_email" name="store_raw_email" value="checked" class="fhi-check"{% if form.store_raw_email.value %} checked{% endif %}>
+				<label for="store_raw_email">
+					Keep my email so you can check in about my appeal and ask me questions about the denial (until the follow-ups end, plus 30 days). <a href="#how-we-store-your-email">How we store it</a>
+				</label>
+			</div>
+			<div class="fhi-check-row">
+			<input type="checkbox" data-remember="option"{% if form.is_bound or "use_external_models" in form.initial %} data-kept="server"{% endif %} id="use_external_models" name="use_external_models" value="checked" class="fhi-check"{% if not form or form.use_external_models.value %} checked{% endif %}>
+				<label for="use_external_models">
+					Use outside AI services to get more appeal drafts. <b>Optional. Your letter is shared with those services</b>, under their own terms.
+				</label>
+			</div>
+			<div class="fhi-check-row">
+			<input type="checkbox" data-remember="option"{% if form.is_bound or "subscribe" in form.initial %} data-kept="server"{% endif %} id="subscribe" name="subscribe" value="checked" class="fhi-check"{% if form.subscribe.value %} checked{% endif %}>
+				<label for="subscribe">
+					Send me news from Fight Health Insurance. We keep your email for this only if you tick it.
+				</label>
+			</div>
+			<div class="fhi-field-group">
+				<label for="referral_source" class="fhi-label">
+					How did you hear about us? (Optional)
+				</label>
+				<!-- Note: These options should match REFERRAL_SOURCE_CHOICES in forms/__init__.py -->
+				<select data-remember="option"{% if form.is_bound or "use_external_models" in form.initial %} data-kept="server"{% endif %} id="referral_source" name="referral_source" class="fhi-field">
+					<option value="">-- Please select --</option>
+					<option value="Search Engine (Google, Bing, etc.)"{% if source == "Search Engine (Google, Bing, etc.)" %} selected{% endif %}>Search Engine (Google, Bing, etc.)</option>
+					<option value="Social Media (Facebook, Twitter, etc.)"{% if source == "Social Media (Facebook, Twitter, etc.)" %} selected{% endif %}>Social Media (Facebook, Twitter, etc.)</option>
+					<option value="Friend or Family"{% if source == "Friend or Family" %} selected{% endif %}>Friend or Family</option>
+					<option value="Healthcare Provider"{% if source == "Healthcare Provider" %} selected{% endif %}>Healthcare Provider</option>
+					<option value="News Article or Blog"{% if source == "News Article or Blog" %} selected{% endif %}>News Article or Blog</option>
+					<option value="Other"{% if source == "Other" %} selected{% endif %}>Other</option>
+				</select>
+			</div>
+			<div class="fhi-field-group">
+				<label for="referral_source_details" class="fhi-label">
+					Details (Optional)
+				</label>
+				<input type="text" data-remember="option"{% if form.is_bound or "use_external_models" in form.initial %} data-kept="server"{% endif %} id="referral_source_details" name="referral_source_details" value="{{ details }}" class="fhi-field" placeholder="E.g., which search engine, social media platform, or person's name">
+				<small class="fhi-note fhi-hint">Please provide specific details about your referral source if applicable</small>
+			</div>
