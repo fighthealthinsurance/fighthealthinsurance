@@ -29,6 +29,7 @@ from django.utils import timezone
 from loguru import logger
 
 from fighthealthinsurance.env_utils import get_env_variable
+from fighthealthinsurance.medical_code_extractor import COLONOSCOPY_RE
 
 DEFAULT_API_URL = "https://data.uspreventiveservicestaskforce.org/api/json"
 USER_AGENT = (
@@ -50,10 +51,10 @@ FALLBACK_RECOMMENDATIONS: List[Dict[str, Any]] = [
         "grade": "A",
         "status": "current",
         "topic": "Colorectal Cancer",
-        "population": "Adults aged 45 to 75 years",
+        "population": "Adults aged 50 to 75 years",
         "shortDescription": (
             "The USPSTF recommends screening for colorectal cancer in all adults "
-            "aged 45 to 75 years."
+            "aged 50 to 75 years."
         ),
         "rationale": (
             "Screening reduces colorectal cancer mortality. Multiple modalities "
@@ -61,9 +62,30 @@ FALLBACK_RECOMMENDATIONS: List[Dict[str, Any]] = [
             "acceptable."
         ),
         "clinicalConsiderations": (
-            "Polyp removal during a screening colonoscopy does not change the "
-            "preventive classification under ACA guidance."
+            "Screening colonoscopy is recommended every 10 years. A positive "
+            "stool-based test needs a follow-up colonoscopy for the benefits of "
+            "screening to be achieved."
         ),
+        "url": (
+            "https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/"
+            "colorectal-cancer-screening"
+        ),
+        "dateIssued": "2021-05-18",
+    },
+    {
+        # The same statement grades this age group separately.
+        "id": "colorectal-cancer-screening-45-49",
+        "title": "Colorectal Cancer: Screening (ages 45 to 49)",
+        "grade": "B",
+        "status": "current",
+        "topic": "Colorectal Cancer",
+        "population": "Adults aged 45 to 49 years",
+        "shortDescription": (
+            "The USPSTF recommends screening for colorectal cancer in adults "
+            "aged 45 to 49 years."
+        ),
+        "rationale": "",
+        "clinicalConsiderations": "",
         "url": (
             "https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/"
             "colorectal-cancer-screening"
@@ -596,8 +618,8 @@ _CODE_TOPIC_KEYWORDS: List[Tuple[str, List[str]]] = [
     ("99403", ["counseling"]),
     ("G0297", ["lung"]),  # Lung CT screening
     ("77067", ["breast"]),  # Screening mammography
-    ("45378", ["colorectal"]),  # Diagnostic colonoscopy
-    ("45380", ["colorectal"]),
+    # Colonoscopies (45378-45398, G0105, G0121) are matched by
+    # ``COLONOSCOPY_RE``.
     ("82270", ["colorectal"]),  # FOBT
 ]
 
@@ -638,6 +660,9 @@ def find_recommendations_for_codes(
         normalized = _strip_code_punct(code)
         if not normalized:
             continue
+        if COLONOSCOPY_RE.fullmatch(normalized) and "colorectal" not in seen_keywords:
+            seen_keywords.add("colorectal")
+            keywords.append("colorectal")
         for prefix, kws in normalized_prefixes:
             if normalized.startswith(prefix):
                 for kw in kws:
@@ -742,20 +767,52 @@ USPSTF_APPEAL_CONTEXT_HEADER = (
     "do not assert ACA coverage for non-A/B services."
 )
 
+# The same block for coverage the ACA preventive-services rule does not bind.
+# Medicaid's expansion adults are the exception, which the regulatory block
+# explains where it applies.
+USPSTF_PUBLIC_PROGRAM_HEADER = (
+    "USPSTF preventive-service recommendations relevant to this denial. This is "
+    "{label} coverage, which the ACA's rule on free preventive services for "
+    "private plans does not bind, so do not cite that rule. Cite the "
+    "recommendation (title, grade, source URL) as evidence that the service is "
+    "recommended care for the patient's age group."
+)
+
+
+def _appeal_context_header(denial: Any) -> str:
+    """The header for the denial's kind of coverage. Anything but public
+    coverage alone keeps the ACA wording."""
+    from fighthealthinsurance.generate_appeal import AppealGenerator
+    from fighthealthinsurance.regulatory_citations import (
+        PRIVATE_COVERAGE,
+        PROGRAM_LABELS,
+        classify_plan,
+    )
+
+    names, is_tpa, alt_name = AppealGenerator._plan_signals(denial)
+    programs = classify_plan(names, is_tpa=is_tpa, regulator_alt_name=alt_name)
+    if set(programs) & PRIVATE_COVERAGE:
+        return USPSTF_APPEAL_CONTEXT_HEADER
+    labels = [PROGRAM_LABELS[p] for p in programs if p in PROGRAM_LABELS]
+    if not labels:
+        return USPSTF_APPEAL_CONTEXT_HEADER
+    return USPSTF_PUBLIC_PROGRAM_HEADER.format(label=" and ".join(labels))
+
 
 def get_uspstf_context_for_denial(denial: Any) -> str:
     """Compute a USPSTF preventive-services context block for a denial.
 
-    Extracts CPT/HCPCS and ICD-10 codes from the denial's text fields, maps
-    them to USPSTF topics via :func:`find_recommendations_for_codes`, and
-    returns a formatted context string suitable for inclusion in an appeal
-    prompt. Returns an empty string when no preventive codes are present
+    Extracts CPT/HCPCS and ICD-10 codes from the denial's text fields (a
+    colonoscopy counts by name too), maps them to USPSTF topics via
+    :func:`find_recommendations_for_codes`, and returns a formatted context
+    string suitable for inclusion in an appeal prompt. Returns an empty string when no preventive codes are present
     or no matching recommendations are found.
 
     This is the appeal-generation counterpart to :func:`get_uspstf_info`,
     which is wired into the chat surface. It runs as a cheap synchronous
     ORM lookup wrapped via ``database_sync_to_async`` in the gather block.
     """
+    from fighthealthinsurance.colonoscopy_coverage import is_colonoscopy_denial
     from fighthealthinsurance.medical_code_extractor import (
         collect_denial_text,
         extract_icd10_codes,
@@ -776,6 +833,9 @@ def get_uspstf_context_for_denial(denial: Any) -> str:
         return ""
 
     codes = extract_procedure_codes(combined) | extract_icd10_codes(combined)
+    # Most letters name the colonoscopy without its billing code.
+    if is_colonoscopy_denial(denial):
+        codes.add("45378")
     if not codes:
         return ""
 
@@ -789,7 +849,7 @@ def get_uspstf_context_for_denial(denial: Any) -> str:
         return ""
 
     blocks = [format_recommendation(r) for r in recs]
-    return USPSTF_APPEAL_CONTEXT_HEADER + "\n\n" + "\n\n".join(blocks)
+    return _appeal_context_header(denial) + "\n\n" + "\n\n".join(blocks)
 
 
 __all__ = [

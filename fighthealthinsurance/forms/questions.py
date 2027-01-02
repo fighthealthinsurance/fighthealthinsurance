@@ -682,19 +682,20 @@ class ColonoscopyQuestions(InsuranceQuestions):
             choices=[
                 ("", "---"),
                 ("screening", "Screening (preventive, no symptoms)"),
-                ("diagnostic", "Diagnostic (symptoms, follow-up, or surveillance)"),
+                ("follow_up", "Follow-up after a positive stool or screening test"),
+                ("diagnostic", "Diagnostic (symptoms or surveillance)"),
             ],
             required=False,
             label="Was this a screening or diagnostic colonoscopy?",
         ),
-        "Screening colonoscopies are preventive and often must be covered at no cost under the ACA.",
+        "Screenings, and a colonoscopy after a positive screening test, often must be covered at no cost.",
     )
     polyp_removal = why_we_ask(
         YesNoNotSureField(
             required=False,
             label="Were polyps removed during the procedure?",
         ),
-        "Under the ACA and recent guidance, polyp removal during a screening colonoscopy should still be covered as preventive.",
+        "Private plans can't charge extra for removing a polyp during a screening.",
     )
     family_history = why_we_ask(
         YesNoNotSureField(
@@ -709,6 +710,11 @@ class ColonoscopyQuestions(InsuranceQuestions):
         sd = self.cleaned_data.get("screening_or_diagnostic", "")
         if sd == "screening":
             response += "This was a screening (preventive) colonoscopy. "
+        elif sd == "follow_up":
+            response += (
+                "This colonoscopy followed a positive stool-based or other "
+                "screening test. "
+            )
         elif sd == "diagnostic":
             response += "This was a diagnostic colonoscopy. "
         response = self._append_context(
@@ -728,10 +734,22 @@ class ColonoscopyQuestions(InsuranceQuestions):
         sd = self.cleaned_data.get("screening_or_diagnostic", "")
         if sd == "screening":
             r.append(
-                "This colonoscopy was a preventive screening. Under the ACA, "
-                "screening colonoscopies recommended by the USPSTF (grade A or B) "
-                "must be covered without cost-sharing. The USPSTF recommends colorectal "
-                "cancer screening for adults aged 45 to 75."
+                "This colonoscopy was a preventive screening. The U.S. Preventive "
+                "Services Task Force recommends colorectal cancer screening for "
+                "adults aged 50 to 75 (grade A) and 45 to 49 (grade B). Under "
+                "section 2713 of the Public Health Service Act, non-grandfathered "
+                "private health plans must cover services with an A or B grade "
+                "without cost-sharing."
+            )
+        elif sd == "follow_up":
+            r.append(
+                "This colonoscopy followed a positive screening test. The U.S. "
+                "Preventive Services Task Force treats that follow-up as part of "
+                "completing the screening, and federal guidance (FAQs About "
+                "Affordable Care Act Implementation Part 51, Q7) requires "
+                "non-grandfathered private health plans to cover a colonoscopy "
+                "after a positive stool-based or direct visualization screening "
+                "test without cost-sharing."
             )
         elif sd == "diagnostic":
             r.append(
@@ -740,13 +758,14 @@ class ColonoscopyQuestions(InsuranceQuestions):
                 "procedures that differ from preventive screenings and are indicated "
                 "by symptoms, abnormal test results, or surveillance needs."
             )
-        if self.cleaned_data.get("polyp_removal"):
+        # A polyp found in a diagnostic colonoscopy makes no preventive claim.
+        if self.cleaned_data.get("polyp_removal") and sd != "diagnostic":
             r.append(
-                "Polyps were removed during this procedure. Under the Consolidated "
-                "Appropriations Act of 2023 and updated ACA guidance, polyp removal "
-                "during a screening colonoscopy does not change the preventive "
-                "classification of the procedure. The colonoscopy must still be "
-                "covered as preventive with no cost-sharing."
+                "Polyps were removed during this procedure. Federal guidance for "
+                "private health plans (FAQs About Affordable Care Act "
+                "Implementation Part XII, Q5) says polyp removal is an integral "
+                "part of a colonoscopy, so a plan may not impose cost-sharing for "
+                "it when the colonoscopy was performed as a screening."
             )
         if self.cleaned_data.get("family_history"):
             r.append(

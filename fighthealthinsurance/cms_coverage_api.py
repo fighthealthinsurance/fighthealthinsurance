@@ -247,6 +247,9 @@ _AMBIGUOUS_ACRONYMS = frozenset({"aids", "icds", "tens"})
 _LAY_TERMS: Tuple[Tuple[str, str], ...] = (
     ("botox", "botulinum toxin injection"),
     ("cat scan", "ct"),
+    ("colon cancer screening", "colorectal cancer screening"),
+    # The local policies' titles name it as diagnostic.
+    ("colonoscopy", "diagnostic colonoscopy"),
     ("dxa", "dexa"),
     ("dexa", "dxa"),
     ("gastric bypass", "bariatric surgery"),
@@ -259,6 +262,9 @@ _LAY_TERMS: Tuple[Tuple[str, str], ...] = (
     ("mra", "magnetic resonance imaging"),
     ("pet ct", "positron emission tomography"),
     ("pet scan", "positron emission tomography"),
+    ("screening colonoscopy", "colorectal cancer screening"),
+    ("screening for colon cancer", "colorectal cancer screening"),
+    ("screening for colorectal cancer", "colorectal cancer screening"),
     ("sleep study", "polysomnography sleep testing"),
     ("sleeve gastrectomy", "bariatric surgery"),
     # Titles say both "Stimulation" and "Stimulators".
@@ -404,8 +410,9 @@ def _query_variants(keyword: str) -> List[str]:
 # older version is looked up again (ml_citations_helper). Version 2 spells
 # out abbreviations, knows lay terms, matches whole phrases and quotes the
 # NCD's text. Version 3 links to the NCD's page on the website, and doesn't
-# take an empty "Non-Covered Indications" section for a list of uses.
-NCD_MATCHER_VERSION = 3
+# take an empty "Non-Covered Indications" section for a list of uses. Version 4
+# needs more than "cancer screening" in common, and knows colonoscopy's terms.
+NCD_MATCHER_VERSION = 4
 
 
 def matcher_stamp(updated_at: Any) -> str:
@@ -853,6 +860,11 @@ def _title_matches(query_tokens: List[str], title: str):
     return _score_tokens(query_tokens, set(_meaningful_tokens(title)), len(title))
 
 
+# Words that say nothing without the body part beside them: sharing only these,
+# "colon cancer screening" found the prostate and lung cancer screening NCDs.
+_NEEDS_A_SUBJECT = frozenset({"cancer", "screening"})
+
+
 def _score_tokens(query_tokens: Sequence[str], title_tokens: set, title_len: int):
     """``_title_matches`` on a title already reduced to its meaningful
     tokens; ``title_len`` only breaks ties, towards the shorter title."""
@@ -860,6 +872,13 @@ def _score_tokens(query_tokens: Sequence[str], title_tokens: set, title_len: int
         return None
     matched = sum(1 for t in query_tokens if t in title_tokens)
     if matched == 0:
+        return None
+    shared = title_tokens.intersection(query_tokens)
+    if (
+        shared <= _NEEDS_A_SUBJECT
+        and not title_tokens <= _NEEDS_A_SUBJECT
+        and not _NEEDS_A_SUBJECT.issuperset(query_tokens)
+    ):
         return None
     most_of_query = matched >= 2 and matched * 2 > len(query_tokens)
     most_of_title = matched >= 2 and matched * 2 > len(title_tokens)
