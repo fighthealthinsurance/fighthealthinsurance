@@ -108,6 +108,32 @@ citation is the statute itself: 26 U.S.C. 9816(a) for emergency services,
 9816(b) for non-emergency services at participating facilities, and 9817 for
 air ambulances.
 
+**Coverage rules by kind of care** (`service_coverage.py`). Each case we have
+built-in letter text for (PrEP, weight-management drugs, gender-affirming care,
+genetic testing, sleep studies, imaging, mental health, rehabilitation and
+skilled nursing facilities, therapy, inpatient stays, devices, ground
+ambulances, prescription drugs, preventive care, lab work) has three separate
+sets of rules: private plans, Medicare and Medicaid. The prompt carries only the
+sets that reach the patient's coverage, in the same summary and "Cite only if"
+form as above. Colonoscopies are handled separately.
+
+- The procedure picks the case. The denial text does only when the procedure
+  names none, by the same claim-word test as above. At most three cases are
+  shown.
+- A note on each case tells the model what not to claim, such as citing
+  Medicare's Jimmo settlement or two-midnight rule against a private plan.
+- An unknown plan gets the private rules with a caveat, FEHB a pointer to the
+  plan brochure, and VA care nothing.
+
+**State Medicaid policies** (`medicaid_state_policies.py`). Every Medicaid denial
+also gets its own state's definition of medical necessity, and the state's policy
+on weight-loss drugs, genetic testing, adult therapy limits or gender-affirming
+care when the denial is about one. Each entry keeps the page it was read on. A
+state or topic that could not be verified is left out, and the prompt then says
+not to describe the state's coverage. An entry marked `excludes` is for the model
+only, so a letter does not volunteer the exclusion. Weight-loss drug coverage
+changes most often: recheck it first.
+
 ## Not built yet
 
 **LCDs and coverage articles by CPT/HCPCS code (CMS Medicare Coverage

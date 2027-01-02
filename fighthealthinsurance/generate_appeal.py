@@ -285,6 +285,13 @@ _CLAIMS_RULE_CITATION = (
     "(paragraph (h)(3)(iii))"
 )
 
+# Only non-grandfathered individual and small-group insured plans owe these.
+_EHB_REHAB_CITATION = (
+    "Non-grandfathered individual, Marketplace and small-group plans only: "
+    "Affordable Care Act Essential Health Benefits, 42 U.S.C. § 18022(b)(1)(G) "
+    "(rehabilitative and habilitative services and devices)"
+)
+
 # CMS's algorithm guidance binds Medicare Advantage Part A and B benefits only.
 _MEDICARE_ADVANTAGE_ONLY_CITATION = (
     "Medicare Advantage plans only, for Part A and Part B benefits, not Part D "
@@ -548,11 +555,13 @@ class SpecialtyMedicationAppeal(SpecializedDenialTemplate):
         r"\bbiologic\b",
     )
     citations = (
-        "Affordable Care Act non-discrimination provisions, "
-        "42 U.S.C. § 18116 (Section 1557)",
-        "ERISA § 503 / 29 C.F.R. § 2560.503-1 (full and fair review, "
-        "including the carrier's clinical criteria and reviewer credentials)",
-        "State step-therapy override statutes (where applicable; the "
+        "Non-grandfathered individual, Marketplace and small-group plans only, "
+        "for a drug that is not on the formulary: the exceptions process with "
+        "independent review, 45 CFR 156.122(c)",
+        "Medicare Part D plans only: the exceptions process, 42 CFR 423.578(b)",
+        _CLAIMS_RULE_CITATION,
+        "State step-therapy override statutes (insured plans in states that have "
+        "one, not self-funded employer plans; typically the "
         "exception is required when stepping has been tried, is "
         "contraindicated, or is expected to be ineffective)",
         _MEDICARE_ADVANTAGE_ONLY_CITATION,
@@ -568,15 +577,18 @@ class SpecialtyMedicationAppeal(SpecializedDenialTemplate):
             "tier alternatives are unsuitable for a patient's clinical "
             "circumstances. Please show the individualized analysis of this "
             "patient's circumstances behind the denial.\n\n"
-            "1. Step-therapy / fail-first override. Where the carrier's "
-            "denial relies on step therapy, state law and plan terms "
-            "generally require an override when preferred agents are "
+            "1. Step therapy and formulary exceptions. Where the "
+            "denial relies on step therapy, many state laws (for insured plans) "
+            "and plan terms require an override when preferred agents are "
             "contraindicated, have been tried and failed, or are expected to "
             "be ineffective for this indication. [Specify which applies and "
-            "list the agents tried, with dates] Please apply the override "
-            "and process the claim.\n\n"
-            "2. ERISA full-and-fair-review obligations "
-            "(29 C.F.R. § 2560.503-1). Please produce, with the appeal "
+            "list the agents tried, with dates] If the drug is not on the "
+            "formulary, please also treat this letter as an exception request. "
+            "Individual, Marketplace and small-group plans must have that process "
+            "(45 CFR 156.122(c)), and so must Medicare Part D plans "
+            "(42 CFR 423.578(b)).\n\n"
+            "2. Full and fair review (29 C.F.R. § 2560.503-1 for ERISA "
+            "employer plans; 45 CFR 147.136 for most others). Please produce, with the appeal "
             "decision, (a) the specific clinical criteria relied on, "
             "(b) the credentials of the reviewing clinician, and (c) any "
             "internal rule, guideline, protocol, or similar criterion that "
@@ -610,15 +622,13 @@ class PhysicalTherapyContinuationAppeal(SpecializedDenialTemplate):
     )
     negative_patterns = (r"\bphysician\s+assistant\b",)
     citations = (
-        "Jimmo v. Sebelius (1:11-cv-00017, D. Vt. 2013) — coverage may not "
-        "be denied solely because a patient has reached a 'plateau' or is "
+        "Medicare plans only: Jimmo v. Sebelius (5:11-cv-00017, D. Vt. 2013) — "
+        "coverage may not be denied solely because a patient has reached a 'plateau' or is "
         "not improving; skilled therapy to maintain function or slow "
         "decline is covered when otherwise medically necessary",
-        "CMS Medicare Benefit Policy Manual, chapter 15 (skilled therapy "
+        "Medicare plans only: Medicare Benefit Policy Manual, chapter 15 (skilled therapy "
         "and the maintenance-coverage standard)",
-        "Affordable Care Act Essential Health Benefits, "
-        "42 U.S.C. § 18022(b)(1)(G) (rehabilitative and habilitative "
-        "services and devices)",
+        _EHB_REHAB_CITATION,
         _CLAIMS_RULE_CITATION,
         _MEDICARE_ADVANTAGE_ONLY_CITATION,
     )
@@ -630,21 +640,23 @@ class PhysicalTherapyContinuationAppeal(SpecializedDenialTemplate):
             "Dear {insurance_company},\n\n"
             "I am appealing the denial of {procedure} for {diagnosis}. If "
             "the denial rests on a visit cap or a finding that the patient "
-            "has stopped improving, both grounds are inconsistent with the "
-            "authority below.\n\n"
-            "1. Jimmo v. Sebelius — improvement is NOT the standard. "
-            "Skilled therapy is covered when it is reasonable and necessary "
-            "to maintain the patient's current condition or to slow further "
-            "decline, even if the patient is not actively improving. "
-            "Plateau- or maintenance-based denials cannot stand under "
-            "Jimmo and the resulting CMS clarifications in chapter 15 of "
-            "the Medicare Benefit Policy Manual.\n\n"
-            "2. ACA Essential Health Benefits "
-            "(42 U.S.C. § 18022(b)(1)(G)). Rehabilitative and habilitative "
-            "services and devices are designated essential health benefits. "
-            "A blanket session cap that prevents continued medically "
-            "necessary therapy effectively excludes a covered EHB and is "
-            "not enforceable as written.\n\n"
+            "has stopped improving, please quote the plan term that sets that "
+            "limit or requires improvement, and say whether the plan allows more "
+            "visits when they are medically necessary.\n\n"
+            "1. Maintenance therapy. If my plan is a Medicare or Medicare "
+            "Advantage plan, improvement is not the standard. Under Jimmo v. "
+            "Sebelius and chapter 15 of the Medicare Benefit Policy Manual "
+            "(section 220.2), therapy that needs a therapist's skills is covered "
+            "when it is reasonable and necessary to maintain the patient's "
+            "condition or to slow further decline. For any other plan, therapy "
+            "that preserves function can still be medically necessary under the "
+            "plan's own terms; please apply that definition to this patient.\n\n"
+            "2. Rehabilitative and habilitative benefits. Non-grandfathered "
+            "individual, Marketplace and small-group plans must cover "
+            "rehabilitative and habilitative services and devices as an "
+            "essential health benefit (42 U.S.C. § 18022(b)(1)(G)), may not limit "
+            "habilitative care more than rehabilitative care, and may not combine "
+            "the two under one limit (45 CFR 156.115(a)(6)).\n\n"
             + _automated_review_paragraph(3, "a utilization-management algorithm")
             + "I respectfully request the denial be overturned and the "
             "requested sessions authorized.\n\n"
@@ -680,14 +692,13 @@ class PostSurgicalRehabAppeal(SpecializedDenialTemplate):
         r"\bskilled\s+nursing\b|\bSNF\b",
     )
     citations = (
-        "Jimmo v. Sebelius (1:11-cv-00017, D. Vt. 2013) — maintenance and "
-        "slow-decline therapy is covered; improvement is not the standard",
-        "CMS Medicare Benefit Policy Manual, chapter 1 (inpatient "
+        "Medicare plans only: Jimmo v. Sebelius (5:11-cv-00017, D. Vt. 2013) — "
+        "skilled maintenance and slow-decline therapy is covered; improvement is not the standard",
+        "Medicare plans only: 42 CFR 412.622(a)(3) and 409.31 to 409.32, and the "
+        "Medicare Benefit Policy Manual, chapter 1 (inpatient "
         "rehabilitation facility coverage) and chapter 8 (skilled nursing "
         "facility coverage)",
-        "Affordable Care Act Essential Health Benefits, "
-        "42 U.S.C. § 18022(b)(1)(G) (rehabilitative and habilitative "
-        "services and devices)",
+        _EHB_REHAB_CITATION,
         _CLAIMS_RULE_CITATION,
         _MEDICARE_ADVANTAGE_ONLY_CITATION,
     )
@@ -700,26 +711,25 @@ class PostSurgicalRehabAppeal(SpecializedDenialTemplate):
             "I am appealing the denial of {procedure} for {diagnosis}. "
             "[Specify the surgery and its date if this care follows surgery, "
             "as recovery from surgery often makes skilled rehabilitation "
-            "necessary, or delete this sentence] The authority below governs "
-            "this denial.\n\n"
-            "1. CMS coverage standards for inpatient rehabilitation and "
-            "skilled nursing care (Medicare Benefit Policy Manual, "
-            "chapters 1 and 8). Coverage turns on whether the patient "
-            "requires skilled, multidisciplinary rehabilitation services on "
-            "an intensive basis (IRF) or daily skilled care (SNF). Please "
-            "show how the reviewer applied the chapter 1/8 criteria to this "
-            "patient's actual condition.\n\n"
-            "2. Jimmo v. Sebelius. To the extent the denial relies on a "
-            "lack of measurable improvement or a 'plateau,' the "
-            "improvement standard was rejected in Jimmo and clarified in "
-            "subsequent CMS guidance. Skilled rehabilitation that maintains "
-            "function or prevents deterioration during recovery is "
-            "covered.\n\n"
-            "3. ACA Essential Health Benefits "
-            "(42 U.S.C. § 18022(b)(1)(G)). Rehabilitative and habilitative "
-            "services and devices are essential health benefits and cannot "
-            "be effectively excluded through restrictive utilization "
-            "management.\n\n"
+            "necessary, or delete this sentence]\n\n"
+            "1. Level of care. Please identify the criteria used to deny this "
+            "level of care and show how the reviewer applied them to this "
+            "patient's actual condition. If my plan is a Medicare or Medicare "
+            "Advantage plan, the criteria are Medicare's: for an inpatient "
+            "rehabilitation facility, the need for intensive rehabilitation in "
+            "more than one therapy under a rehabilitation physician (42 CFR "
+            "412.622(a)(3)); for a skilled nursing facility, a daily need for "
+            "skilled care (42 CFR 409.31; Medicare Benefit Policy Manual, "
+            "chapters 1 and 8). A Medicare Advantage plan must follow them (42 CFR "
+            "422.101(b)(2)).\n\n"
+            "2. Improvement. If my plan is a Medicare or Medicare Advantage plan, "
+            "a skilled nursing or therapy denial may not rest on a lack of "
+            "improvement or a 'plateau' alone: coverage turns on the need for "
+            "skilled care (Jimmo v. Sebelius; 42 CFR 409.32(c)).\n\n"
+            "3. Rehabilitative benefits. Non-grandfathered individual, "
+            "Marketplace and small-group plans must cover rehabilitative and "
+            "habilitative services and devices as an essential health benefit "
+            "(42 U.S.C. § 18022(b)(1)(G)).\n\n"
             + _automated_review_paragraph(
                 4, "a length-of-stay algorithm or similar tool"
             )
@@ -770,10 +780,10 @@ class GLP1WeightLossAppeal(SpecializedDenialTemplate):
         "cardiovascular events; Zepbound (tirzepatide) for chronic weight "
         "management and for moderate-to-severe obstructive sleep apnea in "
         "adults with obesity",
-        "Affordable Care Act Section 1557 non-discrimination, " "42 U.S.C. § 18116",
-        "ERISA § 503 / 29 C.F.R. § 2560.503-1 (full and fair review — "
-        "disclosure of the clinical criteria, reviewer credentials, and the "
-        "exact plan-exclusion language relied upon)",
+        "Medicare Part D plans only: 42 U.S.C. § 1395w-102(e)(2)(A) leaves out "
+        "drugs when used for weight loss, but not the same drug prescribed for "
+        "another FDA-approved use",
+        _CLAIMS_RULE_CITATION,
         _MEDICARE_ADVANTAGE_ONLY_CITATION,
     )
 
@@ -791,10 +801,9 @@ class GLP1WeightLossAppeal(SpecializedDenialTemplate):
             "Medical Association formally recognized obesity as a disease in "
             "2013 (Policy H-440.842). To the extent this denial relies on a "
             "'cosmetic,' 'lifestyle,' or 'weight-loss' exclusion, and the "
-            "medication is FDA-approved for the patient's use, that exclusion "
-            "does not properly reach pharmacotherapy prescribed to treat a "
-            "diagnosed disease. Please quote the exact plan language relied "
-            "upon and explain how it applies to this treatment.\n\n"
+            "medication is FDA-approved for the patient's use, please quote the "
+            "exact plan language relied upon and explain how it reaches treatment "
+            "of a diagnosed disease.\n\n"
             "2. FDA-approved indication. [Specify the drug's FDA-approved "
             "indication that matches this patient, with the patient's BMI and "
             "any weight-related comorbidity, or delete this paragraph] Some of "
@@ -806,9 +815,9 @@ class GLP1WeightLossAppeal(SpecializedDenialTemplate):
             "indication, the therapy treats a recognized medical condition; if "
             "the plan finds it not medically necessary for this patient, "
             "please explain why.\n\n"
-            "3. Individualized, full-and-fair review. Under ERISA § 503 "
-            "(29 C.F.R. § 2560.503-1) and ACA Section 1557 (42 U.S.C. "
-            "§ 18116), please produce the specific clinical criteria applied, "
+            "3. Individualized, full-and-fair review. Under the federal claims "
+            "rules (29 C.F.R. § 2560.503-1 for employer plans; 45 CFR 147.136 "
+            "for most others), please produce the specific clinical criteria applied, "
             "the credentials of the reviewing clinician, and any internal rule "
             "or guideline relied upon. Where the patient has already been "
             "stabilized on this therapy, I request continuity-of-care "
@@ -3329,7 +3338,12 @@ class AppealGenerator(object):
         surprise_block = AppealGenerator._collect_surprise_billing_context(
             denial, programs
         )
-        blocks = [b for b in (state_block, surprise_block) if b]
+        # What private plans, Medicare or the state's Medicaid owe for this kind
+        # of care, by the same classification.
+        service_block = AppealGenerator._collect_service_coverage_context(
+            denial, programs
+        )
+        blocks = [b for b in (state_block, surprise_block, service_block) if b]
         return "\n\n".join(blocks) if blocks else None
 
     @staticmethod
@@ -3359,6 +3373,31 @@ class AppealGenerator(object):
         except Exception as e:
             logger.opt(exception=True).debug(
                 f"_collect_surprise_billing_context failed: {e}"
+            )
+            return None
+
+    @staticmethod
+    def _collect_service_coverage_context(denial, programs) -> Optional[str]:
+        """The coverage rules for the kind of care denied, for the patient's
+        own coverage, or None. Defensive like the rest: a failure returns
+        None."""
+        try:
+            from fighthealthinsurance.service_coverage import (
+                get_service_coverage_context,
+                service_cases_for,
+            )
+
+            return get_service_coverage_context(
+                service_cases_for(denial),
+                programs,
+                # Medicaid is the state's own, so the service state will do
+                # when the patient's home state was not given.
+                state=getattr(denial, "your_state", None)
+                or getattr(denial, "state", None),
+            )
+        except Exception as e:
+            logger.opt(exception=True).debug(
+                f"_collect_service_coverage_context failed: {e}"
             )
             return None
 

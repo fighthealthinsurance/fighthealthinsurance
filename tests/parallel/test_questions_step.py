@@ -983,7 +983,7 @@ class NoDenialTypeBoilerplateInTheAnswerBoxTest(QuestionsStepTestBase):
     the regulator letter as the patient's own account.
     """
 
-    _ACA_PREFIX = "The ACA (and equivalent regulations for many non-ACA plans)"
+    _ACA_PREFIX = "The ACA requires non-grandfathered private plans"
 
     def setUp(self):
         super().setUp()
