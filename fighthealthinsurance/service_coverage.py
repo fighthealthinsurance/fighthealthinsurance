@@ -5,7 +5,8 @@ The denial-type forms (``forms/questions.py``) and the specialized templates
 loss drugs and so on. Who pays decides which law covers each one, so every case
 here has three separate sets of rules:
 
-* private plans: the ACA, parity and employer-plan rules;
+* private plans: the ACA, parity and employer-plan rules, and the patient's
+  state's own laws for insured plans (``state_service_laws``);
 * Medicare: its own statute, regulations and national coverage determinations,
   with what Medicare Advantage adds;
 * Medicaid: the federal rules, then the patient's own state's definition of
@@ -17,13 +18,15 @@ The appeal prompt carries only the sets that reach the patient's coverage
 surprise-billing rules, each rule has a ``summary`` a letter can use and a
 ``cite_when`` line for the model alone. Each regulation was read in eCFR, and
 each statute, NCD and agency FAQ at its own source, in January 2027.
-``sources`` is for checking and is never rendered.
+``sources`` is for checking and is never rendered;
+docs/updating-coverage-policies.md says how to recheck and change them.
 
 Emergency department care and air ambulances have their own block
 (``regulatory_citations.SURPRISE_BILLING_RULES``), so only ground ambulances
 are here.
 """
 
+import datetime
 import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
@@ -36,7 +39,6 @@ from fighthealthinsurance.medicaid_state_policies import (
     STATE_MEDICAID_POLICIES,
     THERAPY,
     WEIGHT_LOSS_DRUGS,
-    StateMedicaidPolicy,
 )
 from fighthealthinsurance.medical_code_extractor import collect_denial_text
 from fighthealthinsurance.regulatory_citations import (
@@ -49,7 +51,21 @@ from fighthealthinsurance.regulatory_citations import (
     _in_claim_context,
     _mentions,
     _normalize,
+    self_insured_from,
 )
+from fighthealthinsurance.state_policies import StatePolicy, in_force
+from fighthealthinsurance.state_service_laws import (
+    BIOMARKER_TESTING,
+    FERTILITY,
+    GROUND_AMBULANCE,
+    MID_YEAR_DRUG_CHANGE,
+    STATE_SERVICE_LAWS,
+    STEP_THERAPY,
+)
+
+# When a person last read every rule here against its sources. Move it forward
+# only after doing that again: check_coverage_sources reports what changed since.
+RULES_CHECKED = datetime.date(2027, 1, 2)
 
 SERVICE_COVERAGE_HEADER = "COVERAGE RULES FOR THIS KIND OF CARE"
 
@@ -70,6 +86,9 @@ class CoverageRule:
     sources: tuple[str, ...]  # for checking; never rendered
     # The coverage the rule reaches, when narrower than its section's.
     programs: frozenset[str] = frozenset()
+    # The first and last day it applies, for a rule that has one.
+    starts: Optional[datetime.date] = None
+    ends: Optional[datetime.date] = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +108,8 @@ class ServiceCase:
     medicaid_note: str
     # The medicaid_state_policies topic for the service, if states publish one.
     state_topic: Optional[str] = None
+    # The state_service_laws topics for it: what insured private plans must do.
+    private_topics: tuple[str, ...] = ()
 
 
 def _re(pattern: str) -> re.Pattern[str]:
@@ -252,6 +273,53 @@ _MEDICAID_DRUGS = CoverageRule(
     sources=(f"{_USC}/42/1396r-8", _cfr(42, "438.3")),
 )
 
+_WHCRA = CoverageRule(
+    name=(
+        "Women's Health and Cancer Rights Act (29 U.S.C. § 1185b; 42 U.S.C. "
+        "§ 300gg-27)"
+    ),
+    summary=(
+        "A plan that covers mastectomy must also cover, as the doctor and patient "
+        "decide, all stages of breast reconstruction, surgery on the other breast "
+        "for symmetry, prostheses, and treatment of complications, including "
+        "lymphedema."
+    ),
+    cite_when="the care follows a mastectomy.",
+    sources=(f"{_USC}/29/1185b",),
+)
+
+_NEWBORNS_STAY = CoverageRule(
+    name=(
+        "Newborns' and Mothers' Health Protection Act (29 U.S.C. § 1185; "
+        "45 C.F.R. § 146.130)"
+    ),
+    summary=(
+        "A group plan that covers a hospital stay for childbirth may not "
+        "limit it to less than 48 hours after a vaginal delivery or 96 "
+        "hours after a cesarean."
+    ),
+    cite_when="the stay was for childbirth.",
+    sources=(f"{_USC}/29/1185", _cfr(45, "146.130")),
+)
+
+_MEDICAID_EQUIPMENT = CoverageRule(
+    name="Medicaid equipment rule (42 C.F.R. § 440.70(b)(3))",
+    summary=(
+        "Medicaid must cover medical equipment and appliances suitable for "
+        "any setting where normal life takes place. Coverage is not limited "
+        "to what Medicare covers, a state may not have absolute exclusions, "
+        "and it must have a process with reasonable and specific criteria "
+        "to request an item that is not on its list."
+    ),
+    cite_when=(
+        "the item was refused because it is not on a list, Medicare does "
+        "not cover it, or the patient is not homebound. It covers medical "
+        "equipment; prosthetics are a separate benefit that is optional for "
+        "adults (440.120(c))."
+    ),
+    sources=(_cfr(42, "440.70"), _cfr(42, "440.120")),
+)
+
 _NO_FEDERAL_PRIVATE_MANDATE = (
     "No federal rule guarantees that a private plan covers this service. Argue "
     "from the plan's own terms and written criteria, the patient's record and the "
@@ -286,6 +354,25 @@ _MEDICAID_GENERAL: tuple[CoverageRule, ...] = (
         ),
         cite_when="the record shows the patient is under 21.",
         sources=(f"{_USC}/42/1396d",),
+    ),
+    CoverageRule(
+        name=(
+            "Medicaid rules on keeping care during an appeal (42 C.F.R. § 438.420 for "
+            "managed care; § 431.230 for the state agency)"
+        ),
+        summary=(
+            "When Medicaid ends, suspends or reduces care it had already approved, the "
+            "patient can keep that care while the appeal is decided by asking in time."
+        ),
+        cite_when=(
+            "the denial cuts care already approved. The request to a managed care plan "
+            "must come within 10 days of its notice or before the change takes effect, "
+            "whichever is later, and the approved period must not have ended; to the "
+            "state agency, before the change takes effect. The patient may have to repay "
+            "the cost if the appeal fails, so let the letter ask for it only if the "
+            "patient wants that. It does not help with a first-time request."
+        ),
+        sources=(_cfr(42, "438.420"), _cfr(42, "431.230")),
     ),
 )
 
@@ -426,6 +513,8 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
                     "Bridge requests, not the Part D plan, so present it as another "
                     "route the prescriber can use, not as a reason the plan must pay."
                 ),
+                starts=datetime.date(2026, 7, 1),
+                ends=datetime.date(2027, 12, 31),
                 sources=(
                     "https://www.cms.gov/medicare/coverage/prescription-drug-coverage/medicare-glp-1-bridge",
                     "https://www.medicare.gov/coverage/weight-loss-drugs",
@@ -596,6 +685,422 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
         medicaid=(_MEDICAID_LAB_XRAY,),
         medicaid_note="",
         state_topic=GENETIC_TESTING,
+        private_topics=(BIOMARKER_TESTING,),
+    ),
+    ServiceCase(
+        key="clinical_trial",
+        title="care in a clinical trial",
+        pattern=_re(
+            # Not a bare "clinical trial": denials often say a treatment is
+            # unproven "outside a clinical trial".
+            r"\bclinical trial (?:particip\w*|enrol\w*|routine|costs?|care|for)\b|"
+            r"\b(?:enrol\w*|participa\w*|care|treatment) in (?:a|an|the|this) "
+            r"(?:\w+ ){0,3}(?:trial|study)\b|"
+            r"\broutine (?:patient |care )?costs?\b[^.]{0,40}\btrial"
+        ),
+        private=(
+            CoverageRule(
+                name="ACA clinical trial rule (42 U.S.C. § 300gg-8)",
+                summary=(
+                    "A plan may not deny a qualified patient the chance to join an "
+                    "approved trial for cancer or another life-threatening condition, "
+                    "and may not deny, limit or add conditions to coverage of the "
+                    "routine care given with it. Routine care is what the plan covers "
+                    "for a patient who is not in a trial."
+                ),
+                cite_when=(
+                    "the record shows the trial, the condition and that the patient is "
+                    "eligible. It does not cover the investigational item itself, care "
+                    "given only to collect data, out-of-network care where the plan has "
+                    "no such benefit, or grandfathered plans."
+                ),
+                sources=(f"{_USC}/42/300gg-8",),
+            ),
+        ),
+        private_note=(
+            "If the plan called routine care (scans, labs, visits, standard drugs) "
+            "experimental because of the trial, separate it from the item under study."
+        ),
+        medicare=(
+            CoverageRule(
+                name=(
+                    "Medicare National Coverage Determination 310.1, Routine Costs in "
+                    "Clinical Trials"
+                ),
+                summary=(
+                    "Medicare covers the routine costs of qualifying clinical trials, "
+                    "and reasonable and necessary care for complications of any trial. "
+                    "Trials funded by NIH, CDC, AHRQ, CMS, DOD or VA, and trials under "
+                    "an FDA-reviewed investigational new drug application, qualify "
+                    "automatically."
+                ),
+                cite_when=(
+                    "the record shows the trial qualifies. It does not cover the "
+                    "investigational item unless Medicare covers it outside the trial."
+                ),
+                sources=(f"{_NCD}1",),
+            ),
+        ),
+        medicare_note="",
+        medicaid=(
+            CoverageRule(
+                name=(
+                    "Medicaid clinical trial benefit (42 U.S.C. § 1396d(a)(30) and (gg))"
+                ),
+                summary=(
+                    "Medicaid must cover the routine patient costs of a qualifying trial "
+                    "for a serious or life-threatening condition, including care needed "
+                    "to give the item under study. It must decide within 72 hours, "
+                    "wherever the trial's provider is and whether or not that provider "
+                    "is in the network."
+                ),
+                cite_when=(
+                    "the record shows the trial and the condition. It does not cover the "
+                    "investigational item itself."
+                ),
+                sources=(f"{_USC}/42/1396d", f"{_USC}/42/1396a"),
+            ),
+        ),
+        medicaid_note="",
+    ),
+    ServiceCase(
+        key="fertility",
+        title="fertility care",
+        pattern=_re(
+            r"\b(?:in)?fertility\b|\bIVF\b|\bin vitro fertili[sz]ation\b|"
+            r"\bintrauterine insemination\b|\b(?:egg|sperm|embryo|oocyte) "
+            r"(?:freezing|retrieval|cryopreservation|banking|storage)\b|"
+            r"\b(?:58970|58974|58976|89250|89258)\b"
+        ),
+        private=(),
+        private_note=(
+            "No federal law requires a private plan to cover fertility care, and it is "
+            "not a named essential health benefit. Without a state law listed here, "
+            "argue from the plan's own terms. Keep diagnosis of a condition, its "
+            "treatment and assisted reproduction apart, since plans often exclude only "
+            "the last. Fertility preservation before a treatment that harms fertility "
+            "is not treatment of infertility."
+        ),
+        medicare=(
+            CoverageRule(
+                name=(
+                    "Medicare Benefit Policy Manual, chapter 15, section 20.1 "
+                    "(treatment for infertility)"
+                ),
+                summary=(
+                    "Medicare's manual says that reasonable and necessary services "
+                    "associated with treatment for infertility are covered."
+                ),
+                cite_when=(
+                    "the denial treats all infertility care as excluded. The manual does "
+                    "not name IVF, so do not say it does."
+                ),
+                sources=(
+                    "https://www.cms.gov/regulations-and-guidance/guidance/manuals/downloads/bp102c15.pdf",
+                ),
+            ),
+            _MA_CRITERIA,
+        ),
+        medicare_note="",
+        medicaid=(),
+        medicaid_note=(
+            "Fertility treatment is not a required Medicaid benefit for adults, and a "
+            "state may leave out fertility drugs (42 U.S.C. § 1396r-8(d)(2)(B)). Do not "
+            "say federal law requires it; ask for the state's written policy."
+        ),
+        private_topics=(FERTILITY,),
+    ),
+    ServiceCase(
+        key="bariatric_surgery",
+        title="bariatric surgery",
+        pattern=_re(
+            r"\b(?:bariatric|metabolic) surgery\b|\bgastric (?:bypass|sleeve|band\w*)|"
+            r"\bsleeve gastrectomy\b|\bRoux[- ]en[- ]Y\b|\bduodenal switch\b|"
+            r"\b(?:43644|43645|4377[0-5]|4384[2-8])\b"
+        ),
+        private=(),
+        private_note=(
+            "No federal rule requires a private plan to cover bariatric surgery. Quote "
+            "the exclusion or the criterion the plan relied on. If it was a missing "
+            "step, such as a supervised diet, show from the record that it was done or "
+            "ask for the evidence behind it. Medicare's criteria do not bind the plan."
+        ),
+        medicare=(
+            CoverageRule(
+                name="Medicare National Coverage Determination 100.1, Bariatric Surgery",
+                summary=(
+                    "Medicare covers gastric bypass, duodenal switch and laparoscopic "
+                    "banding for a patient with a BMI of 35 or more, at least one "
+                    "related condition (type 2 diabetes counts) and earlier medical "
+                    "treatment of obesity that failed."
+                ),
+                cite_when=(
+                    "the record shows all three. For a laparoscopic sleeve the local "
+                    "Medicare contractor decides, and surgery for obesity alone is not "
+                    "covered."
+                ),
+                sources=(f"{_NCD}57",),
+            ),
+            _MA_CRITERIA,
+        ),
+        medicare_note="",
+        medicaid=(),
+        medicaid_note="Ask for the state's written criteria for bariatric surgery.",
+    ),
+    ServiceCase(
+        key="breast_reconstruction",
+        title="breast reconstruction",
+        pattern=_re(
+            r"\bbreast reconstruct\w*|\breconstruct\w*[^.]{0,40}\bmastectomy\b|"
+            r"\bmastectomy\b[^.]{0,40}\breconstruct\w*|\bDIEP flap\b|"
+            r"\b(?:19340|19342|19357|1936[1-9])\b"
+        ),
+        private=(_WHCRA,),
+        private_note=(
+            "Reconstruction after mastectomy is not cosmetic under this law. For breast "
+            "surgery that does not follow a mastectomy, argue medical necessity "
+            "instead."
+        ),
+        medicare=(
+            CoverageRule(
+                name=(
+                    "Medicare National Coverage Determination 140.2, Breast "
+                    "Reconstruction Following Mastectomy"
+                ),
+                summary=(
+                    "Medicare treats reconstruction of the affected and the other breast "
+                    "after a medically necessary mastectomy as safe, effective and not "
+                    "cosmetic, and pays for it after removal of a breast for any medical "
+                    "reason."
+                ),
+                cite_when="the surgery follows a mastectomy.",
+                sources=(f"{_NCD}64",),
+            ),
+            _MA_CRITERIA,
+        ),
+        medicare_note="",
+        medicaid=(),
+        medicaid_note=(
+            "The Women's Health and Cancer Rights Act binds private plans, not Medicaid. "
+            "Argue that the surgery treats the effects of disease and is not cosmetic."
+        ),
+    ),
+    ServiceCase(
+        key="home_health",
+        title="home health or home nursing care",
+        pattern=_re(
+            r"\bhome (?:health|nursing|care (?:visits?|services|agency))\b|"
+            r"\bprivate duty nursing\b|\bvisiting nurse\b|\bskilled nursing visits?\b|"
+            r"\bnursing (?:care|visits?|services) (?:at|in the) home\b"
+        ),
+        private=(),
+        private_note=(
+            "Medicare's home health rules do not bind a private plan. Use the plan's own "
+            "home health benefit and its definitions of skilled and custodial care, and "
+            "show what in the record needs a nurse or therapist."
+        ),
+        medicare=(
+            CoverageRule(
+                name=(
+                    "Medicare home health rules (42 C.F.R. §§ 409.42 and 409.44) and the "
+                    "Jimmo v. Sebelius settlement"
+                ),
+                summary=(
+                    "Medicare covers home health care for a patient who is confined to "
+                    "the home, under a practitioner's plan of care, and in need of "
+                    "intermittent skilled nursing or of therapy. The decision must rest "
+                    "on the patient's own condition and needs, whether the illness is "
+                    "acute, chronic, terminal or expected to last a long time, and not on "
+                    "general inferences about similar patients."
+                ),
+                cite_when=(
+                    "the record shows the patient is homebound and needs skilled care. "
+                    "Lack of improvement alone is not a reason to deny it."
+                ),
+                sources=(
+                    _cfr(42, "409.42"),
+                    _cfr(42, "409.44"),
+                    "https://www.cms.gov/medicare/settlements/jimmo",
+                ),
+            ),
+            _MA_CRITERIA,
+            _MA_APPROVED,
+        ),
+        medicare_note="Medicare does not cover full-time nursing at home.",
+        medicaid=(
+            CoverageRule(
+                name="Medicaid home health rule (42 C.F.R. § 440.70(b) and (c)(1))",
+                summary=(
+                    "Part-time nursing, home health aides, and medical supplies and "
+                    "equipment are required parts of the Medicaid home health benefit. "
+                    "They may not be limited to patients who are homebound, and may not "
+                    "depend on needing nursing or therapy."
+                ),
+                cite_when=(
+                    "the patient was refused for not being homebound or not needing "
+                    "nursing. Private duty nursing is a separate benefit (440.80) that is "
+                    "optional for adults and covered for a patient under 21 when "
+                    "necessary."
+                ),
+                sources=(_cfr(42, "440.70"), _cfr(42, "440.80")),
+            ),
+        ),
+        medicaid_note="",
+    ),
+    ServiceCase(
+        key="diabetes_devices",
+        title="a glucose monitor or insulin pump",
+        pattern=_re(
+            r"\b(?:continuous )?glucose monitor\w*|\bCGM\b|\binsulin pumps?\b|"
+            r"\b(?:dexcom|freestyle libre|omnipod|tandem t:slim|minimed|eversense)\b|"
+            r"\b(?:E0784|E2102|E2103|A4238|A4239)\b"
+        ),
+        private=(),
+        private_note=_NO_FEDERAL_PRIVATE_MANDATE
+        + " Many states require insured plans to cover diabetes supplies; ask whether "
+        "such a law applies and do not name one that is not listed.",
+        medicare=(
+            CoverageRule(
+                name=(
+                    "Medicare coverage of continuous glucose monitors (Local Coverage "
+                    "Determination L33822, Glucose Monitors)"
+                ),
+                summary=(
+                    "Medicare covers a continuous glucose monitor for a patient with "
+                    "diabetes who takes insulin or has a history of problems with low "
+                    "blood sugar, when the practitioner has evaluated and ordered it and "
+                    "the patient or a caregiver is trained to use it."
+                ),
+                cite_when=(
+                    "the record shows each point. No number of daily injections or finger "
+                    "sticks is on this list."
+                ),
+                sources=(
+                    "https://www.medicare.gov/coverage/continuous-glucose-monitors",
+                    "https://www.cms.gov/medicare-coverage-database/view/lcd.aspx?lcdid=33822",
+                ),
+            ),
+            CoverageRule(
+                name=(
+                    "Medicare National Coverage Determination 280.14, Infusion Pumps "
+                    "(insulin pumps)"
+                ),
+                summary=(
+                    "Medicare covers an insulin pump for a patient with diabetes who "
+                    "meets its C-peptide or beta cell autoantibody test and its history "
+                    "of diabetes education, several daily injections and glucose "
+                    "testing, or who used a pump before joining Medicare and tested often."
+                ),
+                cite_when=(
+                    "the item is an insulin pump and the record meets the criteria; ask "
+                    "which one the plan found missing."
+                ),
+                sources=(f"{_NCD}223",),
+            ),
+            _MA_CRITERIA,
+        ),
+        medicare_note="",
+        medicaid=(_MEDICAID_EQUIPMENT,),
+        medicaid_note="",
+    ),
+    ServiceCase(
+        key="oxygen",
+        title="home oxygen",
+        pattern=_re(
+            r"\b(?:home|portable|supplemental) oxygen\b|"
+            r"(?<!hyperbaric )(?<!topical )\boxygen (?:therapy|concentrator|equipment|tanks?)\b|\b(?:E0424|E0431|E0434|E1390|E1392|K0738)\b"
+        ),
+        private=(),
+        private_note=_NO_FEDERAL_PRIVATE_MANDATE,
+        medicare=(
+            CoverageRule(
+                name="Medicare National Coverage Determination 240.2, Home Use of Oxygen",
+                summary=(
+                    "Medicare covers home oxygen for acute or chronic conditions when a "
+                    "qualifying test shows hypoxemia, such as an oxygen saturation of 88 "
+                    "percent or less, or an arterial PO2 of 55 mm Hg or less, at rest, "
+                    "asleep or during exercise. Reviewers must take into account things "
+                    "that affect the reading, such as skin pigmentation, age and altitude."
+                ),
+                cite_when=(
+                    "the record has the test result. A saturation of 89 percent needs one "
+                    "of the listed heart or blood conditions as well."
+                ),
+                sources=(f"{_NCD}169",),
+            ),
+            _MA_CRITERIA,
+        ),
+        medicare_note="",
+        medicaid=(_MEDICAID_EQUIPMENT,),
+        medicaid_note="",
+    ),
+    ServiceCase(
+        key="cardiac_rehab",
+        title="cardiac rehabilitation",
+        pattern=_re(r"\bcardiac rehab\w*|\b(?:93797|93798|G0422|G0423)\b"),
+        private=(_EHB_REHAB,),
+        private_note="",
+        medicare=(
+            CoverageRule(
+                name="Medicare cardiac rehabilitation rule (42 C.F.R. § 410.49(b) and (f))",
+                summary=(
+                    "Medicare covers cardiac rehabilitation after a heart attack in the "
+                    "last 12 months, bypass surgery, valve repair or replacement, "
+                    "angioplasty or a stent, or a heart transplant, and for stable angina "
+                    "and stable chronic heart failure that meets its criteria. It covers "
+                    "up to 36 sessions, and 36 more if the Medicare contractor approves."
+                ),
+                cite_when="the record shows one of these conditions.",
+                sources=(_cfr(42, "410.49"),),
+            ),
+            _MA_CRITERIA,
+        ),
+        medicare_note="",
+        medicaid=(),
+        medicaid_note="",
+    ),
+    ServiceCase(
+        key="maternity",
+        title="pregnancy or childbirth care",
+        pattern=_re(
+            r"\bprenatal\b|\bmaternity\b|\bobstetric\w*|\bpostpartum\b|\bchildbirth\b|"
+            r"\b(?:cesarean|c-section)\b|\bpregnancy\b|\b(?:59400|59510|76801|76805|76811)\b"
+        ),
+        private=(
+            CoverageRule(
+                name="ACA maternity benefit (42 U.S.C. § 18022(b)(1)(D))",
+                summary=(
+                    "Maternity and newborn care is an essential health benefit that "
+                    "individual, Marketplace and small-group plans must cover."
+                ),
+                cite_when=(
+                    "the plan is a non-grandfathered individual, Marketplace or "
+                    "small-group insured plan."
+                ),
+                sources=(f"{_USC}/42/18022",),
+            ),
+            _NEWBORNS_STAY,
+            _PREVENTIVE_PRIVATE,
+        ),
+        private_note="",
+        medicare=(_MEDICARE_TESTS, _MA_CRITERIA),
+        medicare_note="",
+        medicaid=(
+            CoverageRule(
+                name=(
+                    "Medicaid pregnancy rules (42 C.F.R. §§ 440.210(a)(2) and "
+                    "447.56(a)(1)(vii) and (a)(2)(iv))"
+                ),
+                summary=(
+                    "Medicaid must cover pregnancy-related services, and may not charge "
+                    "cost sharing for them. Services to a pregnant patient count as "
+                    "pregnancy-related unless the state plan names them as not."
+                ),
+                cite_when="the care was given during pregnancy or the postpartum period.",
+                sources=(_cfr(42, "440.210"), _cfr(42, "447.56")),
+            ),
+        ),
+        medicaid_note="",
     ),
     ServiceCase(
         key="sleep_study",
@@ -934,21 +1439,7 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
             r"\bhospital (?:stay|admission)\b|\bhospitalization\b|\bobservation "
             r"(?:status|care|stay|level)\b|\b992(?:2[1-3]|3[1-3]|3[89])\b"
         ),
-        private=(
-            CoverageRule(
-                name=(
-                    "Newborns' and Mothers' Health Protection Act (29 U.S.C. § 1185; "
-                    "45 C.F.R. § 146.130)"
-                ),
-                summary=(
-                    "A group plan that covers a hospital stay for childbirth may not "
-                    "limit it to less than 48 hours after a vaginal delivery or 96 "
-                    "hours after a cesarean."
-                ),
-                cite_when="the stay was for childbirth.",
-                sources=(f"{_USC}/29/1185", _cfr(45, "146.130")),
-            ),
-        ),
+        private=(_NEWBORNS_STAY,),
         private_note=(
             "Medicare's two-midnight rule does not bind a private plan. Argue from the "
             "criteria the plan names, the patient's condition when the admission was "
@@ -1020,19 +1511,7 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
         ),
         private=(
             _EHB_REHAB,
-            CoverageRule(
-                name=(
-                    "Women's Health and Cancer Rights Act (29 U.S.C. § 1185b; 42 U.S.C. "
-                    "§ 300gg-27)"
-                ),
-                summary=(
-                    "A plan that covers mastectomy must also cover prostheses, all "
-                    "stages of breast reconstruction, and treatment of complications "
-                    "including lymphedema."
-                ),
-                cite_when="the device follows a mastectomy.",
-                sources=(f"{_USC}/29/1185b",),
-            ),
+            _WHCRA,
         ),
         private_note=(
             "Otherwise rely on the plan's equipment or prosthetics benefit, its "
@@ -1094,25 +1573,7 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
             "a Medicare Advantage plan may cover them as an extra benefit under its "
             "own terms."
         ),
-        medicaid=(
-            CoverageRule(
-                name="Medicaid equipment rule (42 C.F.R. § 440.70(b)(3))",
-                summary=(
-                    "Medicaid must cover medical equipment and appliances suitable for "
-                    "any setting where normal life takes place. Coverage is not limited "
-                    "to what Medicare covers, a state may not have absolute exclusions, "
-                    "and it must have a process with reasonable and specific criteria "
-                    "to request an item that is not on its list."
-                ),
-                cite_when=(
-                    "the item was refused because it is not on a list, Medicare does "
-                    "not cover it, or the patient is not homebound. It covers medical "
-                    "equipment; prosthetics are a separate benefit that is optional for "
-                    "adults (440.120(c))."
-                ),
-                sources=(_cfr(42, "440.70"), _cfr(42, "440.120")),
-            ),
-        ),
+        medicaid=(_MEDICAID_EQUIPMENT,),
         medicaid_note=(
             "For a patient under 21, EPSDT names hearing aids (42 U.S.C. "
             "§ 1396d(r)(4)). For adults, hearing aids are up to the state."
@@ -1157,6 +1618,7 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
             ),
         ),
         medicaid_note="",
+        private_topics=(GROUND_AMBULANCE,),
     ),
     ServiceCase(
         key="prescription_drugs",
@@ -1224,6 +1686,26 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
             ),
             CoverageRule(
                 name=(
+                    "Medicare Part D rule on formulary changes during the year (42 "
+                    "C.F.R. § 423.120(e) and (f))"
+                ),
+                summary=(
+                    "After the plan year starts, a Part D plan needs Medicare's approval "
+                    "to remove a drug or tighten its limits, and a patient already "
+                    "affected is exempt from a non-maintenance change for the rest of "
+                    "the year. The plan must also give at least 30 days' written "
+                    "notice, or a month's supply on the old terms at the next refill."
+                ),
+                cite_when=(
+                    "the plan dropped or restricted the drug during the plan year. A "
+                    "maintenance change, such as adding a generic or biosimilar version "
+                    "on the same or a lower tier, or a safety withdrawal, can reach "
+                    "current patients."
+                ),
+                sources=(_cfr(42, "423.120"), _cfr(42, "423.100")),
+            ),
+            CoverageRule(
+                name=(
                     "Medicare Advantage step therapy rule for Part B drugs (42 C.F.R. "
                     "§ 422.136(a)(1))"
                 ),
@@ -1242,6 +1724,7 @@ SERVICE_CASES: tuple[ServiceCase, ...] = (
         medicare_note="",
         medicaid=(_MEDICAID_DRUGS,),
         medicaid_note="",
+        private_topics=(STEP_THERAPY, MID_YEAR_DRUG_CHANGE),
     ),
     ServiceCase(
         key="preventive",
@@ -1403,6 +1886,7 @@ def _section(
     cases: list[ServiceCase],
     side: str,
     keys: set[str],
+    today: datetime.date,
     lead: Iterable[str] = (),
     state_lines: Optional[dict[str, str]] = None,
 ) -> Optional[str]:
@@ -1416,6 +1900,8 @@ def _section(
         for rule in getattr(case, side):
             if rule.name in seen or (rule.programs and not rule.programs & keys):
                 continue
+            if not in_force(rule, today):
+                continue
             seen.add(rule.name)
             lines.append(_render(rule))
         note = getattr(case, f"{side}_note")
@@ -1425,8 +1911,40 @@ def _section(
     return "\n".join([f"{title}:", *lines]) if lines else None
 
 
-def _state_line(policy: StateMedicaidPolicy, label: str) -> str:
-    dated = f", {policy.dated}" if policy.dated else ""
+def _private_state_lines(
+    cases: list[ServiceCase], state: Optional[str], keys: set[str], today: datetime.date
+) -> dict[str, str]:
+    """Each case's own-state laws for insured plans. None for a plan known to
+    be self-funded, which state insurance law does not reach."""
+    abbr = state_code(state)
+    if not abbr or self_insured_from(keys):
+        return {}
+    name = _ABBR_TO_NAME[abbr.lower()]
+    laws = STATE_SERVICE_LAWS.get(abbr, {})
+    lines: dict[str, str] = {}
+    for case in cases:
+        own = [
+            law
+            for topic in case.private_topics
+            for law in laws.get(topic, ())
+            if in_force(law, today)
+        ]
+        if own:
+            lines[case.key] = "\n".join(
+                f"- {name} law for insured plans ({_named(law)}): {law.text}\n  Cite "
+                f"only if the plan is insured and regulated by {name}. It does not "
+                "bind a self-funded employer plan. If the kind of plan is not known, "
+                "ask it to apply the law if it is insured."
+                for law in own
+            )
+    return lines
+
+
+def _named(policy: StatePolicy) -> str:
+    return f"{policy.source}, {policy.dated}" if policy.dated else policy.source
+
+
+def _state_line(policy: StatePolicy, label: str) -> str:
     use = (
         "This is an exclusion, for you and not for the letter: do not say the "
         "state covers the service for that purpose. If the record shows a use or a "
@@ -1437,17 +1955,20 @@ def _state_line(policy: StateMedicaidPolicy, label: str) -> str:
         "or the exception it allows. Programs change their policies, so ask the "
         "plan to apply the version in force on the date of service."
     )
-    return f"- {label} ({policy.source}{dated}): {policy.text}\n  {use}"
+    return f"- {label} ({_named(policy)}): {policy.text}\n  {use}"
 
 
 def _medicaid_section(
-    cases: list[ServiceCase], state: Optional[str], keys: set[str]
+    cases: list[ServiceCase], state: Optional[str], keys: set[str], today: datetime.date
 ) -> Optional[str]:
     abbr = state_code(state)
     name = _ABBR_TO_NAME.get((abbr or "").lower())
-    policies = STATE_MEDICAID_POLICIES.get(abbr or "", {})
+    policies = {
+        topic: [p for p in entries if in_force(p, today)]
+        for topic, entries in STATE_MEDICAID_POLICIES.get(abbr or "", {}).items()
+    }
     lead: list[str] = []
-    necessity = policies.get(NECESSITY, ())
+    necessity = policies.get(NECESSITY)
     if name and necessity:
         lead += [
             _state_line(p, f"{name} Medicaid's definition of medical necessity")
@@ -1464,7 +1985,7 @@ def _medicaid_section(
     for case in cases:
         if case.state_topic is None or not name:
             continue
-        own = policies.get(case.state_topic, ())
+        own = policies.get(case.state_topic)
         state_lines[case.key] = (
             "\n".join(
                 _state_line(p, f"{name} Medicaid's own policy on {case.title}")
@@ -1479,6 +2000,7 @@ def _medicaid_section(
         cases,
         "medicaid",
         keys,
+        today,
         lead,
         state_lines,
     )
@@ -1501,6 +2023,7 @@ def get_service_coverage_context(
     cases: list[ServiceCase],
     programs: Iterable[str],
     state: Optional[str] = None,
+    as_of: Optional[datetime.date] = None,
 ) -> Optional[str]:
     """The block for the appeal prompt, for ``classify_plan()``'s programs, or
     None when nothing here reaches the denial.
@@ -1510,18 +2033,29 @@ def get_service_coverage_context(
     gets the private rules with a caveat, since most people who bring us a
     denial have a private plan. An employer signal beside a public program (a
     TPA flag, or a letter naming ERISA) is not a second plan, as in the
-    surprise-billing rules.
+    surprise-billing rules. Rules and state entries with dates are shown only
+    while in force on ``as_of`` (today when not given).
     """
     keys = set(programs)
+    today = as_of or datetime.date.today()
     if not cases and MEDICAID not in keys:
         return None
     sections: list[Optional[str]] = []
     if keys & PRIVATE_COVERAGE or not keys & PUBLIC_PROGRAMS:
-        sections.append(_section("Private plans", cases, "private", keys))
+        sections.append(
+            _section(
+                "Private plans",
+                cases,
+                "private",
+                keys,
+                today,
+                state_lines=_private_state_lines(cases, state, keys, today),
+            )
+        )
     if keys & {MEDICARE, MEDICARE_ADVANTAGE}:
-        sections.append(_section("Medicare", cases, "medicare", keys))
+        sections.append(_section("Medicare", cases, "medicare", keys, today))
     if MEDICAID in keys:
-        sections.append(_medicaid_section(cases, state, keys))
+        sections.append(_medicaid_section(cases, state, keys, today))
     if FEHB in keys and cases:
         sections.append(_FEHB_NOTE)
     shown = [s for s in sections if s]

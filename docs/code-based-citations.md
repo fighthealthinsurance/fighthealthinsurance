@@ -112,7 +112,9 @@ air ambulances.
 built-in letter text for (PrEP, weight-management drugs, gender-affirming care,
 genetic testing, sleep studies, imaging, mental health, rehabilitation and
 skilled nursing facilities, therapy, inpatient stays, devices, ground
-ambulances, prescription drugs, preventive care, lab work) has three separate
+ambulances, prescription drugs, preventive care, lab work), and clinical trials,
+fertility care, bariatric surgery, breast reconstruction, home health, diabetes
+devices, oxygen, cardiac rehabilitation and maternity care, has three separate
 sets of rules: private plans, Medicare and Medicaid. The prompt carries only the
 sets that reach the patient's coverage, in the same summary and "Cite only if"
 form as above. Colonoscopies are handled separately.
@@ -125,14 +127,24 @@ form as above. Colonoscopies are handled separately.
 - An unknown plan gets the private rules with a caveat, FEHB a pointer to the
   plan brochure, and VA care nothing.
 
+**State laws for insured plans** (`state_service_laws.py`). Private denials also
+get the patient's own state's laws on biomarker testing, step therapy
+exceptions, drug list changes during the year, fertility care and ground
+ambulance bills, when the denial is about one. They are left out for a plan known
+to be self-funded, and carry a warning otherwise, since state insurance law does
+not reach those plans.
+
 **State Medicaid policies** (`medicaid_state_policies.py`). Every Medicaid denial
 also gets its own state's definition of medical necessity, and the state's policy
 on weight-loss drugs, genetic testing, adult therapy limits or gender-affirming
 care when the denial is about one. Each entry keeps the page it was read on. A
 state or topic that could not be verified is left out, and the prompt then says
 not to describe the state's coverage. An entry marked `excludes` is for the model
-only, so a letter does not volunteer the exclusion. Weight-loss drug coverage
-changes most often: recheck it first.
+only, so a letter does not volunteer the exclusion.
+
+**Keeping them current.** Entries can carry first and last days, and show only
+between them. `python manage.py check_coverage_sources` finds the ones whose
+source changed. See [updating-coverage-policies.md](updating-coverage-policies.md).
 
 ## Not built yet
 
