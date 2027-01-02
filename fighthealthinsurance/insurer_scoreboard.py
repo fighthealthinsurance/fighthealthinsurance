@@ -27,7 +27,6 @@ How things are counted:
 """
 
 import datetime
-import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set
 
@@ -38,6 +37,7 @@ from django.utils import timezone
 from fighthealthinsurance.condition_rankings import eligible_denials
 from fighthealthinsurance.denied_item_normalization import normalized_or_typed
 from fighthealthinsurance.insurance_company_names import CompanyMatcher
+from fighthealthinsurance.medical_code_extractor import COLONOSCOPY_RE
 from fighthealthinsurance.models import Denial
 
 # The fewest people an insurer needs before it is ranked per million members:
@@ -46,12 +46,6 @@ MIN_PEOPLE_MONTH = 3
 MIN_PEOPLE_OVERALL = 10
 # Rows shown in each table.
 ROWS_SHOWN = 25
-
-# A colonoscopy by name, or by its CPT and HCPCS codes. A CT colonography
-# ("virtual colonoscopy") counts by name.
-_COLONOSCOPY_RE = re.compile(
-    r"colonoscop|\b(?:4537[89]|4538\d|4539[0-38]|G0105|G0121)\b", re.IGNORECASE
-)
 
 
 def parse_month(raw: Optional[str]) -> Optional[datetime.date]:
@@ -81,7 +75,8 @@ def scoreboard_denials() -> "QuerySet[Any]":
 
 
 def is_colonoscopy(procedure: Optional[str]) -> bool:
-    return bool(_COLONOSCOPY_RE.search(procedure or ""))
+    """By name or code. A "virtual colonoscopy" counts by name."""
+    return bool(COLONOSCOPY_RE.search(procedure or ""))
 
 
 class InsurerCatalog:

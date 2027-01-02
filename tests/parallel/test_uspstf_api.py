@@ -1,7 +1,9 @@
 """Tests for the USPSTF Prevention TaskForce API client."""
 
+import importlib
 from unittest.mock import patch
 
+from django.apps import apps
 from django.test import TestCase
 
 from fighthealthinsurance.models import USPSTFRecommendation
@@ -347,6 +349,31 @@ class GetUSPSTFContextForDenialTests(TestCase):
         self.assertIn(USPSTF_APPEAL_CONTEXT_HEADER, result)
         self.assertIn("colorectal", result.lower())
 
+    def test_a_colonoscopy_named_without_a_code_gets_both_age_grades(self):
+        denial = _StubDenial(procedure="Screening colonoscopy")
+        out = get_uspstf_context_for_denial(denial)
+        self.assertIn("Adults aged 50 to 75 years", out)
+        self.assertIn("Adults aged 45 to 49 years", out)
+
+    def test_every_colonoscopy_code_gets_the_colorectal_recommendation(self):
+        for code in ("45378", "45385", "45390", "45398", "G0105", "G0121"):
+            with self.subTest(code=code):
+                recs = find_recommendations_for_codes([code])
+                self.assertEqual({r["topic"] for r in recs}, {"Colorectal Cancer"})
+
+    def test_medicare_is_not_told_to_cite_the_aca(self):
+        denial = _StubDenial(
+            procedure="Screening colonoscopy",
+            denial_text="Your Medicare Part B claim for a colonoscopy was denied.",
+        )
+        with patch(
+            "fighthealthinsurance.generate_appeal.AppealGenerator._plan_signals",
+            return_value=(["Medicare"], False, None),
+        ):
+            out = get_uspstf_context_for_denial(denial)
+        self.assertIn("do not cite that rule", out)
+        self.assertNotIn(USPSTF_APPEAL_CONTEXT_HEADER, out)
+
     def test_returns_empty_when_code_unrelated_to_preventive_services(self):
         """A non-preventive procedure code yields no USPSTF context."""
         denial = _StubDenial(denial_text="CPT 27447 (knee arthroplasty) denied.")
@@ -391,3 +418,41 @@ class MakeOpenPromptIncludesUSPSTFContextTests(TestCase):
         self.assertIsNotNone(prompt)
         assert prompt is not None
         self.assertNotIn("USPSTF preventive-service recommendations", prompt)
+
+
+class CorrectColorectalGradesMigrationTests(TestCase):
+    """0302, run against a cache seeded before the grades were corrected."""
+
+    def setUp(self):
+        self.migration = importlib.import_module(
+            "fighthealthinsurance.migrations.0302_uspstf_colorectal_grades"
+        )
+        USPSTFRecommendation.objects.all().delete()
+
+    def _seed(self, population):
+        USPSTFRecommendation.objects.create(
+            uspstf_id="colorectal-cancer-screening",
+            title="Colorectal Cancer: Screening",
+            grade="A",
+            population=population,
+        )
+
+    def _populations(self):
+        return dict(USPSTFRecommendation.objects.values_list("population", "grade"))
+
+    def test_splits_the_old_bundled_row_by_age(self):
+        self._seed("Adults aged 45 to 75 years")
+        self.migration.correct_grades(apps, None)
+        self.assertEqual(
+            self._populations(),
+            {"Adults aged 50 to 75 years": "A", "Adults aged 45 to 49 years": "B"},
+        )
+
+    def test_leaves_a_row_from_elsewhere_alone(self):
+        self._seed("Adults")
+        self.migration.correct_grades(apps, None)
+        self.assertEqual(self._populations(), {"Adults": "A"})
+
+    def test_leaves_an_empty_table_for_the_seeding(self):
+        self.migration.correct_grades(apps, None)
+        self.assertEqual(self._populations(), {})

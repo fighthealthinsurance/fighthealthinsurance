@@ -3329,7 +3329,10 @@ class AppealGenerator(object):
         surprise_block = AppealGenerator._collect_surprise_billing_context(
             denial, programs
         )
-        blocks = [b for b in (state_block, surprise_block) if b]
+        colonoscopy_block = AppealGenerator._collect_colonoscopy_context(
+            denial, programs
+        )
+        blocks = [b for b in (state_block, surprise_block, colonoscopy_block) if b]
         return "\n\n".join(blocks) if blocks else None
 
     @staticmethod
@@ -3359,6 +3362,29 @@ class AppealGenerator(object):
         except Exception as e:
             logger.opt(exception=True).debug(
                 f"_collect_surprise_billing_context failed: {e}"
+            )
+            return None
+
+    @staticmethod
+    def _collect_colonoscopy_context(denial, programs) -> Optional[str]:
+        """The coverage rules for a denied colonoscopy, for the patient's kind
+        of coverage and (Medicaid) state, or None. A failure returns None."""
+        try:
+            from fighthealthinsurance.colonoscopy_coverage import (
+                get_colonoscopy_coverage_context,
+                is_colonoscopy_denial,
+            )
+
+            if not is_colonoscopy_denial(denial):
+                return None
+            return get_colonoscopy_coverage_context(
+                programs,
+                state=getattr(denial, "your_state", None)
+                or getattr(denial, "state", None),
+            )
+        except Exception as e:
+            logger.opt(exception=True).debug(
+                f"_collect_colonoscopy_context failed: {e}"
             )
             return None
 

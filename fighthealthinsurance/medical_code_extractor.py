@@ -53,6 +53,11 @@ ICD10_CODE_PATTERN = re.compile(
 )
 
 
+# A colonoscopy by name, or by its CPT and HCPCS codes.
+COLONOSCOPY_RE = re.compile(
+    r"colonoscop|\b(?:4537[89]|4538\d|4539[0-38]|G0105|G0121)\b", re.IGNORECASE
+)
+
 # HCPCS letter-prefix categories (CMS Level II).
 HCPCS_CATEGORY: dict[str, str] = {
     "A": "supplies",

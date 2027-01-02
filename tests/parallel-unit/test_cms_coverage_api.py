@@ -791,6 +791,23 @@ class TestLayTermsAndPhrases:
         assert len(_titles(docs, "gastric bypass")) == 1
         assert _titles(docs, "knee replacement") == ["Total Knee Arthroplasty"]
 
+    def test_colon_cancer_screening_finds_only_the_colorectal_ncd(self):
+        docs = _docs(
+            "Colorectal Cancer Screening Tests",
+            "Prostate Cancer Screening Tests",
+            "Screening for Lung Cancer with Low Dose Computed Tomography (LDCT)",
+        )
+        for query in (
+            "screening colonoscopy",
+            "colon cancer screening",
+            "screening for colorectal cancer",
+        ):
+            assert _titles(docs, query) == ["Colorectal Cancer Screening Tests"], query
+
+    def test_colonoscopy_finds_the_diagnostic_colonoscopy_lcd(self):
+        docs = _docs("Diagnostic Colonoscopy", "Upper Gastrointestinal Endoscopy")
+        assert _titles(docs, "colonoscopy") == ["Diagnostic Colonoscopy"]
+
     def test_a_title_holding_the_whole_query_matches(self):
         # One specific word beside a generic one: the token rule alone
         # found nothing for "bariatric surgery".

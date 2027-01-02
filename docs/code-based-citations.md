@@ -108,6 +108,31 @@ citation is the statute itself: 26 U.S.C. 9816(a) for emergency services,
 9816(b) for non-emergency services at participating facilities, and 9817 for
 air ambulances.
 
+**Colonoscopy coverage rules** (`colonoscopy_coverage.py`,
+`medicaid_colonoscopy.py`). A denial whose procedure is a colonoscopy, by name
+or code, or whose letter names one near a claim word, gets the rules for the
+patient's own kind of coverage. CT ("virtual") colonography does not count.
+
+- **Private plans:** Public Health Service Act section 2713 with the Task
+  Force's grades (A for 50 to 75, B for 45 to 49), and the federal FAQs on polyp
+  removal, anesthesia, pathology, the visit beforehand, bowel preparation, and a
+  colonoscopy after a positive screening test.
+- **Medicare:** 42 CFR 410.37 (no minimum age, its own intervals, follow-on
+  colonoscopy), the coinsurance schedule when tissue is removed (Medicare pays 85
+  percent through 2026, 90 percent for 2027 to 2029, all of it from 2030), and
+  what Medicare Advantage must follow.
+- **Medicaid:** the expansion group's preventive benefit, only in states that
+  adopted the expansion, the amount, duration and scope rule, and what the
+  patient's own state publishes. A state with no checked source gets a line
+  telling the model not to say what the state covers.
+- **FEHB:** the plan's brochure. VA care alone gets nothing.
+
+Each rule's "Cite only if" line and each state's `note` are for the model, not
+the letter. Recheck the state entries about once a year, and when a state's
+denials come back quoting a different policy: most are manuals reissued yearly or
+quarterly, and each entry keeps its `url` and date for that. State mandates on
+*private* insurance are not included.
+
 ## Not built yet
 
 **LCDs and coverage articles by CPT/HCPCS code (CMS Medicare Coverage
@@ -167,8 +192,8 @@ free. Trigger: a denial citing bundling, unbundling, a modifier, or units.
 Verify by the file's quarter and version. Note the PTP files are CPT based, so
 the same AMA license question applies to redistributing their content.
 
-**Preventive services under ACA section 2713.** The app already holds USPSTF
-data. Trigger: a preventive code or a preventive-care denial. Cite only A and
+**Preventive services under ACA section 2713, beyond colonoscopy.** The app
+already holds USPSTF data. Trigger: a preventive code or a preventive-care denial. Cite only A and
 B grades, with the grade's date, for non-grandfathered private plans.
 
 ## Ways a citation can apply

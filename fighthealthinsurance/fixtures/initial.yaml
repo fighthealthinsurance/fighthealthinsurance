@@ -320,7 +320,7 @@ I am writing to formally appeal the under-reimbursement of my claim [CLAIM_NUMBE
     form: ColonoscopyQuestions
     procedure_regex: "\\b(colonoscop\\w*|45378|45380|45385|45384|45381|45382|45383|45386|45388|45390|G0121|G0105)\\b"
     regex: "\\b(colonoscop\\w*|45378|45380|45385|45384|colorectal cancer screening|colon cancer screen)\\b"
-    appeal_text: "Screening colonoscopies are recommended by the USPSTF (grade A) for adults aged 45–75 and must be covered without cost-sharing under the ACA (Section 2713). Under the Consolidated Appropriations Act of 2023, polyp removal during a screening colonoscopy does not reclassify the procedure as diagnostic. See https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening and CMS FAQ guidance on colonoscopy cost-sharing protections."
+    appeal_text: "The USPSTF recommends colorectal cancer screening for adults aged 50 to 75 (grade A) and 45 to 49 (grade B), and non-grandfathered private health plans must cover it without cost-sharing under section 2713 of the Public Health Service Act. Under federal guidance (FAQs About Affordable Care Act Implementation Part XII, Q5), polyp removal is an integral part of a screening colonoscopy. See https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening."
 # Weight Loss Medication denial type (parent)
 - model: fighthealthinsurance.denialtypes
   pk: 27
