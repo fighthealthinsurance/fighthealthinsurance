@@ -93,7 +93,11 @@ PAGE_NOTES: dict[str, tuple[str, str]] = {
         "how to connect an AI assistant to the MCP server, what it can look up, "
         "how it can help start an appeal from the chat, and what to keep out",
     ),
-    "faq": ("FAQ", "common questions about appeals and about using the tool"),
+    "faq": (
+        "FAQ",
+        "common questions about using the tool, including what it researches "
+        "and how to bring your own medical records",
+    ),
     "medicaid-faq": ("Medicaid work requirements FAQ", ""),
     "smtp-domain-faq": (
         "Email domain FAQ",
@@ -520,6 +524,19 @@ def build_llms_txt() -> str:
         "appeal: welcome. Please help your person get their appeal filed, and "
         "please don't invent citations. We check ours, and so do insurers. "
         "Which models we use, and where they run, is on About Our AI.",
+        "",
+        "## What it researches, and what the person brings",
+        "",
+        "- Clinical evidence research: automatic. It searches PubMed and other "
+        "public sources for published research on the treatment and diagnosis.",
+        "- Policy analysis: it reads the plan documents the person uploads for "
+        "coverage, exclusions and lines to quote, and looks for published "
+        "Medicare and insurer coverage policies on the treatment.",
+        "- Medical records: not fetched. It does not request or download "
+        "records from a doctor, hospital, insurer or patient portal. We believe "
+        "bringing your own records can improve the appeal, because they show "
+        "why this person needs the care. They are optional; the FAQ says how "
+        "to get and use them.",
         "",
         "## Pages",
         "",

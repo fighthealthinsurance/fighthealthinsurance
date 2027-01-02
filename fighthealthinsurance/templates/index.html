@@ -51,8 +51,31 @@
 {% endblock hero_announcement %}
 
 {% block after_hero %}
+{# What we look up for an appeal, and the one thing only the person can bring. The FAQ has the long version. #}
+<section id="research-and-records" class="start-section" aria-labelledby="research-and-records-title">
+    <div class="fhi-column fhi-column-wide fhi-stack">
+        <h2 class="start-section-title" id="research-and-records-title">We do the research. You bring your records.</h2>
+        <div class="fhi-switcher">
+            <div class="fhi-card" id="clinical-evidence-home">
+                <h3 class="fhi-card-title">Clinical evidence research</h3>
+                <p>We automatically search PubMed and other public sources for published research on your treatment and diagnosis that your appeal can cite.</p>
+                <a class="fhi-button fhi-button-secondary fhi-card-action" href="{% url 'about-ai' %}#research">How our research works</a>
+            </div>
+            <div class="fhi-card" id="policy-analysis-home">
+                <h3 class="fhi-card-title">Policy analysis</h3>
+                <p>Upload your plan documents and we find what's covered, what's excluded, and the lines to quote. We also look for published coverage policies on your treatment.</p>
+                <a class="fhi-button fhi-button-secondary fhi-card-action" href="{% url 'understand_policy' %}">Analyze my policy</a>
+            </div>
+            <div class="fhi-card" id="medical-records-home">
+                <h3 class="fhi-card-title">Your medical records</h3>
+                <p>These are optional, and we don't get them for you. We believe bringing your own can make your appeal better, because they show why you need this care.</p>
+                <a class="fhi-button fhi-button-secondary fhi-card-action" href="{% url 'faq' %}#medical-records">How to use your records</a>
+            </div>
+        </div>
+    </div>
+</section>
 {% if denial_watch_enabled %}
-{# Right after How It Works, so the appeal comes first; the enrollment card takes the open enrollment page's own title for the day, the costs card one of its page's tiles, and the owners card its page's nursing home share. #}
+{# After How It Works and what we research, so the appeal comes first; the enrollment card takes the open enrollment page's own title for the day, the costs card one of its page's tiles, and the owners card its page's nursing home share. #}
 <section id="home-highlights" class="start-section" aria-labelledby="home-highlights-title">
     <div class="fhi-column fhi-column-wide fhi-stack">
         <h2 class="start-section-title" id="home-highlights-title">Denials, coverage and costs, by the numbers</h2>

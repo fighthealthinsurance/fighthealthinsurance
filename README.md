@@ -3,7 +3,18 @@
 Fight Health Insurance is a free tool that helps patients appeal health
 insurance denials. A patient uploads their denial letter, and the site drafts
 an appeal, explains the denial, and points to next steps and the regulators
-for their state. This repository is the site at
+for their state.
+
+- **Clinical evidence research** is automatic: the site searches PubMed and
+  other public sources for published research on the treatment and diagnosis.
+- **Policy analysis** reads the plan documents a patient uploads, and looks for
+  published Medicare and insurer coverage policies on the treatment.
+- **Medical records** are not something the site gets. It does not request or
+  download them from doctors, hospitals, insurers or patient portals. We
+  believe patients who bring their own can get a better appeal, since records
+  show why this patient needs the care.
+
+This repository is the site at
 [fighthealthinsurance.com](https://www.fighthealthinsurance.com/) and its API:
 a Django 5.2 app, with React/TypeScript bundles for the chat and a few other
 pages.
