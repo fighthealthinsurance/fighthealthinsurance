@@ -7152,6 +7152,24 @@ class SpendReservation(models.Model):
     released_at = models.DateTimeField(null=True, blank=True)
 
 
+class IntegrationCheck(models.Model):
+    """The last live check of one outside service (integrations.py), shared
+    across pods. One row per service that has a check. ``detail`` is our own
+    text: never a credential, a URL or a response body."""
+
+    key = models.CharField(max_length=64, unique=True)
+    state = models.CharField(max_length=16)
+    detail = models.CharField(max_length=300, blank=True, default="")
+    checked_at = models.DateTimeField()
+    # Figures from the last check that had any, and that check's time: a
+    # failed check keeps them.
+    data = models.JSONField(default=dict, blank=True)
+    data_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.key}: {self.state}"
+
+
 class ExternalServiceHealth(models.Model):
     """Last outcome of calls to one external service, shared across pods.
 

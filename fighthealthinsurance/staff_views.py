@@ -66,6 +66,7 @@ from fighthealthinsurance import appeal_outcomes
 from fighthealthinsurance import forms as core_forms
 from fighthealthinsurance import experiments
 from fighthealthinsurance import insurance_company_names
+from fighthealthinsurance import integrations
 from fighthealthinsurance import letter_review, letter_review_highlight
 from fighthealthinsurance import storage_health
 from fighthealthinsurance import subscriber_hygiene
@@ -193,6 +194,7 @@ from fighthealthinsurance.scheduled_emails import (
     unsent_emails,
 )
 from fighthealthinsurance.type_utils import User
+from fighthealthinsurance.uspstf_api import cache_status
 from fighthealthinsurance.utils import (
     describe_error_for_logging,
     mask_email_for_logging,
@@ -559,6 +561,32 @@ class StaffDashboardView(generic.TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["unsent_email_count"] = unsent_emails().count()
+        # The last checks' results: nothing is called to show this page.
+        ctx["integrations_needing_attention"] = integrations.needing_attention(
+            integrations.integration_states()
+        )
+        ctx["coverage_policies"] = integrations.coverage_policy_counts()
+        ctx["uspstf"] = cache_status()
+        return ctx
+
+
+@method_decorator(never_cache, name="dispatch")
+class IntegrationsView(generic.TemplateView):
+    """Staff page listing the outside services the site uses and whether each
+    is set up and working (integrations.py). Opening it runs the live checks:
+    the email server's login, USPSTF's key and CMS's policy lists."""
+
+    template_name = "integrations.html"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        integrations.run_live_checks()
+        rows = integrations.integration_states()
+        ctx["title"] = "Integrations"
+        ctx["generated_at"] = timezone.now()
+        ctx["deployment"] = AdminStatusView._deployment_status()
+        ctx["groups"] = integrations.grouped(rows)
+        ctx["counts"] = integrations.summary(rows)
         return ctx
 
 

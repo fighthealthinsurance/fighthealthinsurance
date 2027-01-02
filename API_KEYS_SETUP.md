@@ -7,7 +7,8 @@ wire it up locally and in CI.
 Model backend keys (`ANTHROPIC_API_KEY`, `DEEPINFRA_API`, `FIREWORKS_API_KEY`, `PERPLEXITY_API`,
 the Azure settings, and the self-hosted `*_HEALTH_BACKEND_*` settings) are
 covered in [docs/ml-backends.md](docs/ml-backends.md). Appeal generation needs
-at least one model backend. Every key on this page is optional: without one,
+at least one model backend. Staff can see which of these are set up and working
+at `/timbit/help/integrations`. No key on this page is needed to run the app: without one,
 the matching feature is skipped (or, for NCBI, rate-limited more tightly) and
 the rest of the app keeps working.
 
@@ -16,6 +17,7 @@ the rest of the app keeps working.
 | Variable | Service | Required? | What it unlocks |
 | --- | --- | --- | --- |
 | none | ClinicalTrials.gov | No key needed | Trial registry evidence for "experimental/investigational" denials |
+| `USPSTF_API_KEY` | USPSTF Prevention TaskForce | Needed in production | Current graded preventive-care recommendations; without it, a short bundled list |
 | `NICE_API_KEY` | NICE syndication | Optional | UK clinical guidance as international evidence in appeals |
 | `NCBI_API_KEY` | NCBI / PubMed | Optional | Higher PubMed rate limits (3 to 10 requests per second) |
 | none | RxNav / RxNorm | No key needed | Drug-name normalization (brand and generic names, misspellings) |
@@ -59,6 +61,40 @@ one:
 
 Every tox test environment sets `passenv = *` (`tox.ini`), so anything in the
 step's environment reaches the tests.
+
+---
+
+## USPSTF Prevention TaskForce API (`USPSTF_API_KEY`)
+
+The U.S. Preventive Services Task Force grades preventive services. Under the
+ACA, most plans must cover grade A and B services without cost-sharing, so
+appeals, chat and denial classification cite them. The client is
+`fighthealthinsurance/uspstf_api.py`.
+
+### Sign up
+
+1. Email uspstfpda@ahrq.gov with the subject "Requesting a Prevention
+   TaskForce API Key" and the organization name, a contact and the website URL
+   (see https://www.uspreventiveservicestaskforce.org/apps/api.jsp).
+2. In production, put the key in the `fight-health-insurance-secret` Secret as
+   `USPSTF_API_KEY`, restart web, then sync once rather than wait for the
+   night: `python manage.py sync_uspstf`.
+
+### Behavior
+
+- **Without a valid key** the API still answers, with one placeholder
+  "recommendation" graded A. The client recognizes it and stores nothing.
+- **Syncing:** `manage.py refresh_integrations`
+  (`k8s/refresh-integrations-cronjob.yaml`, daily) syncs when the last sync is
+  about a week old, as the API's instructions ask. A sync replaces the cached
+  recommendations, bundled ones included.
+- **When a sync fails** the last synced recommendations stay. Before the first
+  sync, the bundled list in `uspstf_api.py` is used.
+- **Warnings:** a deployment without the key logs a warning at startup, and the
+  staff dashboard and Integrations page show USPSTF as missing. A key the API
+  doesn't accept shows as missing too.
+- `USPSTF_API_URL` points the client elsewhere. The key is sent as the `key`
+  query parameter.
 
 ---
 

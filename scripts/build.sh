@@ -440,6 +440,8 @@ fi
 # insurer name means and queues the rest for staff
 # (docs/insurance-company-names.md).
 envsubst < k8s/normalize-insurance-companies-cronjob.yaml | kubectl apply -f -
+# Daily integration checks and the USPSTF data sync (Integrations page).
+envsubst < k8s/refresh-integrations-cronjob.yaml | kubectl apply -f -
 # The staff word model's weekly refit (Appeal Outcomes page).
 envsubst < k8s/appeal-word-model-cronjob.yaml | kubectl apply -f -
 # Alerts for the relay itself: a stalled outbox is invisible in worker and

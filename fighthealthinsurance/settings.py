@@ -1553,6 +1553,9 @@ class _TestBase(Dev):
         # generation could reach the real syndication endpoint. Live tests
         # restore the real URL on the NICETools instance.
         os.environ["NICE_API_BASE_URL"] = "http://127.0.0.1:1"
+        # And for the USPSTF API, which the staff integrations page checks.
+        os.environ["USPSTF_API_URL"] = "http://127.0.0.1:1"
+        os.environ.pop("USPSTF_API_KEY", None)
 
 
 class Test(_TestBase):

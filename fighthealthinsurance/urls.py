@@ -115,6 +115,11 @@ urlpatterns: List[Union[URLPattern, URLResolver]] = [
         name="staff_experiments",
     ),
     path(
+        "timbit/help/integrations",
+        staff_member_required(staff_views.IntegrationsView.as_view()),
+        name="staff_integrations",
+    ),
+    path(
         "timbit/temporal",
         staff_member_required(staff_views.TemporalUIProxyView.as_view()),
         name="temporal_ui_root",

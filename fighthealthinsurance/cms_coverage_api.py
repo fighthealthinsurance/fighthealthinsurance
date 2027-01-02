@@ -1276,6 +1276,40 @@ class CMSCoverageClient:
         return _filter_by_keyword(records, keyword, max_results)
 
 
+async def count_coverage_policies(timeout: float = 15.0) -> Optional[Tuple[int, int]]:
+    """How many NCDs and how many LCDs are in force nationwide, or None when
+    either list could not be read whole.
+
+    Counts what an appeal could cite: retired NCDs are left out, and so are
+    LCDs that are retired or not yet in effect.
+    """
+    client = CMSCoverageClient(timeout=timeout)
+    try:
+        ncds, lcds = await asyncio.gather(
+            client._fetch_report(
+                "/v1/reports/national-coverage-ncd",
+                None,
+                _parse_ncd_record,
+                "NCD report",
+            ),
+            client._fetch_report(
+                "/v1/reports/local-coverage-final-lcds",
+                {"status": "A"},
+                _parse_lcd_record,
+                "LCD report",
+            ),
+        )
+    finally:
+        if client._client is not None:
+            await client._client.aclose()
+    if ncds is None or lcds is None or not (ncds[1] and lcds[1]):
+        return None
+    return (
+        len({d.document_id for d in ncds[0] if d.citable}),
+        len({d.document_id for d in lcds[0] if d.citable}),
+    )
+
+
 _cms_client: Optional[CMSCoverageClient] = None
 
 

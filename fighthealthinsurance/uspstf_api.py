@@ -13,13 +13,24 @@ This module:
 3. Exposes search and formatting helpers used by the chat tool and the
    denial-classification expert system.
 
-If the live API is unreachable (network blocked, transient outage, etc.),
-the module falls back to a small bundled set of high-impact A/B
-recommendations so appeal generation can still cite preventive guidance.
+The API needs a key (``USPSTF_API_KEY``, see API_KEYS_SETUP.md). Without a
+valid one it does not answer with an error: it sends one placeholder
+"recommendation", graded A, whose text says a key is required. That answer is
+recognized by its ``apiKeyWarning`` field and never stored.
+
+With no key, or while the API is unreachable, a small bundled set of
+high-impact A/B recommendations is used so appeal generation can still cite
+preventive guidance. Once a real sync has succeeded the bundled set is
+dropped, and a later failed sync leaves the synced data as it is.
+
+The key travels in the query string, so nothing here logs a request URL or
+the text of an HTTP error, which can quote it.
 """
 
 import asyncio
+import datetime
 import re
+from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple, cast
 
 import aiohttp
@@ -28,9 +39,22 @@ from django.db import transaction
 from django.utils import timezone
 from loguru import logger
 
+from fighthealthinsurance.cms_coverage_api import _excerpt, clean_policy_text
 from fighthealthinsurance.env_utils import get_env_variable
 
 DEFAULT_API_URL = "https://data.uspreventiveservicestaskforce.org/api/json"
+API_KEY_ENV = "USPSTF_API_KEY"
+# A recommendation's own page; the API gives its name there ("uspstfAlias").
+RECOMMENDATION_WEB_BASE = (
+    "https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/"
+)
+# The whole data set is around a hundred recommendations. A sync that brings
+# back fewer than this is a filtered or broken answer, and must not replace
+# what we have.
+MIN_SYNC_RECORDS = 10
+# How much of a rationale or clinical-considerations text a prompt quotes.
+# The API's run to many pages.
+PROMPT_TEXT_CHARS = 700
 USER_AGENT = (
     "FightHealthInsurance/1.0 (+https://www.fighthealthinsurance.com; "
     "mailto:support@fighthealthinsurance.com)"
@@ -284,6 +308,20 @@ def _get_api_url() -> str:
     return get_env_variable("USPSTF_API_URL", DEFAULT_API_URL)
 
 
+def _get_api_key() -> str:
+    """The USPSTF API key, or "" when none is set."""
+    return (get_env_variable(API_KEY_ENV) or "").strip()
+
+
+class USPSTFError(Exception):
+    """The API gave no usable recommendations. The message is ours, and safe
+    to log and to show staff: never a URL or a library's error text."""
+
+
+class USPSTFKeyError(USPSTFError):
+    """The API key is missing or was not accepted."""
+
+
 def _normalize_grade(grade: Optional[str]) -> str:
     """Coerce a raw grade value (e.g. "A", "Grade A", "I (Insufficient)") to a
     single uppercase letter, or empty string when nothing recognizable is found.
@@ -379,8 +417,92 @@ def _find_record_list(payload: Any) -> List[Any]:
     return []
 
 
+def _population(specific: Dict[str, Any]) -> str:
+    """Who a specific recommendation is for, from its structured fields."""
+    parts: List[str] = []
+    sex = clean_policy_text(specific.get("sex"))
+    if sex:
+        parts.append(sex[:1].upper() + sex[1:])
+    ages = specific.get("ageRange")
+    if isinstance(ages, list) and len(ages) == 2:
+        parts.append(f"ages {ages[0]} to {ages[1]}")
+    risk = clean_policy_text(specific.get("riskName"))
+    if risk:
+        parts.append(f"risk factor: {risk}")
+    return ", ".join(parts)
+
+
+def _live_record(
+    specific: Dict[str, Any], general: Dict[str, Any], categories: Dict[str, Any]
+) -> Dict[str, Any]:
+    """One of the API's specific recommendations in the cache's schema.
+
+    The API splits a recommendation in two: the specific one has the grade,
+    the population and the recommendation's text; the general one it points
+    at has the topic, the rationale, the clinical considerations, the date
+    and the name of its web page. Texts are HTML.
+    """
+    topics: List[str] = []
+    names = [general.get("topic") or general.get("title")]
+    for category_id in general.get("categories") or []:
+        category = categories.get(str(category_id))
+        if isinstance(category, dict):
+            names.append(category.get("name"))
+    for name in names:
+        cleaned = clean_policy_text(name)
+        if cleaned and cleaned not in topics:
+            topics.append(cleaned)
+    alias = str(general.get("uspstfAlias") or "").strip()
+    return {
+        "id": str(specific.get("id") or "").strip(),
+        "title": clean_policy_text(specific.get("title"))
+        or clean_policy_text(general.get("title")),
+        "grade": _normalize_grade(specific.get("grade")),
+        "status": "current",
+        "topic": ", ".join(topics),
+        "population": _population(specific),
+        "short_description": clean_policy_text(specific.get("text")),
+        # The general rationale is the one to show; the specific one is the
+        # API's fallback for it.
+        "rationale": clean_policy_text(general.get("rationale"))
+        or clean_policy_text(specific.get("rationale")),
+        "clinical_considerations": clean_policy_text(general.get("clinical")),
+        "url": (
+            f"{RECOMMENDATION_WEB_BASE}{alias}"
+            if re.fullmatch(r"[A-Za-z0-9_-]+", alias)
+            else ""
+        ),
+        "date_issued": str(general.get("pubDate") or general.get("topicYear") or ""),
+        "raw": specific,
+    }
+
+
+def _extract_live_records(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The recommendations in the documented API response
+    (``specificRecommendations`` joined to ``generalRecommendations``)."""
+    generals = payload.get("generalRecommendations")
+    categories = payload.get("categories")
+    generals = generals if isinstance(generals, dict) else {}
+    categories = categories if isinstance(categories, dict) else {}
+    records = []
+    for specific in payload["specificRecommendations"]:
+        if not isinstance(specific, dict):
+            continue
+        general = generals.get(str(specific.get("general")))
+        record = _live_record(
+            specific, general if isinstance(general, dict) else {}, categories
+        )
+        if record["id"] and record["title"]:
+            records.append(record)
+    return records
+
+
 def _extract_records(payload: Any) -> List[Dict[str, Any]]:
     """Pull a list of normalized recommendation dicts out of an API payload."""
+    if isinstance(payload, dict) and isinstance(
+        payload.get("specificRecommendations"), list
+    ):
+        return _extract_live_records(payload)
     return [
         _coerce_record(item)
         for item in _find_record_list(payload)
@@ -395,71 +517,148 @@ class USPSTFClient:
         self,
         api_url: Optional[str] = None,
         timeout: float = FETCH_TIMEOUT,
+        api_key: Optional[str] = None,
     ):
         self.api_url = api_url or _get_api_url()
+        self.api_key = api_key if api_key is not None else _get_api_key()
         self.timeout = timeout
+        # Why the last sync stored nothing from the API, or None.
+        self.error: Optional[USPSTFError] = None
 
-    async def fetch_all_recommendations(self) -> List[Dict[str, Any]]:
-        """Fetch and normalize every recommendation exposed by the API.
+    async def fetch(
+        self, filters: Optional[Dict[str, str]] = None
+    ) -> List[Dict[str, Any]]:
+        """Every recommendation the API returns, normalized.
 
-        Returns an empty list on network or parsing errors so callers can
-        gracefully fall back to the cache or the bundled dataset.
+        ``filters`` are the API's own search parameters (age, sex, grade).
+        Raises USPSTFKeyError when the key is missing or not accepted, and
+        USPSTFError for any other failure, an empty answer included.
         """
-        timeout = aiohttp.ClientTimeout(total=self.timeout)
+        if not self.api_key:
+            raise USPSTFKeyError(f"{API_KEY_ENV} is not set")
+        params = {**(filters or {}), "key": self.api_key}
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
         try:
             async with aiohttp.ClientSession(
-                timeout=timeout, headers=headers
+                timeout=aiohttp.ClientTimeout(total=self.timeout),
+                headers=headers,
+                trust_env=True,
             ) as session:
-                async with session.get(self.api_url) as resp:
-                    if resp.status != 200:
-                        logger.warning(
-                            f"USPSTF API returned status {resp.status} for {self.api_url}"
+                async with session.get(self.api_url, params=params) as resp:
+                    if resp.status in (401, 403):
+                        raise USPSTFKeyError(
+                            f"the USPSTF API refused {API_KEY_ENV} "
+                            f"(HTTP {resp.status})"
                         )
-                        return []
+                    # 202 as well as 200: the API uses it for full answers.
+                    if resp.status not in (200, 202):
+                        raise USPSTFError(f"the USPSTF API returned HTTP {resp.status}")
                     # content_type=None: tolerate misconfigured servers that
                     # return JSON with a non-application/json header.
                     payload = await resp.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-            logger.warning(f"USPSTF API fetch failed: {e}")
-            return []
+        except USPSTFError:
+            raise
+        except asyncio.TimeoutError:
+            raise USPSTFError("the USPSTF API timed out") from None
+        except ValueError:
+            raise USPSTFError("the USPSTF API's answer was not JSON") from None
         except Exception as e:
-            logger.opt(exception=True).warning(f"Unexpected USPSTF fetch error: {e}")
-            return []
+            # The class only: aiohttp's messages can quote the URL.
+            raise USPSTFError(
+                f"the USPSTF API request failed ({type(e).__name__})"
+            ) from None
 
-        return _extract_records(payload)
+        if isinstance(payload, dict) and payload.get("apiKeyWarning"):
+            raise USPSTFKeyError(f"the USPSTF API did not accept {API_KEY_ENV}")
+        records = _extract_records(payload)
+        if not records:
+            raise USPSTFError("the USPSTF API's answer had no recommendations")
+        return records
+
+    async def fetch_all_recommendations(self) -> List[Dict[str, Any]]:
+        """``fetch``, with an empty list for any failure so callers can
+        gracefully fall back to the cache or the bundled dataset. The reason
+        is logged and kept in ``self.error``."""
+        self.error = None
+        try:
+            records = await self.fetch()
+            if len(records) < MIN_SYNC_RECORDS:
+                raise USPSTFError(
+                    f"the USPSTF API returned only {len(records)} recommendation(s)"
+                )
+            return records
+        except USPSTFError as e:
+            self.error = e
+            logger.warning(f"USPSTF recommendations not fetched: {e}")
+            return []
 
     async def sync_recommendations(self) -> int:
         """Refresh the local cache from the API. Returns number of records stored.
 
-        On failure (including an empty response from the API), the bundled
-        fallback dataset is used so the cache always has *something* to serve.
+        A successful sync replaces the cache, so a recommendation the Task
+        Force withdrew and the bundled ones it supersedes both go. On
+        failure, data from an earlier sync is kept as it is (0 stored); with
+        none, the bundled fallback dataset is stored so the cache always has
+        *something* to serve. ``self.error`` tells the two apart.
         """
         records = await self.fetch_all_recommendations()
-        if not records:
-            logger.info("Using bundled USPSTF fallback dataset (API empty/unreachable)")
-            records = [_coerce_record(item) for item in FALLBACK_RECOMMENDATIONS]
+        if records:
+            return cast(int, await _store_records(records, replace=True))
+        if await database_sync_to_async(lambda: cache_status().live > 0)():
+            logger.info("Keeping the USPSTF recommendations from the last sync")
+            return 0
+        logger.info("Using bundled USPSTF fallback dataset (no data from the API)")
+        records = [_coerce_record(item) for item in FALLBACK_RECOMMENDATIONS]
         return cast(int, await _store_records(records))
 
 
+@dataclass(frozen=True)
+class USPSTFCacheStatus:
+    """What the local cache holds."""
+
+    live: int
+    bundled: int
+    last_synced: Optional[datetime.datetime]
+
+
+def cache_status() -> USPSTFCacheStatus:
+    """How many cached recommendations came from the API and how many are the
+    bundled ones, and when the API's were last synced. Reads only."""
+    from django.db.models import Max
+
+    from fighthealthinsurance.models import USPSTFRecommendation
+
+    bundled_ids = [str(item["id"]) for item in FALLBACK_RECOMMENDATIONS]
+    live = USPSTFRecommendation.objects.exclude(uspstf_id__in=bundled_ids)
+    return USPSTFCacheStatus(
+        live=live.count(),
+        bundled=USPSTFRecommendation.objects.filter(uspstf_id__in=bundled_ids).count(),
+        last_synced=live.aggregate(last=Max("last_synced"))["last"],
+    )
+
+
 @database_sync_to_async
-def _store_records(records: Iterable[Dict[str, Any]]) -> int:
-    """Persist normalized records into the USPSTFRecommendation table.
+def _store_records(records: Iterable[Dict[str, Any]], replace: bool = False) -> int:
+    """Persist normalized records into the USPSTFRecommendation table. With
+    ``replace``, rows not among them are deleted in the same transaction.
 
     Imports the model lazily so the API client can be imported in contexts
     where Django isn't fully configured (e.g. unit-test bootstrapping).
     """
     from fighthealthinsurance.models import USPSTFRecommendation
 
-    count = 0
-    for record in records:
-        if not record.get("id"):
-            continue
-        USPSTFRecommendation.objects.update_or_create(
-            uspstf_id=record["id"], defaults=_record_to_defaults(record)
-        )
-        count += 1
-    return count
+    stored = set()
+    with transaction.atomic():
+        for record in records:
+            if not record.get("id"):
+                continue
+            USPSTFRecommendation.objects.update_or_create(
+                uspstf_id=record["id"], defaults=_record_to_defaults(record)
+            )
+            stored.add(record["id"])
+        if replace and stored:
+            USPSTFRecommendation.objects.exclude(uspstf_id__in=stored).delete()
+    return len(stored)
 
 
 def _row_to_dict(row: Any) -> Dict[str, Any]:
@@ -577,6 +776,12 @@ def search_recommendations(
     return [_row_to_dict(r) for r in qs[:limit_int]]
 
 
+# What a code's topic keywords are looked for in. Not the long texts: a
+# recommendation's clinical considerations mention many conditions it is not
+# about.
+_TOPIC_FIELDS = ("title", "topic")
+
+
 # Conservative mapping from preventive ICD-10 / CPT codes (matched as prefixes)
 # to USPSTF topic keywords. Prefixes are written in their canonical dotted form
 # for readability; both the prefix and the incoming code are normalized
@@ -651,12 +856,12 @@ def find_recommendations_for_codes(
 
     _ensure_cache_loaded()
 
-    # Single DB query: any searchable field contains any of the keywords. This
+    # Single DB query: the title or topic contains any of the keywords. This
     # avoids both the N+1 of per-keyword searches and the row-count cap that
     # ``search_recommendations`` would impose on the candidate pool.
     keyword_match = Q()
     for keyword in keywords:
-        for field in _SEARCHABLE_FIELDS:
+        for field in _TOPIC_FIELDS:
             keyword_match |= Q(**{f"{field}__icontains": keyword})
 
     qs = USPSTFRecommendation.objects.filter(keyword_match)
@@ -688,9 +893,10 @@ def format_recommendation(rec: Dict[str, Any]) -> str:
     if rec.get("short_description"):
         parts.append(f"Recommendation: {rec['short_description']}")
     if rec.get("rationale"):
-        parts.append(f"Rationale: {rec['rationale']}")
+        parts.append(f"Rationale: {_excerpt(rec['rationale'], PROMPT_TEXT_CHARS)}")
     if rec.get("clinical_considerations"):
-        parts.append(f"Clinical considerations: {rec['clinical_considerations']}")
+        considerations = _excerpt(rec["clinical_considerations"], PROMPT_TEXT_CHARS)
+        parts.append(f"Clinical considerations: {considerations}")
     if rec.get("date_issued"):
         parts.append(f"Date issued: {rec['date_issued']}")
     if rec.get("url"):
@@ -793,10 +999,14 @@ def get_uspstf_context_for_denial(denial: Any) -> str:
 
 
 __all__ = [
+    "API_KEY_ENV",
     "DEFAULT_API_URL",
     "FALLBACK_RECOMMENDATIONS",
     "USPSTFClient",
+    "USPSTFError",
+    "USPSTFKeyError",
     "USPSTF_APPEAL_CONTEXT_HEADER",
+    "cache_status",
     "find_recommendations_for_codes",
     "format_recommendation",
     "get_uspstf_context_for_denial",

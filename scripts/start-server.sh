@@ -96,6 +96,11 @@ elif [ -n "$NORMALIZE_INSURANCE_COMPANIES" ]; then
   # daily): link rows to the company their insurer name means, and queue the
   # names it can't match for staff (docs/insurance-company-names.md).
   exec python manage.py normalize_insurance_companies --apply
+elif [ -n "$REFRESH_INTEGRATIONS" ]; then
+  # Integration checks (k8s/refresh-integrations-cronjob.yaml, daily): sync
+  # USPSTF's data when due, and check the services the staff Integrations
+  # page lists.
+  exec python manage.py refresh_integrations
 elif [ -n "$FIT_APPEAL_WORD_MODEL" ]; then
   # Staff word model (k8s/appeal-word-model-cronjob.yaml, weekly): refit on
   # the stored word counts for the Appeal Outcomes page.

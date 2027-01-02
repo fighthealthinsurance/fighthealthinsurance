@@ -58,6 +58,11 @@
     .link-list a:hover .link-description {
       color: #e0e0e0;
     }
+    .figures { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 8px; }
+    .figures div { padding: 10px 16px; border: 1px solid #dee2e6; border-radius: 4px; background-color: #f8f9fa; }
+    .figures dt { font-size: 0.85em; color: #555; }
+    .figures dd { margin: 2px 0 0; font-size: 1.5em; font-weight: bold; color: #333; }
+    .figures-note { font-size: 0.85em; color: #555; }
     .admin-link {
       display: inline-block;
       padding: 10px 20px;
@@ -84,6 +89,15 @@
   <div class="dashboard-section">
     <h2>🩺 System Status</h2>
     <ul class="link-list">
+      <li>
+        <a href="{% url 'staff_integrations' %}">
+          <strong>Integrations{% if integrations_needing_attention %} ({{ integrations_needing_attention|length }} need attention){% endif %}</strong>
+          <div class="link-description">
+            {% if integrations_needing_attention %}{% for row in integrations_needing_attention %}{{ row.integration.label }}: {{ row.state }}{% if not forloop.last %}; {% endif %}{% endfor %}.{% else %}None known to be missing or failing.{% endif %}
+            Opening the page checks the email server login, the USPSTF key and CMS
+          </div>
+        </a>
+      </li>
       <li>
         <a href="{% url 'admin_status' %}">
           <strong>System Status</strong>
@@ -306,6 +320,15 @@
   
   <div class="dashboard-section">
     <h2>🏥 Reference Data</h2>
+    <dl class="figures">
+      <div><dt>NCDs</dt><dd>{{ coverage_policies.ncds|default_if_none:"&ndash;" }}</dd></div>
+      <div><dt>LCDs</dt><dd>{{ coverage_policies.lcds|default_if_none:"&ndash;" }}</dd></div>
+      <div><dt>USPSTF recommendations synced</dt><dd>{{ uspstf.live }}</dd></div>
+    </dl>
+    <p class="figures-note">
+      {% if coverage_policies.counted_at %}Medicare coverage determinations in force nationwide, counted {{ coverage_policies.counted_at|date:"Y-m-d H:i T" }}.{% else %}NCDs and LCDs not counted yet: open Integrations to count them.{% endif %}
+      {% if uspstf.live %}USPSTF synced {{ uspstf.last_synced|date:"Y-m-d" }}.{% else %}USPSTF has never synced, so only the short bundled list is in use.{% endif %}
+    </p>
     <ul class="link-list">
       <li>
         <a href="{% url 'insurance_company_names' %}">

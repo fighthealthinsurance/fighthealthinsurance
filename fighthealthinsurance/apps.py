@@ -50,6 +50,11 @@ class FightHealthInsuranceConfig(AppConfig):
         )
 
         warn_if_geo_lookups_disabled()
+
+        # Same for the outside services a deployment should have set up.
+        from fighthealthinsurance.integrations import warn_if_integrations_missing
+
+        warn_if_integrations_missing()
         # Parse the (multi-second) city database at startup in a daemon
         # thread, so no request — including the synchronous ASN lookup that
         # runs inside the async chat consumer — pays the load on the event

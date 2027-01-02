@@ -272,7 +272,6 @@ class TestFilterByKeyword:
         )
         assert results == []
 
-
     def test_a_retired_ncd_is_never_matched(self):
         docs = self._docs(
             "Cardiac Rehabilitation Programs - RETIRED",
@@ -315,7 +314,9 @@ class TestSingular:
 
     def test_lens_and_lenses_match(self):
         docs = [
-            NCDDocument(document_id=1, document_display_id="1", title="Intraocular Lenses")
+            NCDDocument(
+                document_id=1, document_display_id="1", title="Intraocular Lenses"
+            )
         ]
         results = _filter_by_keyword(docs, "intraocular lens", max_results=5)
         assert [d.title for d in results] == ["Intraocular Lenses"]
@@ -769,16 +770,22 @@ class TestAbbreviations:
     def test_an_abbreviation_two_titles_spell_differently_is_not_learned(self):
         from fighthealthinsurance.cms_coverage_api import _title_acronyms
 
-        assert _title_acronyms(
-            ["Some Test Of Pain (STOP)", "Second Trial Of Pacing (STOP)"]
-        ) == {}
+        assert (
+            _title_acronyms(
+                ["Some Test Of Pain (STOP)", "Second Trial Of Pacing (STOP)"]
+            )
+            == {}
+        )
 
     def test_letters_that_are_not_initials_define_nothing(self):
         from fighthealthinsurance.cms_coverage_api import _title_acronyms
 
-        assert _title_acronyms(
-            ["Positron Emission Tomography (NaF-18)", "PET Scans (RETIRED)"]
-        ) == {}
+        assert (
+            _title_acronyms(
+                ["Positron Emission Tomography (NaF-18)", "PET Scans (RETIRED)"]
+            )
+            == {}
+        )
 
 
 class TestLayTermsAndPhrases:
@@ -856,7 +863,9 @@ class TestReviewRegressions:
     def test_a_comparison_against_a_word_is_not_taken_for_a_tag(self):
         from fighthealthinsurance.cms_coverage_api import clean_policy_text
 
-        raw = "&lt;P class='x'&gt;BMI &lt;baseline and age &gt; 18.&lt;br/&gt;&lt;/P&gt;"
+        raw = (
+            "&lt;P class='x'&gt;BMI &lt;baseline and age &gt; 18.&lt;br/&gt;&lt;/P&gt;"
+        )
         assert clean_policy_text(raw) == "BMI <baseline and age > 18."
 
     def test_a_spelled_out_sibling_title_is_not_matched_on_the_spelling(self):
@@ -936,16 +945,16 @@ class TestSiblingTitles:
         )
         assert _titles(docs, "knee replacement") == ["Total Knee Arthroplasty"]
         assert _titles(docs, "hip replacement") == ["Total Hip Arthroplasty"]
-        assert _titles(docs, "ankle joint replacement") == [
-            "Total Joint Arthroplasty"
-        ]
+        assert _titles(docs, "ankle joint replacement") == ["Total Joint Arthroplasty"]
 
     def test_aortic_and_tricuspid_valves(self):
         docs = _docs(
             "Transcatheter Aortic Valve Replacement (TAVR)",
             "Transcatheter Tricuspid Valve Replacement (TTVR)",
         )
-        assert _titles(docs, "TAVR") == ["Transcatheter Aortic Valve Replacement (TAVR)"]
+        assert _titles(docs, "TAVR") == [
+            "Transcatheter Aortic Valve Replacement (TAVR)"
+        ]
 
     def test_vagus_and_other_nerve_stimulation(self):
         docs = _docs(
@@ -1083,14 +1092,18 @@ class TestPolicyText:
         assert "Past this excerpt" in citation
 
     def test_double_quotes_in_the_text_do_not_end_the_quotation(self):
-        citation = NCDDocument(1, "1.1", "X").as_citation(text='The "device" is covered.')
+        citation = NCDDocument(1, "1.1", "X").as_citation(
+            text='The "device" is covered.'
+        )
         assert "\"The 'device' is covered.\"" in citation
 
 
 class TestFetchNCDText:
     def _client(self, *responses):
         client = CMSCoverageClient(base_url="http://test.invalid")
-        client._client = MagicMock(is_closed=False, get=AsyncMock(side_effect=responses))
+        client._client = MagicMock(
+            is_closed=False, get=AsyncMock(side_effect=responses)
+        )
         return client
 
     @pytest.mark.asyncio
@@ -1098,10 +1111,14 @@ class TestFetchNCDText:
         client = self._client(
             _make_response(
                 200,
-                _ncd_payload([{"indications_limitations": "&lt;p&gt;Covered.&lt;&sol;p&gt;"}]),
+                _ncd_payload(
+                    [{"indications_limitations": "&lt;p&gt;Covered.&lt;&sol;p&gt;"}]
+                ),
             )
         )
-        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+        ncd = NCDDocument(
+            177, "220.2", "Magnetic Resonance Imaging", document_version=6
+        )
 
         assert await client.fetch_ncd_text(ncd) == "Covered."
         assert await client.fetch_ncd_text(ncd) == "Covered."
@@ -1124,7 +1141,9 @@ class TestFetchNCDText:
     async def test_a_record_without_the_text_field_is_not_kept_as_empty(self):
         client = self._client(
             _make_response(200, _ncd_payload([{}])),
-            _make_response(200, _ncd_payload([{"indications_limitations": "Covered."}])),
+            _make_response(
+                200, _ncd_payload([{"indications_limitations": "Covered."}])
+            ),
         )
         ncd = NCDDocument(177, "220.2", "MRI", document_version=6)
         assert await client.fetch_ncd_text(ncd) is None
@@ -1139,7 +1158,9 @@ class TestFetchNCDText:
     @pytest.mark.asyncio
     @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
     async def test_citations_carry_the_excerpt(self, mock_get_client):
-        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+        ncd = NCDDocument(
+            177, "220.2", "Magnetic Resonance Imaging", document_version=6
+        )
         mock_client = MagicMock()
         mock_client.load_report = AsyncMock(return_value=([ncd], True))
         mock_client.fetch_ncd_text = AsyncMock(return_value="MRI is covered when.")
@@ -1153,7 +1174,9 @@ class TestFetchNCDText:
     @pytest.mark.asyncio
     @patch("fighthealthinsurance.cms_coverage_api.get_cms_coverage_client")
     async def test_an_unread_text_still_cites_but_is_incomplete(self, mock_get_client):
-        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+        ncd = NCDDocument(
+            177, "220.2", "Magnetic Resonance Imaging", document_version=6
+        )
         mock_client = MagicMock()
         mock_client.load_report = AsyncMock(return_value=([ncd], True))
         mock_client.fetch_ncd_text = AsyncMock(return_value=None)
@@ -1172,7 +1195,9 @@ class TestFetchNCDText:
             await asyncio.sleep(5)
             return "too late"
 
-        ncd = NCDDocument(177, "220.2", "Magnetic Resonance Imaging", document_version=6)
+        ncd = NCDDocument(
+            177, "220.2", "Magnetic Resonance Imaging", document_version=6
+        )
         mock_client = MagicMock()
         mock_client.load_report = AsyncMock(return_value=([ncd], True))
         mock_client.fetch_ncd_text = slow
@@ -1345,7 +1370,9 @@ class TestResolveState:
 class TestLCDLookup:
     def _client(self, *responses):
         client = CMSCoverageClient(base_url="http://test.invalid")
-        client._client = MagicMock(is_closed=False, get=AsyncMock(side_effect=responses))
+        client._client = MagicMock(
+            is_closed=False, get=AsyncMock(side_effect=responses)
+        )
         return client
 
     @pytest.mark.asyncio
@@ -1381,7 +1408,11 @@ class TestLCDLookup:
         )
         await client.load_lcd_report(6)
         records, at, complete = client._lcd_report_cache[6]
-        client._lcd_report_cache[6] = (records, at - client._LCD_REPORT_TTL - 1, complete)
+        client._lcd_report_cache[6] = (
+            records,
+            at - client._LCD_REPORT_TTL - 1,
+            complete,
+        )
 
         records, valid = await client.load_lcd_report(6)
 
@@ -1477,3 +1508,40 @@ def test_without_lcd_citations():
     assert without_lcd_citations(["A study"]) is None
     assert without_lcd_citations([]) is None
     assert without_lcd_citations(None) is None
+
+
+class TestCountCoveragePolicies:
+    """The nationwide counts the staff dashboard shows."""
+
+    NCDS = [
+        {"document_id": 1, "title": "Cochlear Implantation"},
+        {"document_id": 2, "title": "Old Thing - RETIRED"},
+    ]
+    LCDS = [
+        {"document_id": 10, "title": "A", "note": "", "retirement_date": "N/A"},
+        {"document_id": 10, "title": "A", "note": "", "retirement_date": "N/A"},
+        {"document_id": 11, "title": "B", "note": "Future", "retirement_date": "N/A"},
+    ]
+
+    async def _count(self, ncds, lcds):
+        import httpx
+
+        from fighthealthinsurance import cms_coverage_api
+
+        def answer(request):
+            data = ncds if "ncd" in request.url.path else lcds
+            return httpx.Response(200 if data else 500, json={"data": data or []})
+
+        made = httpx.AsyncClient(
+            base_url="http://cms.invalid", transport=httpx.MockTransport(answer)
+        )
+        with patch.object(cms_coverage_api.httpx, "AsyncClient", return_value=made):
+            return await cms_coverage_api.count_coverage_policies()
+
+    @pytest.mark.asyncio
+    async def test_counts_each_policy_in_force_once(self):
+        assert await self._count(self.NCDS, self.LCDS) == (1, 1)
+
+    @pytest.mark.asyncio
+    async def test_no_count_when_a_list_is_unavailable(self):
+        assert await self._count(self.NCDS, None) is None

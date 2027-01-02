@@ -146,6 +146,9 @@ ML backends (at least one; either kind works on its own):
 Web search (not an ML backend):
 - `APISERPANT_KEY` (spelled that way) or `SERPENT_API_KEY` - Serpent API; searches the treatment, and the insurance company with the procedure and with the diagnosis for extra, relevance-judged appeal citations (see docs/ml-backends.md)
 
+Evidence:
+- `USPSTF_API_KEY` - the USPSTF recommendations API; without it a short bundled list is used. `/timbit/help/integrations` (`integrations.py`) shows staff which outside services are missing or failing; add a new service to its `INTEGRATIONS`
+
 Appeal Arena:
 - `HUMANJUDGE_API_KEY` - lets staff upload synthetic Arena appeal drafts (never real ones) to HumanJudge's human reviewers from the admin; their verdicts live in `HumanJudgeVerdict`, apart from `ChooserVote` (see docs/chooser.md)
 - `HUMAN_JUDGE_OAI_CALLBACK`, `HUMANJUDGE_ARENA_ID` - a HumanJudge arena judges our appeal models for hallucination: it calls our OpenAI-compatible endpoint (`/ziggy/humanjudge/v1/`, `humanjudge_arena.py`; 404 without the key) for each model's letter on synthetic Arena cases, answered from stored drafts or written on a miss; its verdicts live in `HumanJudgeArenaVerdict` (see docs/chooser.md)

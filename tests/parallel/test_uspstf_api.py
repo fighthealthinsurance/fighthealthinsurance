@@ -1,16 +1,21 @@
 """Tests for the USPSTF Prevention TaskForce API client."""
 
+import json
 from unittest.mock import patch
 
+from asgiref.sync import async_to_sync
 from django.test import TestCase
 
 from fighthealthinsurance.models import USPSTFRecommendation
 from fighthealthinsurance.uspstf_api import (
     FALLBACK_RECOMMENDATIONS,
     USPSTF_APPEAL_CONTEXT_HEADER,
+    USPSTFClient,
+    USPSTFKeyError,
     _coerce_record,
     _extract_records,
     _normalize_grade,
+    cache_status,
     find_recommendations_for_codes,
     format_recommendation,
     get_uspstf_context_for_denial,
@@ -289,13 +294,175 @@ class SyncRecommendationsTests(TestCase):
             return []
 
         with patch.object(USPSTFClient, "fetch_all_recommendations", empty_fetch):
-            import asyncio
-
             client = USPSTFClient(api_url="http://invalid.local/api/json")
-            count = asyncio.run(client.sync_recommendations())
+            count = async_to_sync(client.sync_recommendations)()
 
         self.assertEqual(count, len(FALLBACK_RECOMMENDATIONS))
         self.assertGreater(USPSTFRecommendation.objects.count(), 0)
+
+
+def _live_payload(count=12):
+    """The documented response: specifics joined to generals by ``general``."""
+    return {
+        "specificRecommendations": [
+            {
+                "id": n,
+                "title": f"<b>Breast Cancer: Screening</b> {n}",
+                "grade": "B",
+                "sex": "women",
+                "ageRange": [40, 74],
+                "text": "<p>Biennial screening&nbsp;mammography.</p>",
+                "rationale": "specific rationale",
+                "riskName": "",
+                "general": "7",
+            }
+            for n in range(1, count + 1)
+        ],
+        "generalRecommendations": {
+            "7": {
+                "title": "Breast Cancer: Screening",
+                "topic": "Breast Cancer",
+                "topicYear": 2024,
+                "uspstfAlias": "breast-cancer-screening",
+                "rationale": "<p>general rationale</p>",
+                "clinical": "<p>"
+                + "Mentions HIV once. "
+                + "Long text. " * 400
+                + "</p>",
+                "categories": [3],
+            }
+        },
+        "categories": {"3": {"name": "Cancer"}},
+    }
+
+
+# What the API answers without an accepted key (seen 2027-01-02, HTTP 202).
+_KEY_WARNING = {
+    "apiKeyWarning": "! USPSTF recommendations data requires an API key.",
+    "specificRecommendations": [
+        {"id": 1, "title": "! requires an API key", "grade": "A", "general": "1"}
+    ],
+    "generalRecommendations": {"1": {"title": "! requires an API key"}},
+}
+
+
+class _FakeSession:
+    """Stands in for aiohttp.ClientSession, answering every GET alike."""
+
+    requests: list = []
+    status = 202
+    body = ""
+    error = None
+
+    def __init__(self, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    def get(self, url, params=None):
+        type(self).requests.append((url, params))
+        if self.error:
+            raise self.error
+        return self
+
+    async def json(self, content_type=None):
+        return json.loads(self.body)
+
+
+def _answering(payload=None, status=202, error=None):
+    fake = type(
+        "Fake",
+        (_FakeSession,),
+        {
+            "requests": [],
+            "status": status,
+            "body": json.dumps(payload),
+            "error": error,
+        },
+    )
+    return fake, patch("fighthealthinsurance.uspstf_api.aiohttp.ClientSession", fake)
+
+
+class LiveApiTests(TestCase):
+    """The client against the API's real response shapes."""
+
+    def _sync(self, payload=None, key="k3y", **answer):
+        fake, patched = _answering(payload, **answer)
+        client = USPSTFClient(api_url="http://uspstf.invalid/api/json", api_key=key)
+        with patched:
+            stored = async_to_sync(client.sync_recommendations)()
+        return stored, client, fake
+
+    def test_sync_joins_the_general_recommendation(self):
+        stored, client, fake = self._sync(_live_payload())
+        self.assertEqual((stored, client.error), (12, None))
+        self.assertEqual(fake.requests[0][1], {"key": "k3y"})
+        row = USPSTFRecommendation.objects.get(uspstf_id="1")
+        self.assertEqual(
+            (row.title, row.grade, row.topic, row.population, row.short_description),
+            (
+                "Breast Cancer: Screening 1",
+                "B",
+                "Breast Cancer, Cancer",
+                "Women, ages 40 to 74",
+                "Biennial screening mammography.",
+            ),
+        )
+        self.assertEqual(
+            (row.rationale, row.date_issued), ("general rationale", "2024")
+        )
+        self.assertTrue(row.url.endswith("/recommendation/breast-cancer-screening"))
+
+    def test_sync_drops_the_bundled_list(self):
+        search_recommendations()
+        self._sync(_live_payload())
+        status = cache_status()
+        self.assertEqual((status.live, status.bundled), (12, 0))
+
+    def test_the_key_warning_is_never_stored(self):
+        _, client, _ = self._sync(_KEY_WARNING)
+        self.assertIsInstance(client.error, USPSTFKeyError)
+        self.assertFalse(
+            USPSTFRecommendation.objects.filter(title__contains="API key").exists()
+        )
+
+    def test_without_a_key_nothing_is_requested(self):
+        _, client, fake = self._sync(_live_payload(), key="")
+        self.assertIsInstance(client.error, USPSTFKeyError)
+        self.assertEqual(fake.requests, [])
+
+    def test_a_failed_sync_keeps_the_last_one(self):
+        self._sync(_live_payload())
+        for answer in (
+            {"payload": _KEY_WARNING},
+            {"payload": {}, "status": 500},
+            {"payload": _live_payload(2)},
+        ):
+            with self.subTest(answer=str(answer)[:40]):
+                stored, client, _ = self._sync(**answer)
+                self.assertEqual(stored, 0)
+                self.assertIsNotNone(client.error)
+                self.assertEqual(cache_status().live, 12)
+                self.assertEqual(cache_status().bundled, 0)
+
+    def test_an_error_never_quotes_the_key(self):
+        error = RuntimeError("GET http://uspstf.invalid/api/json?key=k3y failed")
+        _, client, _ = self._sync(error=error)
+        self.assertNotIn("k3y", str(client.error))
+
+    def test_long_texts_are_cut_for_the_prompt(self):
+        self._sync(_live_payload())
+        (rec,) = search_recommendations(query="breast", limit=1)
+        self.assertLess(len(format_recommendation(rec)), 1500)
+
+    def test_a_code_does_not_match_on_a_passing_mention(self):
+        self._sync(_live_payload())
+        self.assertEqual(find_recommendations_for_codes(["Z11.4"]), [])
+        self.assertTrue(find_recommendations_for_codes(["Z12.31"]))
 
 
 class _StubDenial:
