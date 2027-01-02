@@ -3,6 +3,7 @@ import { storeLocal, storeTextareaLocal, getLocalStorageItemWithTTL, setLocalSto
 import { type OnDeviceRead, containsNormalised, isAdvancedOCREnabled, recognize } from "./scrub_ocr";
 
 import { clean } from "./scrub_scrub";
+import { rememberOptions } from "./remembered_options";
 
 import { fillDetailsFromLetter, watchLetterForDetails } from "./letter_details";
 
@@ -752,6 +753,8 @@ function setupScrub(): void {
   var nodes: NodeListOf<HTMLInputElement> = document.querySelectorAll("input");
   console.debug("scrub: input nodes found", nodes.length);
   function handleStorage(node: HTMLInputElement) {
+    // A tick box's value never changes; remembered_options.ts keeps those.
+    if (node.type === "checkbox") return;
     // All store_ fields which are local only and the e-mail field which is local and non-local.
     if (node.id.startsWith("store_") || node.id.startsWith("email")) {
       node.addEventListener("change", storeLocal);
@@ -762,6 +765,7 @@ function setupScrub(): void {
     }
   }
   nodes.forEach(handleStorage);
+  rememberOptions();
 
   // Handle textareas (for denial_text)
   const textareas: NodeListOf<HTMLTextAreaElement> = document.querySelectorAll("textarea");

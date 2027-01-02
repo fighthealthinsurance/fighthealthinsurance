@@ -99,6 +99,8 @@ const INTAKE_MARKUP = `
     <input type="checkbox" id="privacy" name="privacy" class="fhi-check" />
     <input type="checkbox" id="tos" name="tos" class="fhi-check" />
     <input type="checkbox" id="personalonly" name="personalonly" class="fhi-check" />
+    <input type="checkbox" data-remember="option" id="use_external_models" name="use_external_models" class="fhi-check" />
+    <input type="checkbox" data-remember="option" id="subscribe" name="subscribe" class="fhi-check" />
     <input type="checkbox" id="persistence_enabled" class="fhi-check" />
   </section>
 </form>
@@ -202,6 +204,11 @@ function whatAboutYouShows() {
 //                once the page is set up
 //   persistenceClicks: [true or false, ...] the person ticks or unticks
 //                "Remember what I typed", in turn, once the page is set up
+//   kept:        {storage key: value} in this browser from an earlier visit
+//   rendered:    {tick box id: true or false} as the server rendered it
+//   serverKnows: [id, ...] the options rendered data-kept="server"
+//   picks:       {tick box id: true or false} the person ticks or unticks
+//                once the page is set up
 //   removePersonalDetails: the person presses Remove personal details last
 // The document finishes loading (DOMContentLoaded) once the script has run.
 // Reports what the page wired up, what About you shows, what the box holds,
@@ -211,7 +218,7 @@ function whatAboutYouShows() {
 async function runThePage() {
   const unhandled = [];
   process.on('unhandledRejection', (error) => unhandled.push(String(error && error.name)));
-  const store = new Map();
+  const store = new Map(Object.entries(spec.kept || {}));
   const localStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
     setItem: (key, value) => {
@@ -272,6 +279,8 @@ async function runThePage() {
   const load = Module._load;
   Module._load = function (request, ...rest) {
     if (request === 'pdfjs-dist') return pdfjs;
+    // docx_text.ts's unzipper; no scenario here reads a Word file.
+    if (request === 'fflate') return {};
     if (request === 'tesseract.js') return {};
     if (request === './letter_details' && spec.fillThrows) {
       const broken = () => {
@@ -284,6 +293,12 @@ async function runThePage() {
 
   box.value = spec.letter || '';
   box.defaultValue = spec.letter || '';
+  for (const [id, checked] of Object.entries(spec.rendered || {})) {
+    doc.getElementById(id).checked = checked;
+  }
+  for (const id of spec.serverKnows || []) {
+    doc.getElementById(id).setAttribute('data-kept', 'server');
+  }
   let setupError = null;
   try {
     require(path.join(built, 'scrub.js'));
@@ -295,6 +310,20 @@ async function runThePage() {
     page.fireDomReady();
   } catch (error) {
     domReadyError = error.name + ': ' + error.message;
+  }
+
+  const ticks = () => {
+    const out = {};
+    for (const id of ['use_external_models', 'subscribe', 'pii', 'privacy', 'tos', 'personalonly']) {
+      out[id] = doc.getElementById(id).checked === true;
+    }
+    return out;
+  };
+  const ticked = ticks();
+  for (const [id, checked] of Object.entries(spec.picks || {})) {
+    const picked = doc.getElementById(id);
+    picked.checked = checked;
+    picked.dispatch('change', {target: picked});
   }
 
   const persistenceBox = doc.getElementById('persistence_enabled');
@@ -345,6 +374,8 @@ async function runThePage() {
       fields: fieldsNow(),
       box: box.value,
       stored: Array.from(store.keys()),
+      kept: Object.fromEntries(store),
+      ticked,
       logs,
       network,
     },

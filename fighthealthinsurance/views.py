@@ -37,6 +37,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.response import SimpleTemplateResponse
 from django.template import loader
 from django.urls import reverse
+from django.utils.functional import cached_property
 from django.utils.decorators import classonlymethod, method_decorator
 from django.utils.safestring import mark_safe
 from django.views import View, generic
@@ -3273,6 +3274,18 @@ class InitialProcessView(generic.FormView):
         self.handoff_context = assistant_handoff_views.handoff_context_for(request)
         return super().post(request, *args, **kwargs)
 
+    def get_initial(self):
+        """The choices already made for the case the Back link names, so that
+        going back doesn't turn outside AI services on again, say."""
+        initial = super().get_initial()
+        if self.request.method == "GET":
+            case = self._continued_case
+            if case is not None:
+                initial["use_external_models"] = case.use_external
+                initial["store_raw_email"] = bool((case.raw_email or "").strip())
+        return initial
+
+    @cached_property
     def _continued_case(self) -> typing.Optional[models.Denial]:
         """The case the flow's Back link to this page names (its ?ref=, from
         build_back_url), or None for any other visit to /scan."""
@@ -3343,8 +3356,13 @@ class InitialProcessView(generic.FormView):
         else:
             # The flow's Back link, for a case an assistant's link brought
             # in: a key naming that assistant for this case alone.
-            continued = self._continued_case()
+            continued = self._continued_case
             if continued is not None:
+                # The rest of what was picked for it; the form has the others.
+                context["case_options"] = {
+                    "referral_source": continued.referral_source or "",
+                    "referral_source_details": continued.referral_source_details or "",
+                }
                 key = assistant_handoff_views.mark_continued_form(
                     self.request, continued
                 )
@@ -3649,6 +3667,7 @@ class InitialProcessView(generic.FormView):
                 "form": form,
                 "next": reverse("hh"),
                 "current_step": 2,
+                "outside_models_on": outside_models_on(denial_response.denial_id),
                 # The reference lets /scan tell the flow's own way back to
                 # this case from a new visit (InitialProcessView).
                 "back_url": build_back_url(
@@ -3677,6 +3696,19 @@ def stored_history_consent(denial_id) -> bool:
     if denial is None:
         return True
     return history_may_be_used(denial)
+
+
+def outside_models_on(denial_id) -> typing.Optional[bool]:
+    """Whether this case may use outside models, for health_history.html's
+    note about long records. None when the case cannot be resolved, and the
+    page then says neither."""
+    if not denial_id:
+        return None
+    return (
+        models.Denial.objects.filter(denial_id=denial_id)
+        .values_list("use_external", flat=True)
+        .first()
+    )
 
 
 def stored_health_history(denial_id) -> str:
@@ -4253,9 +4285,9 @@ class PlanDocumentsView(SessionRequiredMixin, generic.FormView):
         context["current_step"] = 2
         # The reference lets /scan tell the flow's own way back to this case
         # from a new visit (InitialProcessView).
-        context["back_url"] = self.get_back_url(
-            "scan", self.get_denial_ref_from_request()
-        )
+        denial_ref = self.get_denial_ref_from_request()
+        context["back_url"] = self.get_back_url("scan", denial_ref)
+        context["outside_models_on"] = outside_models_on(denial_ref.get("denial_id"))
         return context
 
     # The page renders a box for health_history_consent, so an unticked box

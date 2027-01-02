@@ -23,6 +23,30 @@ Frequently asked questions (FAQ)
       
       <!-- General FAQ Content -->
       <div>
+      <h2 id="clinical-evidence">Do you look up medical research for my appeal?</h2>
+      <p>
+	Yes, automatically. We use your treatment and diagnosis to search <a href="https://pubmed.ncbi.nlm.nih.gov/" target="_blank" rel="noopener noreferrer">PubMed</a> and other public sources for studies and guidelines your appeal can cite. We don't always find something that fits, and AI can get citations wrong, so check each one before you send your letter. <a href="{% url 'about-ai' %}#research">More on how our research works</a>.
+      </p>
+      <h2 id="policy-analysis">Do you check my insurance policy?</h2>
+      <p>
+	Yes, if you give it to us. Add your plan documents to your appeal and we pull out the parts that bear on your denial. Or use <a href="{% url 'understand_policy' %}">Understand My Policy</a> to see what's covered, what's excluded, and lines you can quote, with page numbers. We also look for published Medicare and insurer coverage policies on your treatment. Those can support your case, but your own plan's documents usually decide what it covers.
+      </p>
+      <h2 id="medical-records">Do you get my medical records for me?</h2>
+      <p>
+	No. Our research covers published studies and coverage policies, not your chart. We don't request or download records from your doctor, hospital, insurer or patient portal.
+      </p>
+      <p>
+	We believe bringing your own records can make your appeal better. Research can show that a treatment works. Your records can show why <em>you</em> need it: your diagnosis, test results, what you've already tried, and what your doctor recommends.
+      </p>
+      <ul>
+        <li><strong>Get them:</strong> check your patient portal, or ask your doctor's office or hospital for copies. <a href="{% url 'glossary_term' slug='hipaa' %}">HIPAA</a> generally gives you the right to them.</li>
+        <li><strong>Use them in your appeal:</strong> at the health history step, add PDFs, images or Word .docx files (no other file types), or paste the text. Longer records work better with outside AI services turned on, because they can read more at once. Keep the parts that matter, and leave "Use this in my appeal letter" ticked. We read the file on your device and only get the text you leave in the box.</li>
+        <li><strong>Or use them in chat:</strong> upload a PDF to our <a href="{% url 'chat' %}">AI chat</a> and ask how it supports your appeal.</li>
+        <li><strong>Share only what helps:</strong> leave out anything unrelated, and details like your Social Security number.</li>
+      </ul>
+      <p>
+	Records are optional. You can start an appeal with just your denial letter.
+      </p>
       <h2>Would this also work for short-term medical leave denials?</h2>
       <p>
 	Probably not yet. Our AI is trained on health insurance, and the rules for short-term leave are very different.

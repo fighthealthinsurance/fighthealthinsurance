@@ -2,7 +2,7 @@ import {
   setLocalStorageItemWithTTL,
   type ScrubberStorageKey,
 } from "./shared";
-import { takeOutTypedValues, typedValue, type TypedValue } from "./typed_value_pattern";
+import { takeOutDetails, type Detail } from "./personal_details";
 
 // The middle column is the storage key, typed so a new rule cannot store
 // under a key that clearFormData does not clear.
@@ -109,44 +109,31 @@ function removedFromTheLetter(node: HTMLInputElement): boolean {
 }
 
 function scrubText(text: string): string {
-  var reservedTokens: [TypedValue, string][] = [];
-  var nodes = document.querySelectorAll("input");
+  // What the person typed is found however the letter spaces it, and a value
+  // of one word only where it stands whole: a typed "123 Sample Street Apt 4B"
+  // matches the street with "Apt 4B" on the line under it, a typed "283 24th
+  // St" takes out all of "283 24th Street", and a typed "Ann" leaves "annual"
+  // alone (typed_value_pattern.ts). Each About you box is also looked for run
+  // together with every other typed box ("AnnDoe"); the email box, which main
+  // did not read, only on its own.
+  const details: Detail[] = [];
+  const nodes = document.querySelectorAll("input");
   for (let i = 0; i < nodes.length; i++) {
-    var node = nodes[i];
-    // What the person typed is found however the letter spaces it, and a
-    // value of one word only where it stands whole: a typed "123 Sample
-    // Street Apt 4B" matches the street with "Apt 4B" on the line under it,
-    // a typed "283 24th St" takes out all of "283 24th Street", and a typed
-    // "Ann" leaves "annual" alone (typed_value_pattern.ts).
-    const typed = removedFromTheLetter(node) ? typedValue(node.value) : null;
-    if (typed !== null) {
-      const placeholder = storeIdToPlaceholder[node.id] || `{{${node.id}}}`;
-      reservedTokens.push([typed, placeholder]);
-      // Each About you box is also looked for run together with every
-      // other typed box ("AnnDoe"); the email box, which main did not read,
-      // only on its own.
-      if (node.id === "email") {
-        continue;
-      }
-      for (let j = 0; j < nodes.length; j++) {
-        var secondNode = nodes[j];
-        const together =
-          typedIn(secondNode) && !leftInTheLetter(secondNode)
-            ? typedValue(node.value + secondNode.value)
-            : null;
-        if (together !== null) {
-          const secondPlaceholder = storeIdToPlaceholder[secondNode.id] || `{{${secondNode.id}}}`;
-          reservedTokens.push([together, placeholder + " " + secondPlaceholder]);
-        }
-      }
-    }
+    const node = nodes[i];
+    details.push({
+      value: node.value,
+      mark: storeIdToPlaceholder[node.id] || `{{${node.id}}}`,
+      remove: removedFromTheLetter(node),
+      paired: node.id !== "email",
+      joins: typedIn(node) && !leftInTheLetter(node),
+    });
   }
-  // Log only sizes: the raw text and the reserved-token regexes contain PII.
+  // Log only sizes: the raw text and the typed values are PII.
   console.debug(
     "scrub: text length",
     text.length,
-    "reserved tokens",
-    reservedTokens.length,
+    "inputs",
+    details.length,
     "rules",
     scrubRegex.length,
   );
@@ -167,8 +154,7 @@ function scrubText(text: string): string {
   // Each value is looked for in the letter as the labels left it, and a
   // match never ends inside a word, so a placeholder no longer needs a space
   // in front of it to keep it off the rest of a word it was cut out of.
-  text = takeOutTypedValues(text, reservedTokens);
-  return text;
+  return takeOutDetails(text, details);
 }
 
 export function clean(): void {

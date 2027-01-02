@@ -1,0 +1,12 @@
+{% comment %} The button that takes the person's details out of the text in a
+   box, in the browser (personal_details.ts). The page's script wires it up:
+   scrub.ts on the scan page, health_history.ts on the health history page.
+   hint: what it takes out of what. {% endcomment %}
+<div class="fhi-field-group">
+    <div>
+	<button type="button" id="scrub-2" class="fhi-button fhi-button-secondary">
+	  Remove personal details
+	</button>
+    </div>
+    <small class="fhi-hint">{{ hint }}</small>
+</div>

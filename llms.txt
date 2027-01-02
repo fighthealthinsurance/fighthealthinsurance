@@ -7,6 +7,9 @@ Fight Health Insurance is a web application that assists users in generating per
 ## Core Features
 
 - **Appeal Letter Generation**: AI-powered generation of persuasive appeal letters based on denial details
+- **Clinical Evidence Research**: Automated searches of PubMed and other public sources for published research on the treatment and diagnosis
+- **Policy Analysis**: Reads uploaded plan documents for coverage, exclusions and quotable lines, and looks for published Medicare and insurer coverage policies
+- **Medical Records (user-supplied)**: The app does not request or download medical records. Patients can bring their own, which we believe can improve appeal quality
 - **Multi-channel Delivery**: Send appeals via fax, or download as PDF
 - **Real-time Streaming**: WebSocket-based streaming for long-running ML operations
 - **Chat Interface**: AI-powered conversational assistance for appeal creation

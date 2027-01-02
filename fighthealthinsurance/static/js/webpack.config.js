@@ -67,6 +67,7 @@ const entryFiles = [
   'escalation_packet_review.ts',
   'explain_denial.ts',
   'formPersistence.ts',
+  'health_history.ts',
   'model_status.ts',
   'scrub.ts',
   'user_info_storage.ts',

@@ -5,6 +5,7 @@ import {
 } from "pdfjs-dist/types/src/display/api";
 import { textFromPDFItems } from "./pdf_text";
 import { cleanOCRText } from "./ocr_cleanup";
+import { docxText, isDocx } from "./docx_text";
 
 // Tesseract
 import Tesseract from "tesseract.js";
@@ -750,6 +751,18 @@ const recognizeImage = async function (
   addText(text, onDeviceReadFor(text, results.onDeviceRead));
 };
 
+// Whether recognize can make something of the file, going by its type or, as
+// some systems give a phone's .heic photo none, its name. The same kinds the
+// file button offers (partials/letter_box_pick.html).
+export function isReadable(file: File): boolean {
+  return (
+    isPDF(file) ||
+    isDocx(file) ||
+    file.type.startsWith("image/") ||
+    /\.(pdf|png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif)$/i.test(file.name)
+  );
+}
+
 export const recognize = async function (
   file: File,
   addText: AddText,
@@ -768,7 +781,9 @@ export const recognize = async function (
     addText(text, read);
   };
 
-  if (isPDF(file)) {
+  if (isDocx(file)) {
+    emit(docxText(new Uint8Array(await file.arrayBuffer())));
+  } else if (isPDF(file)) {
     try {
       await recognizePDF(file, emit);
     } catch (error) {

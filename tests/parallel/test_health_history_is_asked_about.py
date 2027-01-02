@@ -6,6 +6,7 @@ way. These tests pin the question being asked, the answer being saved, and a
 person's existing history not quietly changing meaning when they say nothing.
 """
 
+from bs4 import BeautifulSoup
 from django.test import TestCase
 from django.urls import reverse
 
@@ -54,6 +55,23 @@ class TheHealthHistoryPageAsksTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "health_history_consent")
         self.assertContains(response, "Use this in my appeal letter")
+
+    def _outside_models_note(self):
+        response = self.client.get(back_link(self.client, "hh", self.denial, EMAIL))
+        soup = BeautifulSoup(response.content, "html.parser")
+        return soup.find(id="outside_models_note")
+
+    def test_the_page_says_when_outside_models_are_off_and_links_back(self):
+        Denial.objects.filter(pk=self.denial.pk).update(use_external=False)
+        note = self._outside_models_note()
+        self.assertIn("They're off for this appeal.", note.get_text())
+        self.assertTrue(note.find("a")["href"].startswith(reverse("scan")))
+
+    def test_the_page_says_when_outside_models_are_on(self):
+        Denial.objects.filter(pk=self.denial.pk).update(use_external=True)
+        note = self._outside_models_note()
+        self.assertIn("They're on for this appeal.", note.get_text())
+        self.assertIsNone(note.find("a"))
 
     def test_the_box_starts_ticked_while_nobody_has_answered(self):
         """A row nobody asked carries NULL, and the site uses the history,

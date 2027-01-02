@@ -1387,9 +1387,7 @@ _SCAN_DETAILS_STEP = (
     "real email and the name. The email is how the person can ask "
     "for their data to be deleted later."
 )
-_SCAN_UPLOAD_STEP = (
-    "Upload a photo or PDF of every page of the denial letter, or paste its text."
-)
+_SCAN_UPLOAD_STEP = "Upload a photo, PDF or Word (.docx) file of every page of the denial letter, or paste its text."
 _SCAN_AFTER_LETTER_STEPS = (
     "Press 'Remove personal details', then take out anything "
     "personal it missed, such as a name, address or member ID.",
